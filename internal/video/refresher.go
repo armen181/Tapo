@@ -14,6 +14,7 @@ type RefreshFeed interface {
 	ReleaseNow()
 	Status() Status
 	ThumbTime() time.Time
+	Availability() (Availability, time.Time)
 }
 
 // Refresher keeps camera pictures fresh while the cameras screen is shown:
@@ -26,14 +27,42 @@ type Refresher struct {
 	visit  time.Duration
 	now    func() time.Time
 
+	pollEvery time.Duration // how often a paused refresher looks again
+
 	mu     sync.Mutex
+	active func() bool // false: the window isn't drawn (minimised): pause
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
 // NewRefresher returns a stopped refresher.
 func NewRefresher(get func(tapo.Device) RefreshFeed, maxAge, visit time.Duration, now func() time.Time) *Refresher {
-	return &Refresher{get: get, maxAge: maxAge, visit: visit, now: now}
+	return &Refresher{get: get, maxAge: maxAge, visit: visit, now: now, pollEvery: 5 * time.Second}
+}
+
+// SetActive tells the refresher whether anyone can see the pictures; while
+// it returns false no camera is visited.
+func (r *Refresher) SetActive(f func() bool) {
+	r.mu.Lock()
+	r.active = f
+	r.mu.Unlock()
+}
+
+// waitActive returns false if ctx ended while paused.
+func (r *Refresher) waitActive(ctx context.Context) bool {
+	for {
+		r.mu.Lock()
+		active := r.active
+		r.mu.Unlock()
+		if active == nil || active() {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(r.pollEvery):
+		}
+	}
 }
 
 // Start (re)starts refreshing these cameras.
@@ -74,6 +103,9 @@ func (r *Refresher) loop(ctx context.Context, cams []tapo.Device, done chan stru
 				}
 				continue
 			}
+			if !r.waitActive(ctx) {
+				return
+			}
 			r.visitOne(ctx, f)
 		}
 		// Each camera at most once per pass; then rest until the oldest
@@ -91,6 +123,7 @@ func (r *Refresher) loop(ctx context.Context, cams []tapo.Device, done chan stru
 }
 
 func (r *Refresher) visitOne(ctx context.Context, f RefreshFeed) {
+	start := time.Now()
 	f.Acquire()
 	defer f.ReleaseNow() // close the stream at once: one relay at a time
 	deadline := time.After(r.visit)
@@ -103,8 +136,13 @@ func (r *Refresher) visitOne(ctx context.Context, f RefreshFeed) {
 		case <-deadline:
 			return
 		case <-tick.C:
-			if st := f.Status().State; st == Playing || st == Failed {
+			// Done at the first picture or when the relay says offline; a
+			// temporary failure is retried by the feed within the visit.
+			if f.Status().State == Playing {
 				return
+			}
+			if a, at := f.Availability(); a == Offline && !at.Before(start) {
+				return // learned during this visit (an old "offline" may be stale)
 			}
 		}
 	}

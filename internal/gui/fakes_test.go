@@ -16,16 +16,18 @@ import (
 
 // fakeAccount is a programmable Account; the password is "pw".
 type fakeAccount struct {
-	mu          sync.Mutex
-	restoreErr  error
-	restoreErrs []error // returned first, one per Restore call
-	signInDelay time.Duration
-	saved       bool
-	signedIn    bool
-	email       string
-	cams        []tapo.Device
-	onRefresh   []tapo.Device // cameras that appear at the next Refresh
-	calls       []string
+	mu           sync.Mutex
+	restoreErr   error
+	restoreErrs  []error // returned first, one per Restore call
+	signInDelay  time.Duration
+	signOutDelay time.Duration
+	signOutErr   error
+	saved        bool
+	signedIn     bool
+	email        string
+	cams         []tapo.Device
+	onRefresh    []tapo.Device // cameras that appear at the next Refresh
+	calls        []string
 }
 
 func newFakeAccount(cams int) *fakeAccount {
@@ -79,10 +81,11 @@ func (a *fakeAccount) SignIn(_ context.Context, email, pass string, remember boo
 
 func (a *fakeAccount) SignOut() error {
 	a.log("signout")
+	time.Sleep(a.signOutDelay)
 	a.mu.Lock()
 	a.signedIn = false
 	a.mu.Unlock()
-	return nil
+	return a.signOutErr
 }
 
 func (a *fakeAccount) Refresh(context.Context) error {

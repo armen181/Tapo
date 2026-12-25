@@ -1,6 +1,7 @@
 package account
 
 import (
+	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
@@ -178,6 +179,8 @@ type controlledCloud struct {
 	extra    bool          // device list: includes a second camera
 	slow     time.Duration // device list: delay
 	slowOnce bool
+	logins   int    // login calls; each gives a new token tok<N>
+	expired  string // device list rejects this token as expired
 }
 
 func newControlledCloud(t *testing.T) *controlledCloud {
@@ -188,9 +191,18 @@ func newControlledCloud(t *testing.T) *controlledCloud {
 		case "/api/v2/account/getAccountStatusAndUrl":
 			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"accountApiUrl": cc.srv.URL}})
 		case "/api/v2/account/login":
-			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"token": "tok", "appServerUrlV2": cc.srv.URL}})
+			cc.mu.Lock()
+			cc.logins++
+			tok := fmt.Sprintf("tok%d", cc.logins)
+			cc.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"token": tok, "appServerUrlV2": cc.srv.URL}})
 		case "/api/v2/common/getDeviceListByPage":
 			cc.mu.Lock()
+			if tok := r.URL.Query().Get("token"); tok != "" && tok == cc.expired {
+				cc.mu.Unlock()
+				_ = json.NewEncoder(w).Encode(map[string]any{"error_code": -20651, "msg": "Token expired"})
+				return
+			}
 			down, slow := cc.down, cc.slow
 			if cc.slowOnce {
 				cc.slow = 0
@@ -303,5 +315,23 @@ func TestAccount_Refresh(t *testing.T) {
 	cc.mu.Unlock()
 	if err := a.Refresh(context.Background()); err == nil || len(a.Cameras()) != 2 {
 		t.Fatalf("Refresh while down = %v, cameras %v (want error, list kept)", err, a.Cameras())
+	}
+}
+
+func TestAccount_RefreshRenews(t *testing.T) {
+	cc := newControlledCloud(t)
+	a := cc.account(t, newMem())
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	cc.expired = "tok1" // the session's token runs out
+	cc.extra = true
+	cc.mu.Unlock()
+	if err := a.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh with an expired token = %v, want it to renew and succeed", err)
+	}
+	if len(a.Cameras()) != 2 {
+		t.Fatalf("cameras %v", a.Cameras())
 	}
 }

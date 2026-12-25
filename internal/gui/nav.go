@@ -42,7 +42,7 @@ func (u *UI) Start() {
 
 func (u *UI) restore() {
 	u.setScreen(ScreenStarting)
-	u.run(func() func() {
+	u.runAccount(func() func() {
 		err := u.d.Account.Restore(context.Background())
 		return func() {
 			switch {
@@ -71,7 +71,7 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 		return
 	}
 	u.signin.busy, u.signin.err = true, ""
-	u.run(func() func() {
+	u.runAccount(func() func() {
 		err := u.d.Account.SignIn(context.Background(), email, pass, remember)
 		return func() {
 			u.signin.busy = false
@@ -93,13 +93,19 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 // SignOut returns to the sign-in screen at once and signs out behind it.
 func (u *UI) SignOut() {
 	u.bar.menuOpen = false
+	if email := u.d.Account.Status().Email; email != "" {
+		u.signin.email.SetText(email) // most likely the account signing in again
+	}
 	u.setScreen(ScreenSignIn)
-	u.run(func() func() {
-		_ = u.d.Account.SignOut()
+	u.runAccount(func() func() {
+		err := u.d.Account.SignOut()
 		if c, ok := u.d.Feeds.(interface{ ClearThumbs() }); ok {
 			c.ClearThumbs() // the next account starts without these pictures
 		}
-		return nil
+		if err == nil {
+			return nil
+		}
+		return func() { u.toastFor("Couldn't sign out completely: "+friendly(err), 5*time.Second) }
 	})
 }
 

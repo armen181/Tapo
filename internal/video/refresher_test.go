@@ -13,6 +13,8 @@ import (
 type fakeRefreshFeed struct {
 	name     string
 	playable bool
+	failing  bool // Failed (a temporary error) right after Acquire
+	offline  bool // reports Offline right after Acquire
 	thumb    time.Time
 	active   *atomic.Int32 // shared: feeds acquired right now
 	maxSeen  *atomic.Int32
@@ -23,6 +25,7 @@ type fakeRefreshFeed struct {
 	acquired int
 	released int
 	since    time.Time
+	heldFor  time.Duration
 }
 
 func (f *fakeRefreshFeed) Acquire() {
@@ -45,6 +48,7 @@ func (f *fakeRefreshFeed) Acquire() {
 func (f *fakeRefreshFeed) ReleaseNow() {
 	f.mu.Lock()
 	f.released++
+	f.heldFor = time.Since(f.since)
 	f.mu.Unlock()
 	f.active.Add(-1)
 }
@@ -55,10 +59,22 @@ func (f *fakeRefreshFeed) Status() Status {
 	if f.playable && f.acquired > f.released && time.Since(f.since) > 20*time.Millisecond {
 		return Status{State: Playing}
 	}
+	if (f.failing || f.offline) && f.acquired > f.released {
+		return Status{State: Failed}
+	}
 	return Status{State: Connecting}
 }
 
 func (f *fakeRefreshFeed) ThumbTime() time.Time { return f.thumb }
+
+func (f *fakeRefreshFeed) Availability() (Availability, time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.offline && f.acquired > 0 {
+		return Offline, time.Now()
+	}
+	return Unknown, time.Time{}
+}
 
 func (f *fakeRefreshFeed) counts() (int, int) {
 	f.mu.Lock()
@@ -142,4 +158,42 @@ func TestRefresher_StopReleases(t *testing.T) {
 	if v := fx.visited(); len(v) != 1 {
 		t.Fatalf("kept visiting after Stop: %v", v)
 	}
+}
+
+func (f *fakeRefreshFeed) held() time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.heldFor
+}
+
+func TestRefresher_KeepsVisitingAfterTemporaryFailure(t *testing.T) {
+	fx := newRefreshFixture(false, nil)
+	fx.feeds["A"].failing = true // a temporary refusal: the feed retries by itself
+	fx.feeds["B"].offline = true // the relay said offline: nothing to wait for
+	r := NewRefresher(fx.get, 10*time.Minute, 300*time.Millisecond, time.Now)
+	r.Start(fx.cams[:2])
+	eventually(t, 3*time.Second, "both visited", func() bool { _, rel := fx.feeds["B"].counts(); return rel == 1 })
+	r.Stop()
+	if h := fx.feeds["A"].held(); h < 250*time.Millisecond {
+		t.Fatalf("A held %v: a temporary failure ended the visit early", h)
+	}
+	if h := fx.feeds["B"].held(); h > 200*time.Millisecond {
+		t.Fatalf("B held %v: an offline camera should end the visit at once", h)
+	}
+}
+
+func TestRefresher_PausesWhenInactive(t *testing.T) {
+	fx := newRefreshFixture(true, nil)
+	var active atomic.Bool
+	r := NewRefresher(fx.get, 10*time.Minute, time.Second, time.Now)
+	r.SetActive(active.Load)
+	r.pollEvery = 20 * time.Millisecond
+	r.Start(fx.cams)
+	time.Sleep(200 * time.Millisecond)
+	if v := fx.visited(); len(v) != 0 {
+		t.Fatalf("visited %v while the window wasn't drawn", v)
+	}
+	active.Store(true)
+	eventually(t, 3*time.Second, "visits after becoming active", func() bool { return len(fx.visited()) == 3 })
+	r.Stop()
 }

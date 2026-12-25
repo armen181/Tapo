@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/io/key"
@@ -99,11 +100,13 @@ type UI struct {
 	cards      map[string]*widget.Clickable
 	thumbs     map[string]*imgCache
 	fullscreen bool
-	saveGen    uint64     // settings changes (UI goroutine)
-	saveMu     sync.Mutex // serialises background saves
-	savedGen   uint64     // newest change written (under saveMu)
-	lastList   time.Time  // when the device list was last fetched
-	listing    bool       // a device list refresh is running
+	saveGen    uint64        // settings changes (UI goroutine)
+	saveMu     sync.Mutex    // serialises background saves
+	savedGen   uint64        // newest change written (under saveMu)
+	lastList   time.Time     // when the device list was last fetched
+	lastDraw   atomic.Int64  // when a frame was last drawn (unix ns), read by the refresher
+	acctTail   chan struct{} // the last queued account operation (UI goroutine)
+	listing    bool          // a device list refresh is running
 	notice     string
 	toast      string
 	toastUntil time.Time
@@ -123,6 +126,8 @@ func NewUI(d Deps) *UI {
 	}
 	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}}
 	u.signin.init()
+	u.onEnter[ScreenSignIn] = func() { u.signin.focused = false } // focus again each time
+	u.connectRefresher()
 	u.initCameras()
 	u.initCamera()
 	u.initGrid()
@@ -134,6 +139,7 @@ func (u *UI) Screen() Screen { return u.screen }
 
 // Layout draws the whole window.
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
+	u.lastDraw.Store(u.d.Now().UnixNano())
 	u.applyPending()
 	u.handleKeys(gtx)
 	fill(gtx, colBg)
@@ -248,5 +254,33 @@ func (u *UI) layoutToast(gtx layout.Context) {
 				return layout.Inset{Top: 10, Bottom: 10, Left: 16, Right: 16}.Layout(gtx, u.label(unit.Sp(14), colText, u.toast).Layout)
 			})
 		})
+	})
+}
+
+// connectRefresher lets the refresher pause while the window isn't drawn
+// (minimised or hidden): the cameras screen redraws at least every 30 s.
+func (u *UI) connectRefresher() {
+	if r, ok := u.d.Refresher.(interface{ SetActive(func() bool) }); ok {
+		r.SetActive(u.drawnRecently)
+	}
+}
+
+// drawnRecently reports a frame drawn in the last minute (any goroutine).
+func (u *UI) drawnRecently() bool {
+	return u.d.Now().Sub(time.Unix(0, u.lastDraw.Load())) < time.Minute
+}
+
+// runAccount runs account work (restore, sign-in, sign-out) in the
+// background strictly in the order asked, so a sign-out still finishing
+// can't undo a sign-in that came after it.
+func (u *UI) runAccount(work func() func()) {
+	prev, done := u.acctTail, make(chan struct{})
+	u.acctTail = done
+	u.run(func() func() {
+		if prev != nil {
+			<-prev
+		}
+		defer close(done)
+		return work()
 	})
 }

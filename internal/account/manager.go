@@ -40,10 +40,10 @@ func (o ManagerOptions) negotiator() *relay.Negotiator {
 	return n
 }
 
-// renewing retries a negotiation once with a renewed session when the cloud
+// renewing retries a cloud call once with a renewed session when the cloud
 // rejects the current token (long-running viewers outlive tokens).
-func renewing(k *store.Keeper, negotiate func(context.Context, *tapo.Session) (*relay.StreamInfo, error)) func(context.Context) (*relay.StreamInfo, error) {
-	return func(ctx context.Context) (*relay.StreamInfo, error) {
+func renewing[T any](k *store.Keeper, negotiate func(context.Context, *tapo.Session) (T, error)) func(context.Context) (T, error) {
+	return func(ctx context.Context) (T, error) {
 		s := k.Session()
 		info, err := negotiate(ctx, s)
 		var apiErr *tapo.APIError
@@ -52,7 +52,8 @@ func renewing(k *store.Keeper, negotiate func(context.Context, *tapo.Session) (*
 		}
 		fresh, rerr := k.Renew(ctx, s)
 		if rerr != nil {
-			return nil, fmt.Errorf("%w; renewing the session failed: %v", err, rerr)
+			var zero T
+			return zero, fmt.Errorf("%w; renewing the session failed: %v", err, rerr)
 		}
 		if fresh == s {
 			return info, err // token is fine; the error stands

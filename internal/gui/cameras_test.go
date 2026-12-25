@@ -151,3 +151,31 @@ func TestScreens_CamerasBadges(t *testing.T) {
 	recent.thumb, recent.thumbAt = testPicture(320, 180, color.RGBA{60, 160, 220, 255}), now.Add(-3*time.Minute)
 	shoot(t, u, 1280, 800, "cameras-badges")
 }
+
+type activeRefresher struct {
+	fakeRefresher
+	active func() bool
+}
+
+func (r *activeRefresher) SetActive(f func() bool) { r.active = f }
+
+func TestCameras_RefresherActiveWhileDrawn(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	u, _ := newTestUI(t, a)
+	c := &clock{t: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
+	r := &activeRefresher{}
+	u.d.Now, u.d.Refresher = c.now, r
+	u.connectRefresher()
+	if r.active == nil {
+		t.Fatal("the refresher wasn't told how to know the window is drawn")
+	}
+	frame(u, 1280, 800)
+	if !r.active() {
+		t.Fatal("inactive right after a frame")
+	}
+	c.advance(2 * time.Minute) // no frames: minimised or hidden
+	if r.active() {
+		t.Fatal("still active after 2 minutes without a frame")
+	}
+}

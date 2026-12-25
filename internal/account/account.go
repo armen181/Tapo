@@ -120,7 +120,7 @@ func (a *Account) Refresh(ctx context.Context) error {
 	if k == nil {
 		return store.ErrSignedOut
 	}
-	devices, err := a.c.Devices(ctx, k.Session())
+	devices, err := renewing(k, a.c.Devices)(ctx) // a long-open app outlives its token
 	if err != nil {
 		return err
 	}

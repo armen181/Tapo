@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"strings"
@@ -193,5 +194,54 @@ func TestNav_SignOutClearsPictures(t *testing.T) {
 	feeds.mu.Unlock()
 	if n != 1 {
 		t.Fatalf("pictures cleared %d times on sign-out, want 1", n)
+	}
+}
+
+func TestNav_SignOutError(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	a.signOutErr = errors.New("keychain locked")
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	u.SignOut()
+	u.Drain()
+	if !strings.Contains(u.toast, "keychain locked") {
+		t.Fatalf("toast %q: a failed sign-out must be reported", u.toast)
+	}
+}
+
+func TestNav_SignInRightAfterSignOut(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	a.signOutDelay = 150 * time.Millisecond
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	u.SignOut()
+	u.SignIn("me@x", "pw", true) // before the sign-out finished
+	u.Drain()
+	if !a.Status().SignedIn || u.Screen() != ScreenCameras {
+		t.Fatalf("signed in %v screen %v: the earlier sign-out undid the new sign-in", a.Status().SignedIn, u.Screen())
+	}
+}
+
+func TestSignIn_FocusEachShow(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	u.signin.focused = true // the form was shown and focused before
+	u.SignOut()
+	if u.signin.focused {
+		t.Fatal("showing the sign-in screen again doesn't focus the form")
+	}
+	if got := u.signin.email.Text(); got != "me@x" {
+		t.Fatalf("email field %q, want the account that just signed out", got)
+	}
+	frame(u, 800, 600)
+	if !u.signin.focused {
+		t.Fatal("not focused after a frame")
 	}
 }

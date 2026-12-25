@@ -46,7 +46,11 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 	s := &u.signin
 	if !s.focused {
 		s.focused = true
-		gtx.Execute(key.FocusCmd{Tag: &s.email})
+		var target any = &s.email
+		if s.email.Text() != "" {
+			target = &s.password // email already filled in
+		}
+		gtx.Execute(key.FocusCmd{Tag: target})
 	}
 	for {
 		ev, ok := s.email.Update(gtx)
