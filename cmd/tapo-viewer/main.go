@@ -13,6 +13,7 @@ import (
 	"gioui.org/app"
 
 	"tapo-go/internal/account"
+	"tapo-go/internal/audio"
 	"tapo-go/internal/gui"
 	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
@@ -55,6 +56,13 @@ func main() {
 		},
 		SetInvalidate: feeds.SetInvalidate,
 		Refresher:     refresher,
+		Listen:        audio.NewListener(acc.HubAt, audio.NewPlayer()),
+		Controls: func() gui.Controls {
+			if c := acc.Controls(); c != nil {
+				return c
+			}
+			return nil // not a typed nil: the GUI checks for nil
+		},
 	}
 	go func() {
 		err := gui.Run(deps)

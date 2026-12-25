@@ -35,8 +35,16 @@ button.
     default).
   - **Snapshot**: saves the live picture as a PNG in your Pictures folder
     under `Tapo` (on Linux, the XDG Pictures folder); never overwrites.
-  - **Info**: model, firmware, MAC, device id, and the stream's size, frame
-    rate and quality.
+  - **Info**: model, firmware, MAC, device id, Wi-Fi (network and signal),
+    SD card, and the stream's size, frame rate and quality.
+  - **Controls** (next to Info): Status LED, Privacy mode, Motion detection
+    with Low/Medium/High, Night vision Auto/On/Off, and Restart (asks first).
+    A switch changes at once and turns back if the camera refuses.
+  - **Pan/tilt** (cameras with a motor, e.g. C216): arrows over the video
+    (press for a step, hold to keep turning) and the saved positions; "+ Save"
+    stores the current one.
+  - **Listen** (speaker icon): plays the camera's sound, with a volume slider;
+    it stops when you switch camera or leave the view.
   - **Fullscreen**: also by double-clicking the video or pressing `F`; it
     shows only the video. `Esc` closes the camera list or info first, then
     leaves fullscreen, then goes back. On Linux, use these to enter and leave

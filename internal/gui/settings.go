@@ -11,6 +11,7 @@ type Settings struct {
 	Grid       []string          `json:"grid"`              // device ids of the grid cells
 	GridLayout int               `json:"gridLayout"`        // 1, 4 or 9 cells
 	Quality    map[string]string `json:"quality,omitempty"` // device id → "HD" / "VGA"
+	Vol        *float64          `json:"volume,omitempty"`  // listening volume 0..1 (nil: full)
 
 	path string
 }
@@ -37,9 +38,24 @@ func LoadSettings(path string) *Settings {
 	return s
 }
 
+// Volume is the listening volume (full until changed).
+func (s *Settings) Volume() float64 {
+	if s.Vol == nil {
+		return 1
+	}
+	return *s.Vol
+}
+
+// SetVolume remembers the listening volume.
+func (s *Settings) SetVolume(v float64) { s.Vol = &v }
+
 // clone is a deep copy, safe to save from another goroutine.
 func (s *Settings) clone() Settings {
 	c := *s
+	if s.Vol != nil {
+		v := *s.Vol
+		c.Vol = &v
+	}
 	c.Grid = append([]string(nil), s.Grid...)
 	c.Quality = make(map[string]string, len(s.Quality))
 	for k, v := range s.Quality {

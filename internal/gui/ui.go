@@ -62,7 +62,9 @@ type Deps struct {
 	Fullscreen    func(on bool)
 	SetInvalidate func(func())
 	Now           func() time.Time
-	Refresher     Refresher // keeps camera pictures fresh; may be nil
+	Refresher     Refresher       // keeps camera pictures fresh; may be nil
+	Controls      func() Controls // the camera control client (nil when signed out); may be nil
+	Listen        Listen          // plays a camera\'s audio; may be nil
 }
 
 // Refresher refreshes stale camera pictures in the background
@@ -185,6 +187,10 @@ func (u *UI) escape() {
 	switch {
 	case u.bar.menuOpen:
 		u.bar.menuOpen = false
+	case u.cam.confirmRestart:
+		u.cam.confirmRestart = false
+	case u.cam.saveOpen:
+		u.cam.saveOpen = false
 	case u.cam.drawerOpen:
 		u.cam.drawerOpen = false
 	case u.cam.infoOpen:
@@ -277,9 +283,13 @@ func (u *UI) drawnRecently() bool {
 // runAccount runs account work (restore, sign-in, sign-out) in the
 // background strictly in the order asked, so a sign-out still finishing
 // can't undo a sign-in that came after it.
-func (u *UI) runAccount(work func() func()) {
-	prev, done := u.acctTail, make(chan struct{})
-	u.acctTail = done
+func (u *UI) runAccount(work func() func()) { u.runChained(&u.acctTail, work) }
+
+// runChained runs work in the background after the previous work queued on
+// the same tail (UI goroutine only).
+func (u *UI) runChained(tail *chan struct{}, work func() func()) {
+	prev, done := *tail, make(chan struct{})
+	*tail = done
 	u.run(func() func() {
 		if prev != nil {
 			<-prev

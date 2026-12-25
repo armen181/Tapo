@@ -15,6 +15,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/video"
@@ -27,6 +28,9 @@ const overlayHide = 3 * time.Second // controls hide after this without movement
 func (u *UI) overlayVisible(now time.Time) bool {
 	if u.camFeed == nil || u.camFeed.Status().State != video.Playing {
 		return true
+	}
+	if u.ptzHeld() || u.cam.volume.Dragging() {
+		return true // never hide controls under a held arrow or a dragged slider
 	}
 	return now.Sub(u.cam.lastMove) < overlayHide
 }
@@ -68,6 +72,7 @@ func (u *UI) toggleQuality() {
 		q = relay.QualityHD
 	}
 	u.releaseCamFeedNow()
+	u.stopListening()
 	if u.d.Settings.Quality == nil {
 		u.d.Settings.Quality = map[string]string{}
 	}
@@ -133,12 +138,25 @@ func (u *UI) layoutControls(gtx layout.Context) {
 		u.snapshot()
 	}
 	if u.cam.info.Clicked(gtx) {
-		u.cam.infoOpen = !u.cam.infoOpen
+		u.toggleInfo()
 	}
 	if u.cam.full.Clicked(gtx) {
 		u.setFullscreen(!u.fullscreen)
 	}
+	if u.cam.listenBtn.Clicked(gtx) {
+		u.toggleListen()
+	}
+	if u.cam.volume.Update(gtx) {
+		u.applyVolume(float64(u.cam.volume.Value)) // saved when the drag ends
+	}
+	if u.cam.volDragging && !u.cam.volume.Dragging() {
+		u.saveSettings()
+	}
+	u.cam.volDragging = u.cam.volume.Dragging()
 	size := gtx.Constraints.Max
+	if u.ptzVisible() {
+		u.layoutPTZ(gtx)
+	}
 	top := size.Y - gtx.Dp(96)
 	paint.LinearGradientOp{
 		Stop1: f32.Pt(0, float32(top)), Color1: color.NRGBA{},
@@ -163,6 +181,28 @@ func (u *UI) layoutControls(gtx layout.Context) {
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !u.cam.listening {
+					return layout.Dimensions{}
+				}
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(110), gtx.Dp(32)))
+				if !u.cam.volume.Dragging() {
+					u.cam.volume.Value = float32(u.d.Settings.Volume())
+				}
+				sl := material.Slider(u.th, &u.cam.volume)
+				sl.Color = colAccent
+				return sl.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if u.d.Listen == nil {
+					return layout.Dimensions{}
+				}
+				ic := icVolumeOff
+				if u.cam.listening {
+					ic = icVolumeUp
+				}
+				return iconButton(gtx, &u.cam.listenBtn, ic, colText, 22)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return iconButton(gtx, &u.cam.snap, icSnapshot, colText, 22)
@@ -193,4 +233,12 @@ func (u *UI) qualityPill(gtx layout.Context, label string) layout.Dimensions {
 			})
 		})
 	})
+}
+
+// toggleInfo opens (on the Info tab) or closes the camera panel.
+func (u *UI) toggleInfo() {
+	u.cam.infoOpen = !u.cam.infoOpen
+	if u.cam.infoOpen {
+		u.cam.panelTab = 0
+	}
 }

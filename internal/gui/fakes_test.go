@@ -2,9 +2,11 @@ package gui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"sync"
+	"tapo-go/internal/camctl"
 	"time"
 
 	"tapo-go/internal/account"
@@ -233,3 +235,105 @@ func testPicture(w, h int, tint color.RGBA) *image.RGBA {
 var errOffline = &relay.StatusError{Code: 500, ErrorCode: -1007, Reason: "device offline"}
 
 func colorRGBA(r, g, b uint8) color.RGBA { return color.RGBA{r, g, b, 255} }
+
+// fakeControls is a programmable camera control client.
+type fakeControls struct {
+	mu      sync.Mutex
+	status  map[string]camctl.Status // per device id
+	statusN map[string]int
+	calls   []string
+	failSet error
+	block   chan struct{} // setters wait on it when set
+	ptz     bool
+	presets []camctl.Preset
+	moves   []string
+}
+
+func newFakeControls() *fakeControls {
+	return &fakeControls{status: map[string]camctl.Status{}, statusN: map[string]int{}}
+}
+
+func (c *fakeControls) record(s string) {
+	c.mu.Lock()
+	c.calls = append(c.calls, s)
+	c.mu.Unlock()
+}
+
+func (c *fakeControls) log() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.calls...)
+}
+
+func (c *fakeControls) Status(_ context.Context, d tapo.Device) (camctl.Status, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.statusN[d.DeviceID]++
+	st, ok := c.status[d.DeviceID]
+	if !ok {
+		st = camctl.Status{LED: true, Motion: true, Sensitivity: "medium", Night: "auto", WiFiSSID: "TEAM-5", WiFiDBm: -71, SD: "none",
+			Known: map[string]bool{"led": true, "privacy": true, "motion": true, "night": true, "wifi": true, "sd": true}}
+	}
+	return st, nil
+}
+
+func (c *fakeControls) set(s string) error {
+	c.mu.Lock()
+	block, err := c.block, c.failSet
+	c.mu.Unlock()
+	if block != nil {
+		<-block
+	}
+	c.record(s)
+	return err
+}
+
+func (c *fakeControls) SetLED(_ context.Context, d tapo.Device, on bool) error {
+	return c.set("led " + d.DeviceID + " " + map[bool]string{true: "on", false: "off"}[on])
+}
+func (c *fakeControls) SetPrivacy(_ context.Context, d tapo.Device, on bool) error {
+	return c.set("privacy " + map[bool]string{true: "on", false: "off"}[on])
+}
+func (c *fakeControls) SetMotion(_ context.Context, d tapo.Device, on bool, s string) error {
+	return c.set("motion " + map[bool]string{true: "on", false: "off"}[on] + " " + s)
+}
+func (c *fakeControls) SetNight(_ context.Context, d tapo.Device, mode string) error {
+	return c.set("night " + mode)
+}
+func (c *fakeControls) Reboot(_ context.Context, d tapo.Device) error {
+	return c.set("reboot " + d.DeviceID)
+}
+func (c *fakeControls) PTZ(_ context.Context, d tapo.Device) ([]camctl.Preset, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.presets, c.ptz, nil
+}
+func (c *fakeControls) wait() {
+	c.mu.Lock()
+	block := c.block
+	c.mu.Unlock()
+	if block != nil {
+		<-block
+	}
+}
+
+func (c *fakeControls) Move(_ context.Context, d tapo.Device, dx, dy int) error {
+	c.wait()
+	c.mu.Lock()
+	c.moves = append(c.moves, fmt.Sprintf("move %d,%d", dx, dy))
+	c.mu.Unlock()
+	return nil
+}
+func (c *fakeControls) StopMove(_ context.Context, d tapo.Device) error {
+	c.wait()
+	c.mu.Lock()
+	c.moves = append(c.moves, "stop")
+	c.mu.Unlock()
+	return nil
+}
+func (c *fakeControls) GotoPreset(_ context.Context, d tapo.Device, id string) error {
+	return c.set("goto " + id)
+}
+func (c *fakeControls) SavePreset(_ context.Context, d tapo.Device, name string) error {
+	return c.set("save " + name)
+}

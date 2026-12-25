@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sync"
 
+	"tapo-go/internal/camctl"
 	"tapo-go/internal/hub"
 	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
@@ -37,6 +38,7 @@ type Account struct {
 	email   string // cached: Status must never wait on the keeper's renewal lock
 	devices []tapo.Device
 	ms      map[relay.Quality]*hub.Manager // one hub manager per quality
+	ctl     *camctl.Controls
 	saved   bool
 }
 
@@ -107,12 +109,20 @@ func (a *Account) set(k *store.Keeper, devices []tapo.Device, saved bool) {
 	old := a.ms
 	a.keeper, a.devices, a.saved = k, devices, saved
 	a.email = k.Session().Username
+	a.ctl = camctl.New(a.c, k)
 	a.ms = map[relay.Quality]*hub.Manager{
 		relay.QualityHD: NewManager(k, a.o, relay.QualityHD),
 		relay.QualitySD: NewManager(k, a.o, relay.QualitySD),
 	}
 	a.mu.Unlock()
 	closeAll(old)
+}
+
+// Controls is the camera control client (nil when signed out).
+func (a *Account) Controls() *camctl.Controls {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ctl
 }
 
 // Refresh re-fetches the device list (renamed or added cameras). On error
@@ -148,7 +158,7 @@ func (a *Account) LastEmail() string {
 func (a *Account) SignOut() error {
 	a.mu.Lock()
 	ms := a.ms
-	a.keeper, a.devices, a.ms, a.saved, a.email = nil, nil, nil, false, ""
+	a.keeper, a.devices, a.ms, a.saved, a.email, a.ctl = nil, nil, nil, false, "", nil
 	a.mu.Unlock()
 	closeAll(ms)
 	return a.st.Clear()

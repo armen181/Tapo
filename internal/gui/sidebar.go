@@ -35,6 +35,7 @@ func (u *UI) switchCamera(id string) {
 		return
 	}
 	u.releaseCamFeedNow()
+	u.stopListening()
 	u.cameraID = id
 	u.acquireCamFeed()
 	u.redraw()

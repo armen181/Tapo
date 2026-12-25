@@ -78,7 +78,90 @@ type Hub struct {
 	sessBytes int
 	sessTS    bool // this relay session has sent MPEG-TS
 	closed    bool // Close was called: never start again
+
+	audioViewers map[*AudioViewer]struct{}
+	audio        media.AudioExtractor // runs only while someone listens
 }
+
+// AudioViewer receives the camera's G.711 audio. Chunks are dropped when
+// it falls behind.
+type AudioViewer struct {
+	C      <-chan media.AudioChunk
+	c      chan media.AudioChunk
+	h      *Hub
+	closed bool
+}
+
+// SubscribeAudio adds a listener; like a viewer it starts the stream and
+// keeps it running.
+func (h *Hub) SubscribeAudio() *AudioViewer {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	a := &AudioViewer{c: make(chan media.AudioChunk, 64), h: h}
+	a.C = a.c
+	if h.closed {
+		a.closed = true
+		close(a.c)
+		return a
+	}
+	h.graceGen++
+	if h.audioViewers == nil {
+		h.audioViewers = map[*AudioViewer]struct{}{}
+	}
+	if len(h.audioViewers) == 0 {
+		h.audio.Reset() // no stale half-packets from an earlier listener
+	}
+	h.audioViewers[a] = struct{}{}
+	if !h.running {
+		h.startLocked()
+	}
+	return a
+}
+
+// Close removes the listener; after the last viewer or listener the
+// stream stops once the grace period passes.
+func (a *AudioViewer) Close() {
+	h := a.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if a.closed {
+		return
+	}
+	h.endAudioLocked(a)
+	if h.watchers() == 0 && h.running {
+		h.graceGen++
+		g := h.graceGen
+		time.AfterFunc(h.cfg.Grace, func() { h.graceExpired(g) })
+	}
+}
+
+// CloseNow removes the listener; if nobody else watches, the stream stops
+// at once (no grace).
+func (a *AudioViewer) CloseNow() {
+	h := a.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if a.closed {
+		return
+	}
+	h.endAudioLocked(a)
+	if h.watchers() == 0 && h.running {
+		h.graceGen++
+		h.stopLocked()
+	}
+}
+
+func (h *Hub) endAudioLocked(a *AudioViewer) {
+	if a.closed {
+		return
+	}
+	a.closed = true
+	delete(h.audioViewers, a)
+	close(a.c)
+}
+
+// watchers counts video viewers and audio listeners.
+func (h *Hub) watchers() int { return len(h.viewers) + len(h.audioViewers) }
 
 // Viewer receives the stream. Chunks on C must not be modified.
 type Viewer struct {
@@ -163,6 +246,9 @@ func (h *Hub) Close() {
 	for v := range h.viewers {
 		h.endViewerLocked(v, ErrClosed)
 	}
+	for a := range h.audioViewers {
+		h.endAudioLocked(a)
+	}
 	if h.running {
 		h.stopLocked()
 	}
@@ -183,7 +269,7 @@ func (v *Viewer) Close() {
 		return
 	}
 	h.endViewerLocked(v, nil)
-	if len(h.viewers) == 0 && h.running {
+	if h.watchers() == 0 && h.running {
 		h.graceGen++
 		g := h.graceGen
 		time.AfterFunc(h.cfg.Grace, func() { h.graceExpired(g) })
@@ -200,7 +286,7 @@ func (v *Viewer) CloseNow() {
 		return
 	}
 	h.endViewerLocked(v, nil)
-	if len(h.viewers) == 0 && h.running {
+	if h.watchers() == 0 && h.running {
 		h.graceGen++
 		h.cfg.Logf("%s: last viewer left, stopping stream", h.cfg.Name)
 		h.stopLocked()
@@ -227,7 +313,7 @@ func (h *Hub) endViewerLocked(v *Viewer, err error) {
 func (h *Hub) graceExpired(g int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if g != h.graceGen || len(h.viewers) > 0 || !h.running {
+	if g != h.graceGen || h.watchers() > 0 || !h.running {
 		return
 	}
 	h.cfg.Logf("%s: no viewers, stopping stream", h.cfg.Name)
@@ -299,6 +385,7 @@ func (h *Hub) session(ctx context.Context) error {
 	gen := h.gen
 	h.filter.ResetCarry()
 	h.annexb.Reset()
+	h.audio.Reset()
 	h.sessBytes = 0
 	h.sessTS = false
 	h.mu.Unlock()
@@ -347,6 +434,9 @@ func (h *Hub) giveUp(ctx context.Context, err error) {
 	for v := range h.viewers {
 		h.endViewerLocked(v, err)
 	}
+	for a := range h.audioViewers {
+		h.endAudioLocked(a)
+	}
 	h.stopLocked()
 }
 
@@ -360,6 +450,16 @@ func (h *Hub) onVideo(gen int, b []byte, ts bool) {
 		h.sessTS = true
 	} else if h.sessTS {
 		ts = true // never feed the raw path in a TS session
+	}
+	if ts && len(h.audioViewers) > 0 {
+		for _, c := range h.audio.Write(b) {
+			for a := range h.audioViewers {
+				select {
+				case a.c <- c:
+				default: // a slow listener loses audio, never the stream
+				}
+			}
+		}
 	}
 	var out []byte
 	if ts {
