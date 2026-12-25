@@ -1,0 +1,65 @@
+// Package video turns a camera's MPEG-TS into frames for the desktop app,
+// using the FFmpeg executable as a decoder.
+package video
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// ErrNoFFmpeg means no FFmpeg executable was found.
+var ErrNoFFmpeg = errors.New("FFmpeg was not found")
+
+// FindFFmpeg looks for FFmpeg next to the app, then on PATH, then (macOS)
+// in Homebrew's folders. The lookups are injected so every OS can be tested.
+func FindFFmpeg(goos, exeDir string, lookPath func(string) (string, error), exists func(string) bool) (string, error) {
+	name := "ffmpeg"
+	sep := "/"
+	if goos == "windows" {
+		name, sep = "ffmpeg.exe", `\`
+	}
+	if exeDir != "" {
+		local := strings.TrimRight(exeDir, `/\`) + sep + name
+		if goos != "windows" {
+			local = filepath.ToSlash(local)
+		}
+		if exists(local) {
+			return local, nil
+		}
+	}
+	if p, err := lookPath("ffmpeg"); err == nil {
+		return p, nil
+	}
+	if goos == "darwin" {
+		for _, p := range []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"} {
+			if exists(p) {
+				return p, nil
+			}
+		}
+	}
+	hint := "install it with your package manager (e.g. apt install ffmpeg, pacman -S ffmpeg, dnf install ffmpeg)"
+	switch goos {
+	case "darwin":
+		hint = "install it with: brew install ffmpeg"
+	case "windows":
+		hint = "install it with: winget install ffmpeg — or put ffmpeg.exe next to tapo-viewer.exe"
+	}
+	return "", fmt.Errorf("%w: %s", ErrNoFFmpeg, hint)
+}
+
+// DecoderArgs is the FFmpeg command line (after the program name): MPEG-TS
+// on stdin, full-range YUV 4:2:0 y4m on stdout, at most 1920 px wide.
+func DecoderArgs() []string {
+	return []string{
+		"-hide_banner", "-loglevel", "error",
+		"-flags", "low_delay", // not -fflags nobuffer: with piped input it loses half the frames
+		"-probesize", "1000000", "-analyzeduration", "1000000",
+		"-f", "mpegts", "-i", "pipe:0",
+		"-an", "-sn",
+		"-vf", "scale='min(1920,iw)':-2:out_range=full",
+		"-pix_fmt", "yuv420p",
+		"-f", "yuv4mpegpipe", "pipe:1",
+	}
+}
