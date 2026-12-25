@@ -1,0 +1,76 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"tapo-go/internal/tapo"
+)
+
+// Cloud is the part of tapo.Client that sign-in and restore use.
+type Cloud interface {
+	Login(ctx context.Context, user, pass, termUUID string) (*tapo.Session, error)
+	Devices(ctx context.Context, s *tapo.Session) ([]tapo.Device, error)
+}
+
+// validateTimeout keeps a dead app server from stalling startup.
+const validateTimeout = 8 * time.Second
+
+// SignIn logs in and stores the session (and the password if remember).
+// If the keychain write fails, the session is still returned together with
+// an error wrapping ErrNotSaved.
+func SignIn(ctx context.Context, c Cloud, st *Store, user, pass string, remember bool) (*tapo.Session, error) {
+	term, err := st.TerminalUUID()
+	if err != nil {
+		term = tapo.NewNonce()
+	}
+	sess, err := c.Login(ctx, user, pass, term)
+	if err != nil {
+		return nil, err
+	}
+	stored := ""
+	if remember {
+		stored = pass
+	}
+	if err := st.SaveSession(sess, stored); err != nil {
+		return sess, fmt.Errorf("%w: %v", ErrNotSaved, err)
+	}
+	return sess, nil
+}
+
+// Restore returns the stored session, checking it against the cloud.
+// An expired session is renewed with the stored password (what the Tapo app
+// does); without one the caller must sign in again. A network failure
+// keeps the stored session, so offline starts don't sign the user out.
+func Restore(ctx context.Context, c Cloud, st *Store) (*tapo.Session, error) {
+	sess, pw, err := st.LoadSession()
+	if errors.Is(err, ErrNotFound) {
+		return nil, ErrSignedOut
+	}
+	if err != nil {
+		return nil, err
+	}
+	vctx, cancel := context.WithTimeout(ctx, validateTimeout)
+	_, err = c.Devices(vctx, sess)
+	cancel()
+	if err == nil {
+		return sess, nil
+	}
+	var apiErr *tapo.APIError
+	if !errors.As(err, &apiErr) {
+		return sess, nil // network trouble: keep what we have
+	}
+	if pw == "" {
+		return nil, fmt.Errorf("%w (session expired: %v)", ErrSignedOut, err)
+	}
+	fresh, err := c.Login(ctx, sess.Username, pw, sess.TerminalUUID)
+	if err != nil {
+		return nil, fmt.Errorf("%w (re-login failed: %v)", ErrSignedOut, err)
+	}
+	if err := st.SaveSession(fresh, pw); err != nil {
+		return fresh, nil // usable now; next start will re-login again
+	}
+	return fresh, nil
+}
