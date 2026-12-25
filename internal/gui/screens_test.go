@@ -52,6 +52,8 @@ func shoot(t *testing.T, u *UI, w, h int, name string) {
 	}
 }
 
+func itoa(n int) string { return fmt.Sprint(n) }
+
 func signInUI(t *testing.T) *UI {
 	u, _ := newTestUI(t, newFakeAccount(4))
 	u.Start()

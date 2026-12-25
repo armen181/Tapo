@@ -2,13 +2,13 @@ package gui
 
 import (
 	"context"
-	"errors"
 	"image"
 	"image/color"
 	"sync"
 	"time"
 
 	"tapo-go/internal/account"
+	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
@@ -154,4 +154,4 @@ func testPicture(w, h int, tint color.RGBA) *image.RGBA {
 	return img
 }
 
-var errOffline = errors.New("relay: HTTP status 500: device offline (error -1007)")
+var errOffline = &relay.StatusError{Code: 500, ErrorCode: -1007, Reason: "device offline"}

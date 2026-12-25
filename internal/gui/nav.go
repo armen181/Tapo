@@ -3,8 +3,10 @@ package gui
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
+	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
 )
@@ -141,6 +143,13 @@ func (u *UI) leave(s Screen) {
 
 // friendly turns an error into a sentence for the user.
 func friendly(err error) string {
+	var se *relay.StatusError
+	if errors.As(err, &se) && se.Reason != "" {
+		if se.Permanent() {
+			return "The camera is offline"
+		}
+		return strings.ToUpper(se.Reason[:1]) + se.Reason[1:]
+	}
 	var apiErr *tapo.APIError
 	if errors.As(err, &apiErr) && apiErr.Msg != "" {
 		return apiErr.Msg

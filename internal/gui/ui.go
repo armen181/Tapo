@@ -10,6 +10,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"tapo-go/internal/account"
@@ -73,6 +74,11 @@ type UI struct {
 
 	signin     signinForm
 	bar        topBar
+	cam        cameraView
+	camFeed    Feed
+	camList    widget.List
+	cards      map[string]*widget.Clickable
+	thumbs     map[string]*imgCache
 	fullscreen bool
 	notice     string
 	toast      string
@@ -89,6 +95,8 @@ func NewUI(d Deps) *UI {
 	}
 	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}}
 	u.signin.init()
+	u.initCamera()
+	u.initGrid()
 	return u
 }
 

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"image"
 	"strings"
 	"testing"
@@ -129,5 +130,15 @@ func TestNav_SignOut(t *testing.T) {
 	u.Drain()
 	if u.Screen() != ScreenSignIn || a.calls[len(a.calls)-1] != "signout" {
 		t.Fatalf("screen %v calls %v", u.Screen(), a.calls)
+	}
+}
+
+func TestFriendly(t *testing.T) {
+	if got := friendly(errOffline); got != "The camera is offline" {
+		t.Fatalf("offline → %q", got)
+	}
+	wrapped := fmt.Errorf("gave up after 1 attempts: %w", errOffline)
+	if got := friendly(wrapped); got != "The camera is offline" {
+		t.Fatalf("wrapped offline → %q", got)
 	}
 }

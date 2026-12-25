@@ -131,8 +131,10 @@ func (b *topBar) frame(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	paint.FillShape(gtx.Ops, colBorder, clip.Rect{Min: image.Pt(0, h-1), Max: size}.Op())
 	gtx.Constraints = layout.Exact(size)
 	layout.Inset{Left: 16, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-		return w(gtx)
+		// Center clears both minimums (W only clears the width), so items
+		// keep their natural height and are centred vertically; the row's
+		// flexible spacer still stretches it to the full width.
+		return layout.Center.Layout(gtx, w)
 	})
 	return layout.Dimensions{Size: size}
 }
@@ -217,4 +219,10 @@ func (u *UI) layoutAccountMenu(gtx layout.Context) {
 			)
 		})
 	})
+}
+
+// layoutAt lays w out with its origin at pt.
+func layoutAt(gtx layout.Context, pt image.Point, w layout.Widget) layout.Dimensions {
+	defer op.Offset(pt).Push(gtx.Ops).Pop()
+	return w(gtx)
 }
