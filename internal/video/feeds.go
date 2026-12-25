@@ -23,11 +23,12 @@ type Feeds struct {
 	ffmpeg     string
 	invalidate func()
 	feeds      map[string]*Feed
+	thumbs     map[string]*thumbStore // per camera, shared by its qualities
 }
 
 // NewFeeds returns an empty registry. Thumbnails go to thumbDir/<id>.jpg.
 func NewFeeds(src HubSource, ffmpeg, thumbDir string) *Feeds {
-	return &Feeds{src: src, ffmpeg: ffmpeg, thumbDir: thumbDir, feeds: map[string]*Feed{}}
+	return &Feeds{src: src, ffmpeg: ffmpeg, thumbDir: thumbDir, feeds: map[string]*Feed{}, thumbs: map[string]*thumbStore{}}
 }
 
 // SetInvalidate sets the window's redraw function (known once it exists).
@@ -52,9 +53,14 @@ func (fs *Feeds) Get(d tapo.Device, q relay.Quality) *Feed {
 	if f, ok := fs.feeds[key]; ok {
 		return f
 	}
-	thumb := ""
-	if fs.thumbDir != "" {
-		thumb = filepath.Join(fs.thumbDir, d.DeviceID+".jpg")
+	store, ok := fs.thumbs[d.DeviceID]
+	if !ok {
+		path := ""
+		if fs.thumbDir != "" {
+			path = filepath.Join(fs.thumbDir, d.DeviceID+".jpg")
+		}
+		store = newThumbStore(path)
+		fs.thumbs[d.DeviceID] = store
 	}
 	f := NewFeed(FeedConfig{
 		Hub: func() *hub.Hub { return fs.src.HubAt(d, q) },
@@ -71,7 +77,7 @@ func (fs *Feeds) Get(d tapo.Device, q relay.Quality) *Feed {
 				inv()
 			}
 		},
-		ThumbPath: thumb,
+		thumbs: store,
 	})
 	fs.feeds[key] = f
 	return f

@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -21,6 +18,15 @@ const (
 	Connecting State = iota
 	Playing
 	Failed
+)
+
+// Availability is what is known about whether the camera can stream.
+type Availability int
+
+const (
+	Unknown Availability = iota
+	Online               // it showed a picture
+	Offline              // the relay said the camera is offline
 )
 
 // Status is a feed's state, with the reason and next retry when failed.
@@ -40,24 +46,27 @@ type FeedConfig struct {
 	Backoff    []time.Duration
 	ThumbPath  string
 	Logf       func(string, ...any)
+
+	thumbs *thumbStore // shared with the camera's other feeds (set by Feeds)
 }
 
 // Feed is one camera's live picture, shared by every view that shows it.
 type Feed struct {
 	cfg FeedConfig
 
-	mu       sync.Mutex
-	refs     int
-	running  bool
-	cancel   context.CancelFunc
-	runDone  chan struct{}
-	stopGen  int
-	frame    *image.RGBA
-	thumb    image.Image
-	thumbTry bool
-	status   Status
-	decoder  *Decoder
-	closed   bool
+	mu      sync.Mutex
+	refs    int
+	running bool
+	cancel  context.CancelFunc
+	runDone chan struct{}
+	stopGen int
+	frame   *image.RGBA
+	fps     float64
+	avail   Availability
+	availAt time.Time
+	status  Status
+	decoder *Decoder
+	closed  bool
 }
 
 const (
@@ -78,6 +87,9 @@ func NewFeed(cfg FeedConfig) *Feed {
 	}
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
+	}
+	if cfg.thumbs == nil {
+		cfg.thumbs = newThumbStore(cfg.ThumbPath)
 	}
 	return &Feed{cfg: cfg}
 }
@@ -119,23 +131,31 @@ func (f *Feed) Frame() *image.RGBA {
 	return f.frame
 }
 
-// Thumbnail is the last frame seen, else the saved thumbnail, else nil.
+// Thumbnail is the camera's newest picture (from any quality's feed),
+// else the saved one, else nil.
 func (f *Feed) Thumbnail() image.Image {
+	img, _ := f.cfg.thumbs.get()
+	return img
+}
+
+// ThumbTime is when Thumbnail was taken (zero when there is none).
+func (f *Feed) ThumbTime() time.Time {
+	_, at := f.cfg.thumbs.get()
+	return at
+}
+
+// Availability says whether the camera was seen streaming or offline, and when.
+func (f *Feed) Availability() (Availability, time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.frame != nil {
-		return f.frame
-	}
-	if f.thumb == nil && !f.thumbTry && f.cfg.ThumbPath != "" {
-		f.thumbTry = true
-		if file, err := os.Open(f.cfg.ThumbPath); err == nil {
-			if img, err := jpeg.Decode(file); err == nil {
-				f.thumb = img
-			}
-			file.Close()
-		}
-	}
-	return f.thumb
+	return f.avail, f.availAt
+}
+
+// FrameRate is the decoded stream's frame rate (0 before the first frame).
+func (f *Feed) FrameRate() float64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fps
 }
 
 // Status reports what the feed is doing.
@@ -204,6 +224,11 @@ func (f *Feed) run(ctx context.Context, done chan struct{}) {
 		}
 		if played > thumbEvery {
 			failures = 0
+		}
+		if isPermanent(err) {
+			f.mu.Lock()
+			f.avail, f.availAt = Offline, time.Now()
+			f.mu.Unlock()
 		}
 		delay := f.cfg.Backoff[min(failures, len(f.cfg.Backoff)-1)]
 		failures++
@@ -311,10 +336,12 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 			}
 			lastShown = time.Now()
 			f.mu.Lock()
-			f.frame = fr.Img
+			f.frame, f.fps = fr.Img, fps
 			first := f.status.State != Playing
 			f.status = Status{State: Playing}
+			f.avail, f.availAt = Online, lastShown
 			f.mu.Unlock()
+			f.cfg.thumbs.set(fr.Img, lastShown)
 			if first {
 				playStart = time.Now()
 			}
@@ -327,27 +354,13 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 	}
 }
 
-// saveThumb writes the current frame, at most 320 px wide, as JPEG.
-func (f *Feed) saveThumb() {
-	f.mu.Lock()
-	img, path := f.frame, f.cfg.ThumbPath
-	f.mu.Unlock()
-	if img == nil || path == "" {
-		return
-	}
-	small := scaleDown(img, 320)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	file, err := os.Create(tmp)
-	if err != nil {
-		return
-	}
-	err = jpeg.Encode(file, small, &jpeg.Options{Quality: 80})
-	if cerr := file.Close(); err == nil && cerr == nil {
-		_ = os.Rename(tmp, path)
-	}
+// saveThumb writes the camera's newest picture to disk.
+func (f *Feed) saveThumb() { f.cfg.thumbs.save() }
+
+// isPermanent reports an error that says retrying won't help (camera offline).
+func isPermanent(err error) bool {
+	var p interface{ Permanent() bool }
+	return errors.As(err, &p) && p.Permanent()
 }
 
 // scaleDown box-filters src to at most maxW pixels wide.

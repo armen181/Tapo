@@ -3,6 +3,8 @@ package video
 import (
 	"context"
 	"errors"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strings"
@@ -270,5 +272,68 @@ func TestFeeds_PerQuality(t *testing.T) {
 	hd, sd := fs.Get(d, relay.QualityHD), fs.Get(d, relay.QualitySD)
 	if hd == sd || fs.Get(d, relay.QualityHD) != hd {
 		t.Fatalf("HD %p SD %p", hd, sd)
+	}
+}
+
+func TestFeed_AvailabilityOnline(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	if a, _ := f.Availability(); a != Unknown {
+		t.Fatalf("before playing: %v", a)
+	}
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	if a, at := f.Availability(); a != Online || at.IsZero() {
+		t.Fatalf("availability %v at %v", a, at)
+	}
+}
+
+type permanentErr struct{}
+
+func (permanentErr) Error() string   { return "device offline" }
+func (permanentErr) Permanent() bool { return true }
+
+func TestFeed_AvailabilityOffline(t *testing.T) {
+	h := hub.New(hub.Config{
+		Name:      "offline",
+		Negotiate: func(context.Context) (*relay.StreamInfo, error) { return &relay.StreamInfo{}, nil },
+		Dial: func(context.Context, *relay.StreamInfo, func([]byte, bool)) (hub.Upstream, error) {
+			return nil, permanentErr{}
+		},
+		Grace: 50 * time.Millisecond,
+	})
+	t.Cleanup(h.Close)
+	f, _ := newTestFeed(t, h, nil)
+	f.Acquire()
+	eventually(t, 3*time.Second, "offline", func() bool { a, _ := f.Availability(); return a == Offline })
+}
+
+func TestFeed_ThumbTimeFromDisk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "D1.jpg")
+	img := image.NewRGBA(image.Rect(0, 0, 32, 18))
+	file, _ := os.Create(path)
+	_ = jpeg.Encode(file, img, nil)
+	file.Close()
+	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.Local)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := newTestFeed(t, nil, func(c *FeedConfig) { c.ThumbPath = path })
+	if got := f.ThumbTime(); !got.Equal(at) {
+		t.Fatalf("ThumbTime = %v, want %v", got, at)
+	}
+}
+
+func TestFeeds_ShareThumbnailAcrossQualities(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	h := r.hub(t)
+	fs := NewFeeds(hubsByQuality{relay.QualityHD: h, relay.QualitySD: h}, ffmpegOrSkip(t), t.TempDir())
+	defer fs.Close()
+	d := tapo.Device{DeviceID: "D1"}
+	hd, sd := fs.Get(d, relay.QualityHD), fs.Get(d, relay.QualitySD)
+	hd.Acquire()
+	eventually(t, 5*time.Second, "HD playing", playing(hd))
+	if sd.Thumbnail() == nil || sd.ThumbTime().IsZero() {
+		t.Fatal("the SD feed doesn't see the picture the HD feed just showed")
 	}
 }

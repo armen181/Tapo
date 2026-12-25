@@ -175,6 +175,7 @@ type controlledCloud struct {
 	srv      *httptest.Server
 	mu       sync.Mutex
 	down     bool          // device list: connection-level failure
+	extra    bool          // device list: includes a second camera
 	slow     time.Duration // device list: delay
 	slowOnce bool
 }
@@ -202,9 +203,13 @@ func newControlledCloud(t *testing.T) *controlledCloud {
 				return
 			}
 			time.Sleep(slow)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"deviceList": []any{
-				map[string]any{"deviceId": "D1", "deviceType": "SMART.IPCAMERA", "deviceModel": "C200", "alias": "Front Door"},
-			}}})
+			list := []any{map[string]any{"deviceId": "D1", "deviceType": "SMART.IPCAMERA", "deviceModel": "C200", "alias": "Front Door"}}
+			cc.mu.Lock()
+			if cc.extra {
+				list = append(list, map[string]any{"deviceId": "D9", "deviceType": "SMART.IPCAMERA", "deviceModel": "C210", "alias": "Garage"})
+			}
+			cc.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"deviceList": list}})
 		}
 	}))
 	t.Cleanup(cc.srv.Close)
@@ -278,5 +283,25 @@ func TestAccount_HubPerQuality(t *testing.T) {
 	}
 	if a.HubAt(frontDoor, relay.QualityHD) != hd || a.Hub(frontDoor) != sd {
 		t.Fatal("hubs must be stable; Hub(d) is the SD hub")
+	}
+}
+
+func TestAccount_Refresh(t *testing.T) {
+	cc := newControlledCloud(t)
+	a := cc.account(t, newMem())
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	cc.extra = true // a camera was added in the Tapo app
+	cc.mu.Unlock()
+	if err := a.Refresh(context.Background()); err != nil || len(a.Cameras()) != 2 {
+		t.Fatalf("Refresh = %v, cameras %v", err, a.Cameras())
+	}
+	cc.mu.Lock()
+	cc.down = true
+	cc.mu.Unlock()
+	if err := a.Refresh(context.Background()); err == nil || len(a.Cameras()) != 2 {
+		t.Fatalf("Refresh while down = %v, cameras %v (want error, list kept)", err, a.Cameras())
 	}
 }

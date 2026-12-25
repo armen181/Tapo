@@ -113,6 +113,25 @@ func (a *Account) set(k *store.Keeper, devices []tapo.Device, saved bool) {
 	closeAll(old)
 }
 
+// Refresh re-fetches the device list (renamed or added cameras). On error
+// the old list stays.
+func (a *Account) Refresh(ctx context.Context) error {
+	k := a.Keeper()
+	if k == nil {
+		return store.ErrSignedOut
+	}
+	devices, err := a.c.Devices(ctx, k.Session())
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	if a.keeper == k {
+		a.devices = devices
+	}
+	a.mu.Unlock()
+	return nil
+}
+
 // SignOut stops every stream and forgets the saved session.
 func (a *Account) SignOut() error {
 	a.mu.Lock()
