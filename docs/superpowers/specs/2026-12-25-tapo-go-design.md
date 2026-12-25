@@ -373,7 +373,7 @@ cameras). Stage 4 starts by decompiling the Tapo Android app.
 `getDetectionConfig`/`setDetectionConfig`
 `{"motion_detection":{"motion_det":{"enabled":"on|off","sensitivity":"low|medium|high"}}}`;
 `getDayNightModeConfig`/`setDayNightModeConfig` `{"image":{"common":{"inf_type":"auto|on|off"}}}`;
-`rebootDevice` `{"system":{"reboot":"null"}}`; `getConnectionType`
+`rebootDevice` `{"system":{"reboot":{}}}`; `getConnectionType`
 `{"network":{"get_connection_type":["null"]}}` (→ `ssid`, `rssiValue` dBm);
 `getSdCardStatus` `{"harddisk_manage":{"table":["hd_info"]}}`; pan/tilt
 `motorMove` `{"motor":{"move":{"x_coord":"10","y_coord":"0"}}}` (relative),
