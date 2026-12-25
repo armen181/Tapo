@@ -1,0 +1,420 @@
+package hub
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"tapo-go/internal/media"
+	mt "tapo-go/internal/media/mediatest"
+	"tapo-go/internal/relay"
+)
+
+// fakeUp is a relay session the test controls.
+type fakeUp struct {
+	done   chan struct{}
+	once   sync.Once
+	closed atomic.Bool
+}
+
+func newFakeUp() *fakeUp                { return &fakeUp{done: make(chan struct{})} }
+func (u *fakeUp) Done() <-chan struct{} { return u.done }
+func (u *fakeUp) Err() error            { return errors.New("relay closed") }
+func (u *fakeUp) Close() error          { u.closed.Store(true); u.end(); return nil }
+func (u *fakeUp) end()                  { u.once.Do(func() { close(u.done) }) }
+
+// fakeRelay implements Config.Negotiate/Dial.
+type fakeRelay struct {
+	mu           sync.Mutex
+	negotiations int
+	negErr       error
+	negGate      chan struct{} // Negotiate blocks on it (ignoring ctx) when set
+	dialGate     chan struct{} // Dial blocks on it when set
+	dialStarted  chan struct{}
+	endAtOnce    bool // sessions end immediately without video
+	ups          []*fakeUp
+	onVideo      func([]byte, bool)
+	dialed       chan *fakeUp
+}
+
+func newFakeRelay() *fakeRelay {
+	return &fakeRelay{dialed: make(chan *fakeUp, 16), dialStarted: make(chan struct{}, 16)}
+}
+
+func (f *fakeRelay) config() Config {
+	return Config{
+		Name: "test",
+		Negotiate: func(ctx context.Context) (*relay.StreamInfo, error) {
+			f.mu.Lock()
+			f.negotiations++
+			gate, err := f.negGate, f.negErr
+			f.mu.Unlock()
+			if gate != nil {
+				<-gate
+			}
+			if err != nil {
+				return nil, err
+			}
+			return &relay.StreamInfo{Host: "relay.example"}, nil
+		},
+		Dial: func(ctx context.Context, _ *relay.StreamInfo, onVideo func([]byte, bool)) (Upstream, error) {
+			f.dialStarted <- struct{}{}
+			f.mu.Lock()
+			gate := f.dialGate
+			f.mu.Unlock()
+			if gate != nil {
+				<-gate
+			}
+			up := newFakeUp()
+			f.mu.Lock()
+			f.ups = append(f.ups, up)
+			f.onVideo = onVideo
+			f.mu.Unlock()
+			if f.endAtOnce {
+				up.end()
+			}
+			f.dialed <- up
+			return up, nil
+		},
+		Grace:        50 * time.Millisecond,
+		Backoff:      []time.Duration{time.Millisecond},
+		MaxFailures:  3,
+		ViewerBuffer: 64,
+	}
+}
+
+func (f *fakeRelay) waitDial(t *testing.T) *fakeUp {
+	t.Helper()
+	select {
+	case up := <-f.dialed:
+		return up
+	case <-time.After(time.Second):
+		t.Fatal("no dial")
+		return nil
+	}
+}
+
+func (f *fakeRelay) push(b []byte, ts bool) {
+	f.mu.Lock()
+	cb := f.onVideo
+	f.mu.Unlock()
+	cb(b, ts)
+}
+
+func (f *fakeRelay) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.negotiations
+}
+
+func recv(t *testing.T, v *Viewer) []byte {
+	t.Helper()
+	select {
+	case b, ok := <-v.C:
+		if !ok {
+			t.Fatalf("viewer closed: %v", v.Err())
+		}
+		return b
+	case <-time.After(time.Second):
+		t.Fatal("no data for viewer")
+		return nil
+	}
+}
+
+func noData(t *testing.T, v *Viewer) {
+	t.Helper()
+	select {
+	case b, ok := <-v.C:
+		t.Fatalf("unexpected data (%d bytes, open=%v)", len(b), ok)
+	case <-time.After(60 * time.Millisecond):
+	}
+}
+
+func waitClosed(t *testing.T, v *Viewer) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case _, ok := <-v.C:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("viewer channel not closed")
+		}
+	}
+}
+
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// delta returns a distinct non-key access unit of size n (n >= 8).
+func delta(tag byte, n int) []byte {
+	b := append(mt.H264Delta(), bytes.Repeat([]byte{tag}, n-len(mt.H264Delta()))...)
+	b[5] = tag
+	return b
+}
+
+func key(tag byte) []byte {
+	k := mt.H264Keyframe()
+	k[len(k)-1] = tag
+	return k
+}
+
+func TestHub_StartsOnFirstViewer(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	f.waitDial(t)
+	f.push(key(1), false)
+	if got := recv(t, v); !bytes.Equal(got, key(1)) {
+		t.Fatalf("got % x", got)
+	}
+	if h.Format() != FormatH264 || f.count() != 1 || !h.Running() {
+		t.Fatalf("format %v negotiations %d running %v", h.Format(), f.count(), h.Running())
+	}
+}
+
+func TestHub_TSPath(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	f.waitDial(t)
+	in := bytes.Join([][]byte{
+		mt.PAT(0x1000), mt.PMT(0x1000, mt.Stream{Type: 0x1B, PID: 0x100}, mt.Stream{Type: 0x90, PID: 0x101}),
+		mt.Packet(0x101, false, []byte{1}), mt.Packet(0x100, true, mt.H264Keyframe()),
+	}, nil)
+	want := media.NewTSFilter().Write(in)
+	f.push(in, true)
+	if got := recv(t, v); !bytes.Equal(got, want) {
+		t.Fatalf("got %d bytes, want %d", len(got), len(want))
+	}
+	if h.Format() != FormatTS {
+		t.Fatalf("format %v", h.Format())
+	}
+}
+
+func TestHub_LateJoinerGetsGOP(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	h.Subscribe()
+	f.waitDial(t)
+	f.push(key(1), false)
+	f.push(delta(2, 16), false)
+	f.push(delta(3, 16), false)
+	v2 := h.Subscribe()
+	for _, want := range [][]byte{key(1), delta(2, 16), delta(3, 16)} {
+		if got := recv(t, v2); !bytes.Equal(got, want) {
+			t.Fatalf("late joiner got % x, want % x", got, want)
+		}
+	}
+}
+
+func TestHub_RotationKeepsViewer(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	up1 := f.waitDial(t)
+	f.push(key(1), false)
+	recv(t, v)
+	up1.end() // the relay ends the pull (~60 s rotation)
+	f.waitDial(t)
+	if f.count() != 2 {
+		t.Fatalf("negotiations = %d", f.count())
+	}
+	f.push(key(2), false)
+	if got := recv(t, v); !bytes.Equal(got, key(2)) {
+		t.Fatalf("after rotation got % x", got)
+	}
+}
+
+func TestHub_StopsAfterGrace(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	up := f.waitDial(t)
+	f.push(key(1), false)
+	recv(t, v)
+	v.Close()
+	eventually(t, "upstream closed after grace", up.closed.Load)
+	if h.Running() {
+		t.Fatal("hub still running")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if f.count() != 1 {
+		t.Fatalf("negotiated again after stop: %d", f.count())
+	}
+}
+
+func TestHub_ResubscribeDuringGrace(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	up := f.waitDial(t)
+	f.push(key(1), false)
+	v.Close()
+	v2 := h.Subscribe()
+	time.Sleep(120 * time.Millisecond) // > Grace
+	if up.closed.Load() || f.count() != 1 {
+		t.Fatalf("session restarted: closed=%v negotiations=%d", up.closed.Load(), f.count())
+	}
+	recv(t, v2) // GOP
+	f.push(delta(5, 16), false)
+	if got := recv(t, v2); !bytes.Equal(got, delta(5, 16)) {
+		t.Fatalf("got % x", got)
+	}
+}
+
+func TestHub_CloseDuringNegotiation(t *testing.T) {
+	f := newFakeRelay()
+	f.negGate = make(chan struct{})
+	cfg := f.config()
+	cfg.Grace = 10 * time.Millisecond
+	h := New(cfg)
+	defer h.Close()
+	v := h.Subscribe()
+	eventually(t, "negotiation started", func() bool { return f.count() == 1 })
+	v.Close()
+	time.Sleep(50 * time.Millisecond)
+	close(f.negGate)
+	time.Sleep(100 * time.Millisecond)
+	f.mu.Lock()
+	n := len(f.ups)
+	f.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("dialed %d relay sessions after the viewer left", n)
+	}
+	if h.Running() {
+		t.Fatal("hub still running")
+	}
+}
+
+func TestHub_CloseDuringDial(t *testing.T) {
+	f := newFakeRelay()
+	f.dialGate = make(chan struct{})
+	cfg := f.config()
+	cfg.Grace = 10 * time.Millisecond
+	h := New(cfg)
+	defer h.Close()
+	v := h.Subscribe()
+	<-f.dialStarted
+	v.Close()
+	time.Sleep(50 * time.Millisecond)
+	close(f.dialGate)
+	up := f.waitDial(t)
+	eventually(t, "late upstream closed", up.closed.Load)
+}
+
+func TestHub_GivesUpAfterMaxFailures(t *testing.T) {
+	f := newFakeRelay()
+	f.negErr = errors.New("boom")
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	waitClosed(t, v)
+	if err := v.Err(); err == nil || !strings.Contains(err.Error(), "gave up after 3") || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("Err = %v", err)
+	}
+	if f.count() != 3 || h.Running() {
+		t.Fatalf("negotiations %d running %v", f.count(), h.Running())
+	}
+	h.Subscribe() // a new viewer starts over
+	eventually(t, "new attempt", func() bool { return f.count() > 3 })
+}
+
+func TestHub_NoDataSessionIsFailure(t *testing.T) {
+	f := newFakeRelay()
+	f.endAtOnce = true
+	cfg := f.config()
+	cfg.MaxFailures = 2
+	h := New(cfg)
+	defer h.Close()
+	v := h.Subscribe()
+	waitClosed(t, v)
+	if err := v.Err(); err == nil || !strings.Contains(err.Error(), "gave up") {
+		t.Fatalf("Err = %v", err)
+	}
+}
+
+func TestHub_SlowViewerSkipsToKeyframe(t *testing.T) {
+	f := newFakeRelay()
+	cfg := f.config()
+	cfg.ViewerBuffer = 2
+	h := New(cfg)
+	defer h.Close()
+	slow := h.Subscribe()
+	fast := h.Subscribe()
+	var mu sync.Mutex
+	var fastGot [][]byte
+	go func() {
+		for b := range fast.C {
+			mu.Lock()
+			fastGot = append(fastGot, b)
+			mu.Unlock()
+		}
+	}()
+	f.waitDial(t)
+	pushed := [][]byte{key(1), delta(2, 16), delta(3, 16), delta(4, 16)}
+	for _, b := range pushed {
+		f.push(b, false)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := recv(t, slow); !bytes.Equal(got, key(1)) {
+		t.Fatalf("slow[0] = % x", got)
+	}
+	if got := recv(t, slow); !bytes.Equal(got, delta(2, 16)) {
+		t.Fatalf("slow[1] = % x", got)
+	}
+	f.push(delta(5, 16), false) // slow viewer is waiting for a keyframe
+	time.Sleep(10 * time.Millisecond)
+	f.push(key(6), false)
+	time.Sleep(10 * time.Millisecond)
+	if got := recv(t, slow); !bytes.Equal(got, key(6)) {
+		t.Fatalf("slow viewer resumed with % x, want the next keyframe", got)
+	}
+	pushed = append(pushed, delta(5, 16), key(6))
+	eventually(t, "fast viewer got everything", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(fastGot) == len(pushed)
+	})
+}
+
+func TestHub_GOPCap(t *testing.T) {
+	f := newFakeRelay()
+	cfg := f.config()
+	cfg.MaxGOPBytes = 1000
+	h := New(cfg)
+	defer h.Close()
+	h.Subscribe()
+	f.waitDial(t)
+	f.push(key(1), false)
+	for i := 0; i < 10; i++ {
+		f.push(delta(byte(10+i), 200), false)
+	}
+	late := h.Subscribe()
+	noData(t, late)
+	f.push(key(2), false)
+	if got := recv(t, late); !bytes.Equal(got, key(2)) {
+		t.Fatalf("late joiner got % x", got)
+	}
+}
