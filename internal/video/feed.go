@@ -1,0 +1,352 @@
+package video
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"tapo-go/internal/hub"
+)
+
+// State is what a feed is doing.
+type State int
+
+const (
+	Connecting State = iota
+	Playing
+	Failed
+)
+
+// Status is a feed's state, with the reason and next retry when failed.
+type Status struct {
+	State   State
+	Err     error
+	RetryAt time.Time
+}
+
+// FeedConfig wires a feed. Hub and FFmpeg are looked up at every (re)start,
+// so a feed keeps working across sign-out/sign-in.
+type FeedConfig struct {
+	Hub        func() *hub.Hub
+	FFmpeg     func() string
+	Invalidate func() // asks the window to redraw
+	IdleStop   time.Duration
+	Backoff    []time.Duration
+	ThumbPath  string
+	Logf       func(string, ...any)
+}
+
+// Feed is one camera's live picture, shared by every view that shows it.
+type Feed struct {
+	cfg FeedConfig
+
+	mu       sync.Mutex
+	refs     int
+	running  bool
+	cancel   context.CancelFunc
+	runDone  chan struct{}
+	stopGen  int
+	frame    *image.RGBA
+	thumb    image.Image
+	thumbTry bool
+	status   Status
+	decoder  *Decoder
+	closed   bool
+}
+
+const thumbEvery = 30 * time.Second
+
+// NewFeed returns an idle feed.
+func NewFeed(cfg FeedConfig) *Feed {
+	if cfg.IdleStop <= 0 {
+		cfg.IdleStop = 3 * time.Second
+	}
+	if len(cfg.Backoff) == 0 {
+		cfg.Backoff = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second}
+	}
+	if cfg.Invalidate == nil {
+		cfg.Invalidate = func() {}
+	}
+	if cfg.Logf == nil {
+		cfg.Logf = func(string, ...any) {}
+	}
+	return &Feed{cfg: cfg}
+}
+
+// Acquire marks the feed as shown; the first Acquire starts it.
+func (f *Feed) Acquire() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return
+	}
+	f.refs++
+	f.stopGen++ // cancels a pending idle stop
+	if !f.running {
+		f.startLocked()
+	}
+}
+
+// Release marks one view as gone; after the last one the feed stops once
+// IdleStop passes without a new Acquire.
+func (f *Feed) Release() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refs == 0 {
+		return
+	}
+	f.refs--
+	if f.refs == 0 && f.running {
+		f.stopGen++
+		g := f.stopGen
+		time.AfterFunc(f.cfg.IdleStop, func() { f.idleStop(g) })
+	}
+}
+
+// Frame is the newest paced frame (nil before the first).
+func (f *Feed) Frame() *image.RGBA {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.frame
+}
+
+// Thumbnail is the last frame seen, else the saved thumbnail, else nil.
+func (f *Feed) Thumbnail() image.Image {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frame != nil {
+		return f.frame
+	}
+	if f.thumb == nil && !f.thumbTry && f.cfg.ThumbPath != "" {
+		f.thumbTry = true
+		if file, err := os.Open(f.cfg.ThumbPath); err == nil {
+			if img, err := jpeg.Decode(file); err == nil {
+				f.thumb = img
+			}
+			file.Close()
+		}
+	}
+	return f.thumb
+}
+
+// Status reports what the feed is doing.
+func (f *Feed) Status() Status {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.status
+}
+
+// Close stops the feed now and waits for FFmpeg to exit.
+func (f *Feed) Close() {
+	f.mu.Lock()
+	f.closed = true
+	if f.running {
+		f.stopLocked()
+	}
+	done := f.runDone
+	f.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (f *Feed) testDecoder() *Decoder {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.decoder
+}
+
+func (f *Feed) idleStop(g int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if g != f.stopGen || f.refs > 0 || !f.running {
+		return
+	}
+	f.stopLocked()
+}
+
+func (f *Feed) startLocked() {
+	ctx, cancel := context.WithCancel(context.Background())
+	f.cancel, f.running, f.runDone = cancel, true, make(chan struct{})
+	f.status = Status{State: Connecting}
+	go f.run(ctx, f.runDone)
+}
+
+func (f *Feed) stopLocked() {
+	f.cancel()
+	f.running = false
+}
+
+func (f *Feed) setStatus(s Status) {
+	f.mu.Lock()
+	f.status = s
+	f.mu.Unlock()
+	f.cfg.Invalidate()
+}
+
+func (f *Feed) run(ctx context.Context, done chan struct{}) {
+	defer close(done)
+	defer f.saveThumb()
+	failures := 0
+	for {
+		played, err := f.session(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if played > thumbEvery {
+			failures = 0
+		}
+		delay := f.cfg.Backoff[min(failures, len(f.cfg.Backoff)-1)]
+		failures++
+		f.cfg.Logf("feed: %v (retry in %v)", err, delay)
+		f.setStatus(Status{State: Failed, Err: err, RetryAt: time.Now().Add(delay)})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		f.setStatus(Status{State: Connecting})
+	}
+}
+
+// session runs one hub subscription + decoder until one of them ends. It
+// returns how long it was playing and why it ended.
+func (f *Feed) session(ctx context.Context) (time.Duration, error) {
+	h := f.cfg.Hub()
+	if h == nil {
+		return 0, errors.New("not signed in")
+	}
+	dec, err := StartDecoder(ctx, f.cfg.FFmpeg())
+	if err != nil {
+		return 0, err
+	}
+	defer dec.Close()
+	f.mu.Lock()
+	f.decoder = dec
+	f.mu.Unlock()
+
+	v := h.Subscribe()
+	defer v.Close()
+	hubEnded := make(chan struct{})
+	go func() {
+		defer close(hubEnded)
+		for chunk := range v.C {
+			if dec.Write(chunk) != nil {
+				return
+			}
+		}
+	}()
+
+	var p pacer
+	fps := 15.0
+	ticker := time.NewTicker(time.Duration(float64(time.Second) / fps))
+	defer ticker.Stop()
+	var playStart, lastThumb time.Time
+	played := func() time.Duration {
+		if playStart.IsZero() {
+			return 0
+		}
+		return time.Since(playStart)
+	}
+	frames := dec.Frames()
+	for {
+		select {
+		case <-ctx.Done():
+			return played(), ctx.Err()
+		case <-hubEnded:
+			if err := v.Err(); err != nil {
+				return played(), err // e.g. the hub gave up: camera offline
+			}
+			return played(), errors.New("the camera stream ended")
+		case fr, ok := <-frames:
+			if !ok {
+				frames = nil
+				if err := dec.Err(); err != nil {
+					return played(), fmt.Errorf("video decoder stopped: %w", err)
+				}
+				return played(), errors.New("video decoder stopped")
+			}
+			if fr.FPS > 0 && fr.FPS != fps {
+				fps = fr.FPS
+				ticker.Reset(time.Duration(float64(time.Second) / fps))
+			}
+			p.push(fr)
+		case <-ticker.C:
+			fr, ok := p.tick()
+			if !ok {
+				continue
+			}
+			f.mu.Lock()
+			f.frame = fr.Img
+			first := f.status.State != Playing
+			f.status = Status{State: Playing}
+			f.mu.Unlock()
+			if first {
+				playStart = time.Now()
+			}
+			if time.Since(lastThumb) > thumbEvery {
+				lastThumb = time.Now()
+				go f.saveThumb()
+			}
+			f.cfg.Invalidate()
+		}
+	}
+}
+
+// saveThumb writes the current frame, at most 320 px wide, as JPEG.
+func (f *Feed) saveThumb() {
+	f.mu.Lock()
+	img, path := f.frame, f.cfg.ThumbPath
+	f.mu.Unlock()
+	if img == nil || path == "" {
+		return
+	}
+	small := scaleDown(img, 320)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	file, err := os.Create(tmp)
+	if err != nil {
+		return
+	}
+	err = jpeg.Encode(file, small, &jpeg.Options{Quality: 80})
+	if cerr := file.Close(); err == nil && cerr == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+
+// scaleDown box-filters src to at most maxW pixels wide.
+func scaleDown(src *image.RGBA, maxW int) *image.RGBA {
+	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
+	if sw <= maxW {
+		return src
+	}
+	dw, dh := maxW, max(1, sh*maxW/sw)
+	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	for y := 0; y < dh; y++ {
+		y0, y1 := y*sh/dh, max((y+1)*sh/dh, y*sh/dh+1)
+		for x := 0; x < dw; x++ {
+			x0, x1 := x*sw/dw, max((x+1)*sw/dw, x*sw/dw+1)
+			var r, g, b, n int
+			for yy := y0; yy < y1; yy++ {
+				row := src.Pix[yy*src.Stride:]
+				for xx := x0; xx < x1; xx++ {
+					r += int(row[xx*4])
+					g += int(row[xx*4+1])
+					b += int(row[xx*4+2])
+					n++
+				}
+			}
+			o := y*dst.Stride + x*4
+			dst.Pix[o], dst.Pix[o+1], dst.Pix[o+2], dst.Pix[o+3] = uint8(r/n), uint8(g/n), uint8(b/n), 255
+		}
+	}
+	return dst
+}

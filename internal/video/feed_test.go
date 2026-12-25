@@ -1,0 +1,227 @@
+package video
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"tapo-go/internal/hub"
+	"tapo-go/internal/relay"
+)
+
+// testUp is a relay session fed from testdata/sample.ts.
+type testUp struct {
+	done chan struct{}
+	once sync.Once
+}
+
+func (u *testUp) Done() <-chan struct{} { return u.done }
+func (u *testUp) Err() error            { return errors.New("relay closed") }
+func (u *testUp) Close() error          { u.end(); return nil }
+func (u *testUp) end()                  { u.once.Do(func() { close(u.done) }) }
+
+// testRelay drives a hub: "loop" streams the sample forever in real time,
+// "once" ends each relay session after one pass (a rotation), "offline"
+// fails every negotiation.
+type testRelay struct {
+	mode         string
+	dials        atomic.Int32
+	negotiations atomic.Int32
+}
+
+func (r *testRelay) hub(t *testing.T) *hub.Hub {
+	ts := sample(t)
+	maxFailures := 3
+	if r.mode == "offline" {
+		maxFailures = 1
+	}
+	h := hub.New(hub.Config{
+		Name: "test",
+		Negotiate: func(context.Context) (*relay.StreamInfo, error) {
+			r.negotiations.Add(1)
+			if r.mode == "offline" {
+				return nil, errors.New("device offline")
+			}
+			return &relay.StreamInfo{Host: "relay.example"}, nil
+		},
+		Dial: func(_ context.Context, _ *relay.StreamInfo, onVideo func([]byte, bool)) (hub.Upstream, error) {
+			r.dials.Add(1)
+			up := &testUp{done: make(chan struct{})}
+			go func() {
+				const chunk = 7 * 188
+				interval := 4 * time.Second * chunk / time.Duration(len(ts))
+				for {
+					for i := 0; i < len(ts); i += chunk {
+						select {
+						case <-up.done:
+							return
+						case <-time.After(interval):
+						}
+						onVideo(ts[i:min(i+chunk, len(ts))], true)
+					}
+					if r.mode == "once" {
+						up.end()
+						return
+					}
+				}
+			}()
+			return up, nil
+		},
+		Grace:       50 * time.Millisecond,
+		Backoff:     []time.Duration{10 * time.Millisecond},
+		MaxFailures: maxFailures,
+	})
+	t.Cleanup(h.Close)
+	return h
+}
+
+func newTestFeed(t *testing.T, h *hub.Hub, mod func(*FeedConfig)) (*Feed, *atomic.Int32) {
+	t.Helper()
+	ffmpeg := ffmpegOrSkip(t)
+	var invalidations atomic.Int32
+	cfg := FeedConfig{
+		Hub:        func() *hub.Hub { return h },
+		FFmpeg:     func() string { return ffmpeg },
+		Invalidate: func() { invalidations.Add(1) },
+		IdleStop:   100 * time.Millisecond,
+		Backoff:    []time.Duration{50 * time.Millisecond},
+		ThumbPath:  filepath.Join(t.TempDir(), "thumb.jpg"),
+	}
+	if mod != nil {
+		mod(&cfg)
+	}
+	f := NewFeed(cfg)
+	t.Cleanup(f.Close)
+	return f, &invalidations
+}
+
+func eventually(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func playing(f *Feed) func() bool { return func() bool { return f.Status().State == Playing } }
+
+func TestFeed_Plays(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, inv := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	if img := f.Frame(); img == nil || img.Bounds().Dx() != 160 || img.Bounds().Dy() != 120 {
+		t.Fatalf("frame = %v", img)
+	}
+	if inv.Load() == 0 {
+		t.Fatal("Invalidate never called")
+	}
+}
+
+func TestFeed_SharedSubscription(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	if n := r.dials.Load(); n != 1 {
+		t.Fatalf("dials = %d, want 1", n)
+	}
+}
+
+func TestFeed_StopsAfterRelease(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	h := r.hub(t)
+	f, _ := newTestFeed(t, h, nil)
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	d := f.testDecoder()
+	f.Release()
+	eventually(t, time.Second, "decoder exit", d.Exited)
+	eventually(t, time.Second, "hub stop", func() bool { return !h.Running() })
+}
+
+func TestFeed_ReacquireDuringIdleKeepsStream(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), func(c *FeedConfig) { c.IdleStop = 300 * time.Millisecond })
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	d := f.testDecoder()
+	f.Release()
+	time.Sleep(100 * time.Millisecond)
+	f.Acquire()
+	time.Sleep(500 * time.Millisecond)
+	if r.dials.Load() != 1 || f.testDecoder() != d || d.Exited() {
+		t.Fatalf("stream restarted: dials %d, same decoder %v", r.dials.Load(), f.testDecoder() == d)
+	}
+}
+
+func TestFeed_FailedRetries(t *testing.T) {
+	r := &testRelay{mode: "offline"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	eventually(t, 3*time.Second, "failed state", func() bool { return f.Status().State == Failed })
+	st := f.Status()
+	if st.Err == nil || !strings.Contains(st.Err.Error(), "device offline") || st.RetryAt.IsZero() {
+		t.Fatalf("status %+v", st)
+	}
+	n := r.negotiations.Load()
+	eventually(t, 3*time.Second, "retries", func() bool { return r.negotiations.Load() >= n+2 })
+}
+
+func TestFeed_ResumesAfterUpstreamEnds(t *testing.T) {
+	r := &testRelay{mode: "once"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	eventually(t, 8*time.Second, "second relay session", func() bool { return r.dials.Load() >= 2 })
+	before := f.Frame()
+	eventually(t, 5*time.Second, "new frames after the rotation", func() bool {
+		return f.Status().State == Playing && f.Frame() != before
+	})
+}
+
+func TestFeed_DecoderCrashRestarts(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	d := f.testDecoder()
+	_ = d.cmd.Process.Kill()
+	eventually(t, 8*time.Second, "a new decoder playing", func() bool {
+		return f.testDecoder() != d && f.Status().State == Playing
+	})
+}
+
+func TestFeed_ThumbnailPersists(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	path := filepath.Join(t.TempDir(), "thumbs", "D1.jpg")
+	f, _ := newTestFeed(t, r.hub(t), func(c *FeedConfig) { c.ThumbPath = path })
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	f.Release()
+	eventually(t, 2*time.Second, "thumbnail file", func() bool { _, err := os.Stat(path); return err == nil })
+	g, _ := newTestFeed(t, nil, func(c *FeedConfig) { c.ThumbPath = path })
+	if img := g.Thumbnail(); img == nil || img.Bounds().Dx() != 160 {
+		t.Fatalf("thumbnail from disk = %v", img)
+	}
+}
+
+func TestFeed_CloseKillsFFmpeg(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	d := f.testDecoder()
+	f.Close()
+	eventually(t, 2*time.Second, "ffmpeg exit", d.Exited)
+}
