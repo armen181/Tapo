@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
 )
@@ -164,4 +165,160 @@ func TestGridCells_Layouts(t *testing.T) {
 	if got[0] != "c12" || got[1] != "c11" || len(got) != 9 {
 		t.Fatalf("saved cells not kept: %v", got)
 	}
+}
+
+func gridUIN(t *testing.T, cams int) (*UI, *fakeAccount, *fakeFeeds, *clock) {
+	t.Helper()
+	u, a, feeds := signedInUI(t, cams)
+	c := &clock{t: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
+	u.d.Now = c.now
+	return u, a, feeds, c
+}
+
+func TestGridColumns(t *testing.T) {
+	for _, c := range []struct {
+		n       int
+		compact bool
+		want    int
+	}{{1, false, 1}, {4, false, 2}, {9, false, 3}, {9, true, 1}} {
+		if got := gridColumns(c.n, c.compact); got != c.want {
+			t.Errorf("gridColumns(%d, %v) = %d, want %d", c.n, c.compact, got, c.want)
+		}
+	}
+}
+
+func TestGridRects_CellAt(t *testing.T) {
+	rects := gridRects(image.Pt(1000, 600), 9, 3, 10)
+	if len(rects) != 9 || rects[0] != image.Rect(0, 0, 326, 193) || rects[8].Max != image.Pt(1000, 600) {
+		t.Fatalf("rects %v", rects)
+	}
+	if got := cellAt(rects, image.Pt(500, 300)); got != 4 {
+		t.Fatalf("centre is cell %d, want 4", got)
+	}
+	if got := cellAt(rects, image.Pt(331, 300)); got != -1 {
+		t.Fatalf("the gap is cell %d, want -1", got)
+	}
+}
+
+func TestGridLayout_Switch(t *testing.T) {
+	u, a, feeds, c := gridUIN(t, 12)
+	u.ShowGrid()
+	c.advance(5 * time.Second)
+	frame(u, 1280, 800) // the 4 cells run
+	u.setGridLayout(9)
+	c.advance(6 * time.Second)
+	frame(u, 1280, 800)
+	u.Drain()
+	for i, d := range a.cams[:9] {
+		acq, rel := feeds.feed(d.DeviceID).counts()
+		if acq != 1 || rel != 0 {
+			t.Fatalf("cell %d (%s): acquired %d released %d, want 1/0", i, d.Alias, acq, rel)
+		}
+	}
+	if got := LoadSettings(u.d.Settings.path).GridLayout; got != 9 {
+		t.Fatalf("saved layout %d", got)
+	}
+	u.setGridLayout(1)
+	u.Drain()
+	released := 0
+	for _, d := range a.cams[:9] {
+		_, rel := feeds.feed(d.DeviceID).counts()
+		released += rel
+	}
+	if _, rel := feeds.feed(a.cams[0].DeviceID).counts(); rel != 0 || released != 8 {
+		t.Fatalf("to 1 cell: released %d (cell 0 %d), want 8 (0)", released, rel)
+	}
+	if got := LoadSettings(u.d.Settings.path); got.GridLayout != 1 || len(got.Grid) != 9 {
+		t.Fatalf("saved %+v: want layout 1 and the 9-cell arrangement kept", got)
+	}
+}
+
+func TestGridLayout_NineUsesSD(t *testing.T) {
+	u, a, feeds, c := gridUIN(t, 12)
+	u.d.Settings.GridLayout = 9
+	u.ShowGrid()
+	c.advance(15 * time.Second)
+	frame(u, 1280, 800)
+	for _, d := range a.cams[:9] {
+		f := feeds.feed(d.DeviceID)
+		if acq, _ := f.counts(); acq != 1 {
+			t.Fatalf("%s acquired %d", d.Alias, acq)
+		}
+		for _, q := range f.qualities {
+			if q != relay.QualitySD {
+				t.Fatalf("%s requested %v", d.Alias, q)
+			}
+		}
+	}
+}
+
+func TestGridSwap(t *testing.T) {
+	u, a, feeds, c := gridUI(t)
+	u.ShowGrid()
+	c.advance(5 * time.Second)
+	frame(u, 1280, 800)
+	u.swapCells(0, 3)
+	u.Drain()
+	if u.grid.cells[0].DeviceID != a.cams[3].DeviceID || u.grid.cells[3].DeviceID != a.cams[0].DeviceID {
+		t.Fatalf("cells %v", ids(u.grid.cells))
+	}
+	for _, d := range a.cams[:4] {
+		if acq, rel := feeds.feed(d.DeviceID).counts(); acq != 1 || rel != 0 {
+			t.Fatalf("%s: acquired %d released %d", d.Alias, acq, rel)
+		}
+	}
+	want := []string{a.cams[3].DeviceID, a.cams[1].DeviceID, a.cams[2].DeviceID, a.cams[0].DeviceID}
+	if got := LoadSettings(u.d.Settings.path).Grid; !slices.Equal(got[:4], want) {
+		t.Fatalf("saved grid %v, want %v", got, want)
+	}
+}
+
+func TestGridPickExistingSwaps(t *testing.T) {
+	u, a, feeds, c := gridUI(t)
+	u.ShowGrid()
+	c.advance(5 * time.Second)
+	frame(u, 1280, 800)
+	u.grid.open = 0
+	u.pickGridCamera(0, a.cams[2].DeviceID)
+	got := ids(u.grid.cells)
+	if got[0] != a.cams[2].DeviceID || got[2] != a.cams[0].DeviceID || u.grid.open != -1 {
+		t.Fatalf("cells %v open %d", got, u.grid.open)
+	}
+	for _, d := range a.cams[:4] {
+		if acq, rel := feeds.feed(d.DeviceID).counts(); acq != 1 || rel != 0 {
+			t.Fatalf("%s: acquired %d released %d", d.Alias, acq, rel)
+		}
+	}
+}
+
+func TestGrid_EscClosesPicker(t *testing.T) {
+	u, _, _, _ := gridUI(t)
+	u.ShowGrid()
+	u.grid.open = 1
+	u.escape()
+	if u.grid.open != -1 || u.Screen() != ScreenGrid {
+		t.Fatalf("open %d screen %v", u.grid.open, u.Screen())
+	}
+}
+
+func TestScreens_GridLayouts(t *testing.T) {
+	u, a, feeds, c := gridUIN(t, 12)
+	tints := []color.RGBA{{220, 120, 60, 255}, {60, 160, 220, 255}, {120, 200, 90, 255}, {200, 80, 160, 255}}
+	for i, d := range a.cams[:9] {
+		f := feeds.feed(d.DeviceID)
+		if i == 2 {
+			f.status = video.Status{State: video.Failed, Err: errOffline, RetryAt: c.t.Add(8 * time.Second)}
+			continue
+		}
+		f.frame, f.status = testPicture(640, 360, tints[i%len(tints)]), video.Status{State: video.Playing}
+	}
+	u.ShowGrid()
+	for _, n := range []int{1, 4, 9} {
+		u.setGridLayout(n)
+		c.advance(15 * time.Second)
+		shoot(t, u, 1280, 800, "grid-layout-"+itoa(n))
+	}
+	shoot(t, u, 400, 800, "grid-layout-9-400")
+	u.grid.drag, u.grid.dragPos = 0, image.Pt(700, 430)
+	shoot(t, u, 1280, 800, "grid-drag")
 }

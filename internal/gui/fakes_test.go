@@ -30,8 +30,8 @@ type fakeAccount struct {
 
 func newFakeAccount(cams int) *fakeAccount {
 	a := &fakeAccount{restoreErr: store.ErrSignedOut, saved: true}
-	names := []string{"Padest", "ners", "avto", "varot", "hayat", "dem_aj", "dur_dzax", "verev_aj", "mejtex", "varot_durs"}
-	models := []string{"C100", "C100", "C216", "C100", "C100", "C120", "C120", "C216", "C216", "C120"}
+	names := []string{"Padest", "ners", "avto", "varot", "hayat", "dem_aj", "dur_dzax", "verev_aj", "mejtex", "varot_durs", "garage", "bak"}
+	models := []string{"C100", "C100", "C216", "C100", "C100", "C120", "C120", "C216", "C216", "C120", "C210", "C200"}
 	for i := 0; i < cams; i++ {
 		a.cams = append(a.cams, tapo.Device{DeviceID: names[i] + "-id", DeviceType: "SMART.IPCAMERA", Alias: names[i], Model: models[i]})
 	}
