@@ -27,10 +27,11 @@ func (u *testUp) Close() error          { u.end(); return nil }
 func (u *testUp) end()                  { u.once.Do(func() { close(u.done) }) }
 
 // testRelay drives a hub: "loop" streams the sample forever in real time,
-// "once" ends each relay session after one pass (a rotation), "offline"
-// fails every negotiation.
+// "once" ends each relay session after one pass (a rotation), "stall" goes
+// silent for 5 s after the first pass, "offline" fails every negotiation.
 type testRelay struct {
 	mode         string
+	stalled      atomic.Bool
 	dials        atomic.Int32
 	negotiations atomic.Int32
 }
@@ -68,6 +69,13 @@ func (r *testRelay) hub(t *testing.T) *hub.Hub {
 					if r.mode == "once" {
 						up.end()
 						return
+					}
+					if r.mode == "stall" && !r.stalled.Swap(true) {
+						select { // connection stays open, but no data for 5 s
+						case <-up.done:
+							return
+						case <-time.After(5 * time.Second):
+						}
 					}
 				}
 			}()
@@ -236,4 +244,16 @@ func TestFeed_OfflineStartsNoDecoder(t *testing.T) {
 	if d := f.testDecoder(); d != nil {
 		t.Fatal("an FFmpeg process was started for a camera that never sent video")
 	}
+}
+
+func TestFeed_StallShowsConnecting(t *testing.T) {
+	r := &testRelay{mode: "stall"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	eventually(t, 8*time.Second, "connecting during the stall", func() bool { return f.Status().State == Connecting })
+	if f.Frame() == nil {
+		t.Fatal("the last picture should stay (dimmed) while reconnecting")
+	}
+	eventually(t, 8*time.Second, "playing again after the stall", playing(f))
 }

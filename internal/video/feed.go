@@ -60,7 +60,10 @@ type Feed struct {
 	closed   bool
 }
 
-const thumbEvery = 30 * time.Second
+const (
+	thumbEvery = 30 * time.Second
+	stallAfter = 2 * time.Second // no frame for this long: show Connecting
+)
 
 // NewFeed returns an idle feed.
 func NewFeed(cfg FeedConfig) *Feed {
@@ -265,7 +268,7 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 	fps := 15.0
 	ticker := time.NewTicker(time.Duration(float64(time.Second) / fps))
 	defer ticker.Stop()
-	var playStart, lastThumb time.Time
+	var playStart, lastThumb, lastShown time.Time
 	played := func() time.Duration {
 		if playStart.IsZero() {
 			return 0
@@ -298,8 +301,15 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 		case <-ticker.C:
 			fr, ok := p.tick()
 			if !ok {
+				// No new picture: after a short gap stop pretending to be
+				// live; the UI dims the last frame and says "Connecting…".
+				gap := max(stallAfter, 3*time.Duration(float64(time.Second)/fps))
+				if !lastShown.IsZero() && time.Since(lastShown) > gap && f.Status().State == Playing {
+					f.setStatus(Status{State: Connecting})
+				}
 				continue
 			}
+			lastShown = time.Now()
 			f.mu.Lock()
 			f.frame = fr.Img
 			first := f.status.State != Playing
