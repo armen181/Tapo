@@ -23,6 +23,9 @@ type Parser struct {
 	OnPart   func(PartInfo)
 	OnVideo  func(b []byte, ts bool)
 	OnJSON   func(body []byte)
+	// OnError receives the body of a non-200 response (at most 4 KiB),
+	// e.g. {"errorCode":-1007,"closeReason":"device offline"}.
+	OnError func(code int, body []byte)
 
 	buf     []byte
 	state   int
@@ -31,6 +34,8 @@ type Parser struct {
 	remain  int
 	jsonBuf []byte
 	seenTS  bool
+	errCode int
+	errBody []byte
 }
 
 const (
@@ -38,7 +43,11 @@ const (
 	stBoundary
 	stHeaders
 	stBody
+	stErrBody // non-200: collecting the error body
+	stDone    // ignore everything
 )
+
+const maxErrBody = 4096
 
 const maxHeaderBlock = 8192
 
@@ -56,7 +65,7 @@ var (
 
 // Reset prepares for a new upstream connection.
 func (p *Parser) Reset() {
-	*p = Parser{OnStatus: p.OnStatus, OnPart: p.OnPart, OnVideo: p.OnVideo, OnJSON: p.OnJSON}
+	*p = Parser{OnStatus: p.OnStatus, OnPart: p.OnPart, OnVideo: p.OnVideo, OnJSON: p.OnJSON, OnError: p.OnError}
 }
 
 // Feed consumes the next bytes read from the relay.
@@ -72,9 +81,29 @@ loop:
 			if i < 0 {
 				break loop
 			}
-			p.status(rest[:i])
+			code, length := p.status(rest[:i])
 			off += i + 4
 			p.state = stBoundary
+			if code != 200 {
+				p.errCode, p.remain, p.state = code, min(length, maxErrBody), stErrBody
+			}
+		case stErrBody:
+			n := min(p.remain, len(rest))
+			if n > 0 {
+				p.errBody = append(p.errBody, rest[:n]...)
+				p.remain -= n
+				off += n
+			}
+			if p.remain > 0 {
+				break loop
+			}
+			if p.OnError != nil {
+				p.OnError(p.errCode, bytes.Clone(p.errBody))
+			}
+			p.state = stDone
+		case stDone:
+			off = len(p.buf)
+			break loop
 		case stBoundary:
 			i, n := earliest(rest, boundaries)
 			if i < 0 {
@@ -130,14 +159,22 @@ loop:
 	p.buf = p.buf[:n]
 }
 
-func (p *Parser) status(head []byte) {
-	line, _, _ := strings.Cut(string(head), "\r\n")
-	f := strings.Fields(line)
-	if len(f) >= 2 && p.OnStatus != nil {
-		if code, err := strconv.Atoi(f[1]); err == nil {
-			p.OnStatus(code)
+// status reports the status code and returns it with the head's
+// Content-Length (0 when absent).
+func (p *Parser) status(head []byte) (code, length int) {
+	lines := strings.Split(string(head), "\r\n")
+	if f := strings.Fields(lines[0]); len(f) >= 2 {
+		code, _ = strconv.Atoi(f[1])
+	}
+	for _, l := range lines[1:] {
+		if k, v, ok := strings.Cut(l, ":"); ok && strings.EqualFold(strings.TrimSpace(k), "content-length") {
+			length, _ = strconv.Atoi(strings.TrimSpace(v))
 		}
 	}
+	if code != 0 && p.OnStatus != nil {
+		p.OnStatus(code)
+	}
+	return code, max(length, 0)
 }
 
 func (p *Parser) startPart(h string) {

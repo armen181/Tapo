@@ -418,3 +418,48 @@ func TestHub_GOPCap(t *testing.T) {
 		t.Fatalf("late joiner got % x", got)
 	}
 }
+
+type permanentErr struct{}
+
+func (permanentErr) Error() string   { return "device offline" }
+func (permanentErr) Permanent() bool { return true }
+
+// errUp is an upstream that ends at once with err and no video.
+type errUp struct {
+	done chan struct{}
+	err  error
+}
+
+func (u *errUp) Done() <-chan struct{} { return u.done }
+func (u *errUp) Err() error            { return u.err }
+func (u *errUp) Close() error          { return nil }
+
+func TestHub_PermanentErrorGivesUpAtOnce(t *testing.T) {
+	for name, dial := range map[string]func(context.Context, *relay.StreamInfo, func([]byte, bool)) (Upstream, error){
+		"dial error": func(context.Context, *relay.StreamInfo, func([]byte, bool)) (Upstream, error) {
+			return nil, permanentErr{}
+		},
+		"session ends with it": func(context.Context, *relay.StreamInfo, func([]byte, bool)) (Upstream, error) {
+			u := &errUp{done: make(chan struct{}), err: permanentErr{}}
+			close(u.done)
+			return u, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeRelay()
+			cfg := f.config()
+			cfg.MaxFailures = 6
+			cfg.Dial = dial
+			h := New(cfg)
+			defer h.Close()
+			v := h.Subscribe()
+			waitClosed(t, v)
+			if err := v.Err(); err == nil || !strings.Contains(err.Error(), "device offline") {
+				t.Fatalf("Err = %v", err)
+			}
+			if f.count() != 1 {
+				t.Fatalf("negotiated %d times, want 1 (no retries)", f.count())
+			}
+		})
+	}
+}

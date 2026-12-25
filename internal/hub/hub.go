@@ -243,6 +243,10 @@ func (h *Hub) run(ctx context.Context, done chan struct{}) {
 		}
 		failures++
 		h.cfg.Logf("%s: attempt %d failed: %v", h.cfg.Name, failures, err)
+		if isPermanent(err) {
+			h.giveUp(ctx, err) // e.g. camera offline: retrying won't help
+			return
+		}
 		if failures >= h.cfg.MaxFailures {
 			h.giveUp(ctx, fmt.Errorf("gave up after %d attempts: %w", failures, err))
 			return
@@ -293,10 +297,19 @@ func (h *Hub) session(ctx context.Context) error {
 	got := h.sessBytes
 	h.mu.Unlock()
 	if got == 0 {
-		return fmt.Errorf("relay session ended without video: %v", up.Err())
+		if err := up.Err(); isPermanent(err) {
+			return err
+		}
+		return fmt.Errorf("relay session ended without video: %w", up.Err())
 	}
 	h.cfg.Logf("%s: relay session ended (%v), renegotiating", h.cfg.Name, up.Err())
 	return nil
+}
+
+// isPermanent reports an error that says retrying won't help.
+func isPermanent(err error) bool {
+	var p interface{ Permanent() bool }
+	return errors.As(err, &p) && p.Permanent()
 }
 
 func (h *Hub) giveUp(ctx context.Context, err error) {

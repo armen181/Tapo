@@ -291,3 +291,23 @@ func TestDial_VerifiesCertificates(t *testing.T) {
 		t.Fatalf("err = %v, want an unknown-authority certificate error", err)
 	}
 }
+
+func TestSession_StatusErrorReason(t *testing.T) {
+	fr := newFakeRelay(t)
+	s, err := Dial(context.Background(), sessInfo, fr.opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr.send([]byte(offlineResponse))
+	waitDone(t, s, time.Second)
+	var se *StatusError
+	if !errors.As(s.Err(), &se) || se.Code != 500 || se.ErrorCode != -1007 || se.Reason != "device offline" {
+		t.Fatalf("Err = %#v", s.Err())
+	}
+	if !strings.Contains(se.Error(), "device offline") || !se.Permanent() {
+		t.Fatalf("Error() = %q, Permanent() = %v", se.Error(), se.Permanent())
+	}
+	if (&StatusError{Code: 401}).Permanent() {
+		t.Fatal("a plain 401 must not be permanent")
+	}
+}

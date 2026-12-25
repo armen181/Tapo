@@ -222,3 +222,27 @@ func TestParser_SplitInvariance(t *testing.T) {
 		}
 	}
 }
+
+// offlineResponse is what the relay answered for an offline C216.
+const offlineResponse = "HTTP/1.1 500 Internal Server Error\r\npragma: no-cache\r\nserver: soho-ipc\r\n" +
+	"content-type: application/json; charset=UTF-8\r\ncontent-length: 50\r\n" +
+	"x-request-type: relayservice-appStream\r\n\r\n" +
+	`{"errorCode":-1007,"closeReason":"device offline"}`
+
+func TestParser_ErrorBody(t *testing.T) {
+	var gotCode int
+	var gotBody string
+	for _, size := range []int{len(offlineResponse), 1} {
+		p, c := newCaptureParser()
+		p.OnError = func(code int, body []byte) { gotCode, gotBody = code, string(body) }
+		for i := 0; i < len(offlineResponse); i += size {
+			p.Feed([]byte(offlineResponse[i:min(i+size, len(offlineResponse))]))
+		}
+		if gotCode != 500 || gotBody != `{"errorCode":-1007,"closeReason":"device offline"}` {
+			t.Fatalf("chunk %d: OnError(%d, %q)", size, gotCode, gotBody)
+		}
+		if !reflect.DeepEqual(c.status, []int{500}) || len(c.parts) != 0 || len(c.video) != 0 {
+			t.Fatalf("chunk %d: status %v parts %v video %d", size, c.status, c.parts, len(c.video))
+		}
+	}
+}

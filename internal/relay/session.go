@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,10 +33,30 @@ type DialOptions struct {
 	OnEvent func(msg string)
 }
 
-// StatusError means the relay answered with a non-200 status.
-type StatusError struct{ Code int }
+// StatusError means the relay answered with a non-200 status. ErrorCode
+// and Reason come from its JSON body when there is one.
+type StatusError struct {
+	Code      int
+	ErrorCode int
+	Reason    string
+}
 
-func (e *StatusError) Error() string { return fmt.Sprintf("relay: HTTP status %d", e.Code) }
+// codeDeviceOffline is the relay's errorCode for an offline camera.
+const codeDeviceOffline = -1007
+
+func (e *StatusError) Error() string {
+	msg := fmt.Sprintf("relay: HTTP status %d", e.Code)
+	if e.Reason != "" {
+		msg += ": " + e.Reason
+	}
+	if e.ErrorCode != 0 {
+		msg += fmt.Sprintf(" (error %d)", e.ErrorCode)
+	}
+	return msg
+}
+
+// Permanent reports that retrying won't help (the camera is offline).
+func (e *StatusError) Permanent() bool { return e.ErrorCode == codeDeviceOffline }
 
 // ErrClosed is the session error after Close.
 var ErrClosed = errors.New("relay: session closed")
@@ -44,6 +65,8 @@ const (
 	dialTimeout  = 10 * time.Second
 	writeTimeout = 10 * time.Second
 	stopTimeout  = 500 * time.Millisecond
+	// errBodyTimeout bounds the wait for a non-200 response's body.
+	errBodyTimeout = 3 * time.Second
 )
 
 // Session is one relay pull: an endless POST whose response carries video.
@@ -58,6 +81,7 @@ type Session struct {
 
 	mu        sync.Mutex
 	sessionID string
+	badStatus int // non-200 status seen, waiting for its body
 	seq       int
 	lastAck   int
 	err       error
@@ -109,7 +133,7 @@ func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, err
 		return nil, fmt.Errorf("relay: connect %s: %w", addr, err)
 	}
 	s := &Session{conn: conn, opt: opt, lastAck: 0, done: make(chan struct{})}
-	s.parser = Parser{OnStatus: s.onStatus, OnPart: s.onPart, OnVideo: opt.OnVideo, OnJSON: s.onJSON}
+	s.parser = Parser{OnStatus: s.onStatus, OnPart: s.onPart, OnVideo: opt.OnVideo, OnJSON: s.onJSON, OnError: s.onError}
 	first := append(RequestHead(info, opt.LineEnd), JSONPart(PreviewJSON(0))...)
 	if err := s.write(first); err != nil {
 		conn.Close()
@@ -201,6 +225,12 @@ func (s *Session) readLoop() {
 			s.parser.Feed(buf[:n])
 		}
 		if err != nil {
+			s.mu.Lock()
+			bad := s.badStatus
+			s.mu.Unlock()
+			if bad != 0 {
+				err = &StatusError{Code: bad}
+			}
 			s.finish(err)
 			return
 		}
@@ -225,9 +255,24 @@ func (s *Session) heartbeatLoop() {
 
 func (s *Session) onStatus(code int) {
 	s.event("relay status %d", code)
-	if code != 200 {
-		s.finish(&StatusError{Code: code})
+	if code == 200 {
+		return
 	}
+	s.mu.Lock()
+	s.badStatus = code
+	s.mu.Unlock()
+	// Don't wait forever for an error body that never comes.
+	time.AfterFunc(errBodyTimeout, func() { s.finish(&StatusError{Code: code}) })
+}
+
+// onError turns the relay's error body into the session error.
+func (s *Session) onError(code int, body []byte) {
+	var e struct {
+		ErrorCode   int    `json:"errorCode"`
+		CloseReason string `json:"closeReason"`
+	}
+	_ = json.Unmarshal(body, &e)
+	s.finish(&StatusError{Code: code, ErrorCode: e.ErrorCode, Reason: e.CloseReason})
 }
 
 // onPart acks every AckEvery video parts, like the app's VideoStreamConnection;
