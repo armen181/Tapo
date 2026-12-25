@@ -1,0 +1,269 @@
+package relay
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"regexp"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"tapo-go/internal/tapo"
+)
+
+// DialOptions configures one relay pull. Zero values take the defaults.
+type DialOptions struct {
+	TLSConfig *tls.Config   // default tapo.TLSConfig()
+	LineEnd   string        // request head line ending, default "\r\n"
+	Heartbeat time.Duration // default 15 s
+	AckEvery  int           // stream_sequence ack interval in parts, default 25
+	// Dial replaces the default verified-TLS dial (tests).
+	Dial func(ctx context.Context, addr string) (net.Conn, error)
+	// Raw, if set, receives every byte read from the relay.
+	Raw io.Writer
+	// OnVideo receives video bytes (copies), ts tells MPEG-TS from raw H.264.
+	OnVideo func(b []byte, ts bool)
+	// OnEvent receives human-readable log lines.
+	OnEvent func(msg string)
+}
+
+// StatusError means the relay answered with a non-200 status.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("relay: HTTP status %d", e.Code) }
+
+// ErrClosed is the session error after Close.
+var ErrClosed = errors.New("relay: session closed")
+
+const (
+	dialTimeout  = 10 * time.Second
+	writeTimeout = 10 * time.Second
+	stopTimeout  = 500 * time.Millisecond
+)
+
+// Session is one relay pull: an endless POST whose response carries video.
+// The relay ends it after about a minute; the caller then negotiates again.
+type Session struct {
+	conn   net.Conn
+	opt    DialOptions
+	parser Parser
+	bytes  atomic.Int64
+
+	wmu sync.Mutex // serializes writes
+
+	mu        sync.Mutex
+	sessionID string
+	seq       int
+	lastAck   int
+	err       error
+
+	done      chan struct{}
+	doneOnce  sync.Once
+	closeOnce sync.Once
+}
+
+var (
+	sessionIDRe = regexp.MustCompile(`"session_id"\s*:\s*"([^"]+)"`)
+	eventTypeRe = regexp.MustCompile(`"event_type"\s*:\s*"([^"]+)"`)
+)
+
+// Dial connects to the relay, sends the request head and the preview
+// request, and starts reading. Cancelling ctx closes the session.
+func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, error) {
+	if opt.LineEnd == "" {
+		opt.LineEnd = "\r\n"
+	}
+	if opt.Heartbeat <= 0 {
+		opt.Heartbeat = 15 * time.Second
+	}
+	if opt.AckEvery <= 0 {
+		opt.AckEvery = 25
+	}
+	if opt.Dial == nil {
+		cfg := opt.TLSConfig
+		if cfg == nil {
+			cfg = tapo.TLSConfig()
+		}
+		opt.Dial = func(ctx context.Context, addr string) (net.Conn, error) {
+			host, _, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			c := cfg.Clone()
+			c.ServerName = host
+			d := tls.Dialer{NetDialer: &net.Dialer{Timeout: dialTimeout}, Config: c}
+			return d.DialContext(ctx, "tcp", addr)
+		}
+	}
+	addr := info.Host
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		addr = net.JoinHostPort(addr, "443")
+	}
+	conn, err := opt.Dial(ctx, addr)
+	if err != nil {
+		return nil, fmt.Errorf("relay: connect %s: %w", addr, err)
+	}
+	s := &Session{conn: conn, opt: opt, lastAck: 0, done: make(chan struct{})}
+	s.parser = Parser{OnStatus: s.onStatus, OnPart: s.onPart, OnVideo: opt.OnVideo, OnJSON: s.onJSON}
+	first := append(RequestHead(info, opt.LineEnd), JSONPart(PreviewJSON(0))...)
+	if err := s.write(first); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("relay: send request: %w", err)
+	}
+	go s.readLoop()
+	go s.heartbeatLoop()
+	go func() {
+		select {
+		case <-ctx.Done():
+			s.Close()
+		case <-s.done:
+		}
+	}()
+	return s, nil
+}
+
+// Done is closed when the session has ended.
+func (s *Session) Done() <-chan struct{} { return s.done }
+
+// Err tells why the session ended (nil while running).
+func (s *Session) Err() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
+// BytesReceived counts all bytes read from the relay.
+func (s *Session) BytesReceived() int64 { return s.bytes.Load() }
+
+// Close sends a best-effort stop-preview (so the relay frees the camera at
+// once) and closes the connection. Safe to call more than once.
+func (s *Session) Close() error {
+	s.closeOnce.Do(func() {
+		select {
+		case <-s.done:
+		default:
+			s.mu.Lock()
+			s.seq++
+			seq, id := s.seq, s.sessionID
+			s.mu.Unlock()
+			var h []Header
+			if id != "" {
+				h = append(h, Header{"X-Session-Id", id})
+			}
+			s.wmu.Lock()
+			_ = s.conn.SetWriteDeadline(time.Now().Add(stopTimeout))
+			_, _ = s.conn.Write(JSONPart(StopJSON(seq), h...))
+			s.wmu.Unlock()
+		}
+		s.finish(ErrClosed)
+	})
+	return nil
+}
+
+func (s *Session) finish(err error) {
+	s.mu.Lock()
+	if s.err == nil {
+		s.err = err
+	}
+	s.mu.Unlock()
+	s.doneOnce.Do(func() { close(s.done) })
+	s.conn.Close()
+}
+
+func (s *Session) write(b []byte) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_ = s.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_, err := s.conn.Write(b)
+	return err
+}
+
+func (s *Session) event(format string, args ...any) {
+	if s.opt.OnEvent != nil {
+		s.opt.OnEvent(fmt.Sprintf(format, args...))
+	}
+}
+
+func (s *Session) readLoop() {
+	buf := make([]byte, 64<<10)
+	for {
+		n, err := s.conn.Read(buf)
+		if n > 0 {
+			s.bytes.Add(int64(n))
+			if s.opt.Raw != nil {
+				_, _ = s.opt.Raw.Write(buf[:n])
+			}
+			s.parser.Feed(buf[:n])
+		}
+		if err != nil {
+			s.finish(err)
+			return
+		}
+	}
+}
+
+func (s *Session) heartbeatLoop() {
+	t := time.NewTicker(s.opt.Heartbeat)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-t.C:
+			if err := s.write(JSONPart(HeartbeatJSON)); err != nil {
+				s.finish(err)
+				return
+			}
+		}
+	}
+}
+
+func (s *Session) onStatus(code int) {
+	s.event("relay status %d", code)
+	if code != 200 {
+		s.finish(&StatusError{Code: code})
+	}
+}
+
+// onPart acks every AckEvery video parts, like the app's VideoStreamConnection;
+// without it the relay throttles or drops the pull.
+func (s *Session) onPart(pi PartInfo) {
+	if !pi.Video || pi.Sequence <= 0 {
+		return
+	}
+	s.mu.Lock()
+	if pi.Sequence-s.lastAck < s.opt.AckEvery {
+		s.mu.Unlock()
+		return
+	}
+	s.lastAck = pi.Sequence
+	id := s.sessionID
+	s.mu.Unlock()
+	h := []Header{{"X-Data-Received", strconv.Itoa(pi.Sequence)}}
+	if id != "" {
+		h = append(h, Header{"X-Session-Id", id})
+	}
+	if err := s.write(JSONPart(StreamSequenceJSON, h...)); err != nil {
+		s.finish(err)
+	}
+}
+
+func (s *Session) onJSON(body []byte) {
+	if m := sessionIDRe.FindSubmatch(body); m != nil {
+		s.mu.Lock()
+		changed := s.sessionID != string(m[1])
+		s.sessionID = string(m[1])
+		s.mu.Unlock()
+		if changed {
+			s.event("relay session %s", m[1])
+		}
+	}
+	if m := eventTypeRe.FindSubmatch(body); m != nil && string(m[1]) != "heartbeat" {
+		s.event("relay event %s", m[1])
+	}
+}
