@@ -3,6 +3,12 @@
 Date: 2026-12-25 · Status: approved (user: "start implementing all … one by one",
 plus "it needs to work on Windows and macOS too").
 
+**Revision 1 (2026-12-25, after stage 1):** the user ruled out the browser UI
+("we should not use any browser, our app needs to be a native Go application")
+and picked a native Gio window with FFmpeg decoding the video, asking for a
+"nice, modern and functional GUI" that is "responsive". Sections marked
+*(rev 1)* replace the browser-UI design; stage 1 (core + CLI) is unchanged.
+
 Source of truth for protocol behaviour: the Flutter app in `~/tapo_cam_viewer`
 (`lib/src/api/*`, `lib/src/players/relay_stream_proxy.dart`,
 `lib/src/crypto/tapo_crypto.dart`). This doc records what to carry over, what
@@ -10,9 +16,11 @@ to fix, and how the Go app is shaped.
 
 ## Intent
 
-Rewrite the Flutter Tapo Cam Viewer in Go as **one program** that runs on
-**Linux, Windows and macOS**, with the UI in the browser. The user wants every
-feature of the current app and the roadmap, built stage by stage.
+Rewrite the Flutter Tapo Cam Viewer in Go as a **native desktop app** that runs
+on **Linux, Windows and macOS** (no browser, no web technology), plus the
+stage-1 command-line tool. The user wants every feature of the current app and
+the roadmap, built stage by stage, in a nice, modern, functional and responsive
+GUI. *(rev 1)*
 
 ## Goals
 
@@ -27,7 +35,7 @@ feature of the current app and the roadmap, built stage by stage.
 
 ## Non-goals
 
-- A native desktop window (needs cgo + libmpv; breaks cross-compiling).
+- A browser or web-view UI. *(rev 1: the user ruled it out)*
 - Direct LAN access to cameras (KLAP / RTSP). The old app has this code but
   never uses it. Revisit after stage 5 if wanted.
 - Two-way talk (needs the WebRTC data channel, not reverse-engineered yet).
@@ -37,27 +45,40 @@ feature of the current app and the roadmap, built stage by stage.
 - Re-encoding video. The camera's H.264 is only repackaged.
 - Certificate checks turned off anywhere, or the login token sent over plain HTTP.
 - A relay stream that keeps running when nobody is watching.
-- Anything that only builds on Linux (cgo, `ip neigh`, `/tmp` paths, `xdg-open` only).
+- Anything that only builds on Linux (`ip neigh`, `/tmp` paths, Linux-only tools).
+- A GUI that freezes, stutters or waits on the network: the window must stay
+  responsive at all times. *(rev 1)*
 
 ## Constraints
 
-- Go 1.27, `CGO_ENABLED=0`; cross-compile linux/windows/darwin × amd64/arm64.
-- Dependencies kept small: `github.com/bluenviron/mediacommon/v2`
-  (MPEG-TS demux, H.264 helpers, fMP4 muxing), `github.com/zalando/go-keyring`
-  (Secret Service / macOS Keychain / Windows Credential Manager). Standard
-  library for everything else (HTTP, TLS, crypto, embed).
-- Browser video via Media Source Extensions, fMP4/H.264: Chrome, Edge, Firefox,
-  Safari (macOS).
+- Go 1.27. The CLI and every non-GUI package keep `CGO_ENABLED=0` and
+  cross-compile to linux/windows/darwin × amd64/arm64. *(rev 1)* The GUI uses
+  Gio: on Windows it also builds without cgo (cross-compiled from Linux, amd64
+  and arm64); on Linux it needs cgo (built natively, with the `novulkan` build
+  tag so the Vulkan headers aren't required); on macOS it needs cgo and is
+  built on a Mac.
+- Dependencies kept small: `github.com/zalando/go-keyring` (Secret Service /
+  macOS Keychain / Windows Credential Manager), `golang.org/x/term`; *(rev 1)*
+  for the GUI `gioui.org` v0.10.3 and `golang.org/x/exp` (Material icons only).
+  Standard library for everything else.
+- *(rev 1)* Video decoding uses the **FFmpeg executable** as a subprocess
+  (found next to the app, on PATH, or in Homebrew's folders): shipped next to
+  the app on Windows/macOS, from the package manager on Linux. Nothing is
+  linked into the binary.
 - The TP-Link CA bundle (`tapo_merged_ca.pem`, 10 certs incl. "TP-Link Cloud
-  Root CA") and the web UI are embedded with `go:embed`.
+  Root CA") is embedded with `go:embed`; the GUI embeds the Go fonts so it looks
+  the same everywhere.
 
 ## Approaches considered
 
 | Approach | Trade-off | Verdict |
 |---|---|---|
-| **A. Go server + browser UI** (picked) | One static binary per OS, no cgo, browser does hardware H.264 decode; UI in a browser tab, not a native window | **Picked**: only option that cross-compiles cleanly and plays 4 streams cheaply |
-| B. Native GUI (Fyne/Gio/GTK) + libmpv via cgo | Native window like today; cgo per OS, mpv must be installed/bundled per OS, no cross-compiling | Rejected (conflicts with Windows/macOS requirement) |
-| C. CLI + mpv windows only | Smallest; no PTZ/LED buttons, one window per camera, mpv required | Kept as the stage-1 `play` command, not the main UI |
+| A. Go server + browser UI | One static binary, browser decodes video; but the UI lives in a browser | Picked first, then **ruled out by the user** *(rev 1)* |
+| **D. Gio window + FFmpeg subprocess decoding** | All-Go native UI; FFmpeg decodes (≈8 % of a core per 720p/15 fps camera, measured); cgo for the GUI on Linux/macOS; FFmpeg shipped/installed per OS | **Picked** *(rev 1)* |
+| E. Fyne window + FFmpeg | Popular toolkit, easy forms; weaker at redrawing several live videos | Rejected |
+| F. Native window with a system web view (Wails) | Reuses browser video decoding; still web technology inside | Rejected (the user wants no web technology) |
+| B. Native GUI + libmpv via cgo | Best video path; hardest C integration per OS (Wayland/macOS embedding) | Rejected |
+| C. CLI + mpv windows only | Smallest; no buttons, one window per camera | Kept as the stage-1 `play` command |
 
 ## Architecture
 
@@ -69,21 +90,24 @@ internal/relay/       relay negotiation (cipc-api) + one relay pull session over
                       raw TLS: request writer, multipart parser, control
                       messages (get_preview, heartbeat, stream_sequence, stop)
 internal/media/       TS packet filter (PAT/PMT + video PID), H.264 access-unit
-                      extraction, raw-H.264 path, fMP4 muxer (init + fragments)
+                      extraction, raw-H.264 path
 internal/hub/         one hub per camera: starts the relay on first viewer,
                       re-negotiates every relay rotation, stops after the last
                       viewer leaves (grace period); fans out to viewers
 internal/store/       keychain (password, session, terminal UUID); config dir
-internal/server/      HTTP API + embedded web UI
-web/                  HTML/CSS/JS, no build step; MSE player
+internal/server/      local HTTP stream server (CLI `serve`/`play`)
+internal/account/     sign-in state + hub manager, shared by GUI and CLI (rev 1)
+internal/video/       FFmpeg decoder (TS → frames) and per-camera feeds (rev 1)
+internal/gui/         Gio app: screens, theme, responsive layouts (rev 1)
+cmd/tapo-viewer/      the desktop app (rev 1)
 ```
 
 Data path:
 
 ```
 Tapo relay ──TLS──▶ relay.Session ──multipart──▶ media filter ──TS──▶ hub
-   hub ──▶ /cam/{id}.ts            (filtered MPEG-TS, mpv/VLC)
-   hub ──▶ /api/cameras/{id}/live.mp4  (fMP4 over chunked HTTP → MSE)
+   hub ──▶ /cam/{id}.ts                      (CLI: mpv/VLC)
+   hub ──▶ video.Feed ──TS──▶ ffmpeg ──y4m──▶ RGBA frames ──▶ Gio window  (rev 1)
 ```
 
 ## Protocol reference (carry over exactly)
@@ -168,32 +192,95 @@ new session onto the same viewers. Viewers never see the gap.
 - Bounded buffers on every path (keep only the current GOP for late joiners).
 - Watchdog/reconnect state reset on every new session.
 
-## Video to the browser
+## Video in the app *(rev 1)*
 
-- Hub turns filtered TS into H.264 access units with timestamps, builds an
-  fMP4 init segment (avc1 from SPS/PPS) and one fragment per frame.
-- `GET /api/cameras/{id}/live.mp4` streams init + fragments as a chunked
-  response. Browser JS reads it with `fetch` streaming and appends to a MSE
-  `SourceBuffer`. It jumps to the live edge when more than ~1.5 s behind.
-- New viewers start at the latest keyframe (the hub keeps the current GOP).
-- `GET /cam/{id}.ts`: filtered MPEG-TS for mpv/VLC, starting at the latest IDR.
-- Snapshot: done in the browser (draw the `<video>` frame to a canvas and
-  download a PNG). No server-side decoding.
+- One `video.Feed` per camera on screen, shared by every view showing it. It
+  subscribes to the camera's hub and pipes the filtered TS into FFmpeg:
+  `ffmpeg -hide_banner -loglevel error -fflags nobuffer -flags low_delay
+  -probesize 1000000 -analyzeduration 1000000 -f mpegts -i pipe:0 -an -sn
+  -vf scale='min(1920,iw)':-2 -pix_fmt yuv420p -f yuv4mpegpipe pipe:1`.
+  The y4m header gives the size and frame rate; each frame is converted to
+  RGBA off the UI goroutine (Go's `image/draw` fast path) into a small ring
+  of reused buffers.
+- A pacer releases frames at the camera's frame rate with a jitter buffer of
+  about 2 frames (relay data arrives in bursts) and drops old frames instead of
+  falling behind live.
+- The window redraws only when a new frame or state arrives; the GPU scales
+  the frame (letterboxed) to its area.
+- A feed that nobody shows stops 3 s later (FFmpeg exits, the hub viewer
+  closes; the hub's 10 s grace then stops the relay). A failed feed shows the
+  reason and retries with backoff (2, 4, 8, 15 s).
+- Snapshot: the current frame is saved as PNG to `<Pictures>/Tapo/`.
 
 ## Stream lifecycle
 
-One hub per camera, reference-counted by viewers (browser tabs, TS clients,
+One hub per camera, reference-counted by viewers (app feeds, TS clients,
 CLI). First viewer starts negotiation; the last one leaving starts a 10 s grace
 timer, then stop-preview + close. Grid cells start staggered (~1.5 s apart)
 to avoid relay concurrency refusals.
 
-## UI (stage 2–3)
+## GUI *(rev 1)*
 
-Pages: sign-in → cameras (cards: name, model, online status from the device
-list `status`) → single view (video, toolbar: snapshot, LED, pan/tilt pad,
-quality, "open in mpv" URL) and 2x2 grid (per-cell camera picker, open full
-view). Dark theme like the Flutter app (#0F1115 surfaces, teal #00B8A9 accent).
-Keyboard: arrows = pan/tilt, F = fullscreen, Esc = back.
+Dark, modern Material-style look: background `#0F1115`, surfaces `#1A1D21`,
+accent `#00B8A9`, text `#E6E6E6`, errors `#FF6B6B`, 12 dp corner radius, Go
+fonts, Material icons. Video areas are black.
+
+Screens:
+- **Sign-in:** centered card (max 400 dp): app mark, "Tapo Viewer", "Sign in
+  with your TP-Link account", email, password (masked, show/hide), "Stay signed
+  in" (on), "Sign in" button with a spinner while working, error text. Enter
+  submits.
+- **Cameras:** top bar (app mark + title, Cameras/Grid toggle, account menu with
+  Sign out); a grid of camera cards: last frame as thumbnail (placeholder icon
+  if none), name, model; hover highlight; click opens the camera.
+- **Camera:** top bar with back, name and model; the video fills the rest,
+  letterboxed; centered overlay while connecting (spinner) or failed (reason +
+  "Retrying in N s"); toolbar buttons: Snapshot, Fullscreen. Stage 3 adds the
+  pan/tilt pad, LED and quality here.
+- **Grid:** four live cells, each with the camera name (click to pick another
+  camera from a list), a status overlay and an expand button. Cells start 1.5 s
+  apart. Choices persist.
+- **FFmpeg missing:** what is missing and how to install it on this OS, with a
+  Retry button.
+
+```
+Wide (≥ 1000 dp)                          Compact (< 600 dp)
+┌─────────────────────────────────────┐   ┌──────────────────┐
+│ ◉ Tapo Viewer   [Cameras][Grid]  ⋮  │   │ ◉ Tapo   [▦][⊞] ⋮│
+├─────────────────────────────────────┤   ├──────────────────┤
+│ ┌───────┐ ┌───────┐ ┌───────┐ ┌───┐ │   │ ┌──────────────┐ │
+│ │ frame │ │ frame │ │ frame │ │   │ │   │ │    frame     │ │
+│ ├───────┤ ├───────┤ ├───────┤ ├───┤ │   │ ├──────────────┤ │
+│ │Padest │ │ ners  │ │ avto  │ │   │ │   │ │ Padest  C100 │ │
+│ │C100   │ │ C100  │ │ C216  │ │   │ │   │ └──────────────┘ │
+│ └───────┘ └───────┘ └───────┘ └───┘ │   │ ┌──────────────┐ │
+└─────────────────────────────────────┘   │ │    frame     │ │
+                                          └──────────────────┘
+Camera view                               Grid (medium/wide 2x2, compact 1 column)
+┌─────────────────────────────────────┐   ┌─────────────────┬─────────────────┐
+│ ←  Padest · C100        [Snap] [⛶]  │   │ Padest ▾      ⤢ │ ners ▾        ⤢ │
+├─────────────────────────────────────┤   │     (video)     │     (video)     │
+│                                     │   ├─────────────────┼─────────────────┤
+│            (live video)             │   │ avto ▾        ⤢ │ varot ▾       ⤢ │
+│           ⟳ Connecting…             │   │ ⚠ device offline│     (video)     │
+└─────────────────────────────────────┘   └─────────────────┴─────────────────┘
+```
+
+Responsive rules: size classes by window width — compact < 600 dp, medium
+600–999 dp, wide ≥ 1000 dp. Camera cards: `clamp(width / 260 dp, 1, 5)`
+columns. Grid: 2 columns on medium/wide, 1 scrolling column on compact. The top
+bar shows icon-only buttons on compact. Minimum window 360 × 480 dp.
+
+Smoothness rules: the UI goroutine never waits on the network, the keychain or
+FFmpeg; sign-in, restore and device refresh run in the background and post
+their result; frames are prepared off the UI goroutine.
+
+Keyboard: `Esc` back, `F` fullscreen in the camera view.
+
+The app binary is `tapo-viewer` (built with `-H windowsgui` on Windows); the
+CLI stays `tapo-go`. Settings (grid cells) live in
+`<UserConfigDir>/tapo-go/settings.json`; thumbnails in
+`<UserCacheDir>/tapo-go/thumbs/`.
 
 ## Security & platform
 
@@ -202,8 +289,7 @@ Keyboard: arrows = pan/tilt, F = fullscreen, Esc = back.
   (the UI has no user accounts).
 - Credentials in the OS keychain. If no keychain is available, ask for the
   password on every run; never write it to a plain file.
-- Paths via `os.UserConfigDir` / `os.UserCacheDir`; snapshots via browser download.
-- Open browser: `xdg-open` (Linux), `open` (macOS), `rundll32 url.dll,FileProtocolHandler` (Windows).
+- Paths via `os.UserConfigDir` / `os.UserCacheDir`; snapshots to `<Pictures>/Tapo/`. *(rev 1)*
 - `play` looks for `mpv`/`mpv.exe` (then `vlc`) on PATH.
 - `make dist` (or `scripts/build.sh`) builds all 6 targets.
 
@@ -211,10 +297,11 @@ Keyboard: arrows = pan/tilt, F = fullscreen, Esc = back.
 
 1. **Core + CLI**: tapo client, store, relay session, TS filter, hub (TS only),
    `login/logout/list/play/serve/capture`. Verified against live cameras.
-2. **Web UI + browser live video**: server, fMP4 muxer, MSE player, cameras
-   page, single view, 2x2 grid.
-3. **Camera controls**: pan/tilt (`motorMove`, fallback `startMovingDevice`),
-   LED, quality (`getVideoQualities`/`setResolution`), reboot, info, snapshot.
+2. **Native GUI with live video** *(rev 1)*: account, FFmpeg decoder, feeds,
+   sign-in, cameras, camera view, 2x2 grid, responsive layouts, snapshot.
+3. **Camera controls in the GUI**: pan/tilt (`motorMove`, fallback
+   `startMovingDevice`), LED, quality (`getVideoQualities`/`setResolution`),
+   reboot, info.
 4. **Camera settings page**: detection, night vision, privacy zones, SD card,
    record plan (method names in the old `IMPLEMENTATION_PLAN.md` §4).
 5. **Events & cloud clips**: activities list, clip list, encrypted HLS play +
@@ -224,8 +311,12 @@ Keyboard: arrows = pan/tilt, F = fullscreen, Esc = back.
 
 - Offline unit tests: signing (independent HMAC check), request building,
   multipart parser (synthetic streams, both boundaries, empty content-type,
-  split at every byte), TS filter (synthetic PAT/PMT/0x90), fMP4 muxer
-  (box structure; `ffprobe` check when available), hub lifecycle (fake relay).
+  split at every byte), TS filter (synthetic PAT/PMT/0x90), hub lifecycle
+  (fake relay); *(rev 1)* y4m reader, FFmpeg decoder and feeds against an
+  ffmpeg-made sample, GUI logic (navigation, responsive rules, persistence).
+- *(rev 1)* Screenshot tests render every GUI screen off-screen (Gio
+  `gpu/headless`) at compact, medium and wide sizes with fake data; the images
+  are looked at, not just generated. The user checks the real window live.
 - `tapo-go capture <camera>` records a raw relay response to a file. Captures
   become regression fixtures for the parser.
 - Live tests run only when `TAPO_USER`/`TAPO_PASS` are set (skipped otherwise).
@@ -233,7 +324,7 @@ Keyboard: arrows = pan/tilt, F = fullscreen, Esc = back.
 
 ## Left to the builder
 
-Package internals, exact fragment duration, UI layout details, CLI flag names.
+Package internals, exact pacing constants, pixel-level UI details, CLI flag names.
 
 ## To verify live (stage 1)
 
