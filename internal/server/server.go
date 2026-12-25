@@ -16,7 +16,7 @@ import (
 
 // Source provides the cameras and their hubs.
 type Source interface {
-	Cameras() []tapo.Device
+	Devices() []tapo.Device
 	Hub(d tapo.Device) *hub.Hub
 }
 
@@ -95,7 +95,7 @@ type cameraJSON struct {
 
 func (s *server) cameras(w http.ResponseWriter, r *http.Request) {
 	out := []cameraJSON{}
-	for _, d := range s.src.Cameras() {
+	for _, d := range s.src.Devices() {
 		if !d.IsCamera() {
 			continue
 		}
@@ -111,7 +111,7 @@ func (s *server) cameras(w http.ResponseWriter, r *http.Request) {
 func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	name = strings.TrimSuffix(strings.TrimSuffix(name, ".ts"), ".h264")
-	d, err := tapo.FindCamera(s.src.Cameras(), name)
+	d, err := tapo.FindCamera(s.src.Devices(), name)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return

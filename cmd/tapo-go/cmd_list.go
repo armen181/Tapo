@@ -15,10 +15,12 @@ func (a *app) list(args []string) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	_, devices, err := a.session(ctx)
+	acc, err := a.signedIn(ctx, false)
 	if err != nil {
 		return err
 	}
+	defer acc.Close()
+	devices := acc.Devices()
 	if !*all {
 		devices = cameras(devices)
 	}

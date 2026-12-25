@@ -34,27 +34,26 @@ func (a *app) play(args []string) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	keeper, devices, err := a.session(ctx)
+	acc, err := a.signedIn(ctx, *verbose)
 	if err != nil {
 		return err
 	}
-	d, err := tapo.FindCamera(devices, query)
+	defer acc.Close() // last: waits for the relay stop-preview
+	d, err := tapo.FindCamera(acc.Devices(), query)
 	if err != nil {
 		return err
 	}
 
-	m := a.manager(keeper, *verbose)
-	defer m.Close() // last: waits for the relay stop-preview
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: server.New(liveSource{devices, m}, server.Options{})}
+	srv := &http.Server{Handler: server.New(acc, server.Options{})}
 	go srv.Serve(ln)
 	defer srv.Close()
 
 	// Hold the stream open while the player starts, and learn its format.
-	h := m.Hub(d)
+	h := acc.Hub(d)
 	hold := h.Subscribe()
 	defer hold.Close()
 	fmt.Fprintf(a.out, "Connecting to %s…\n", d.Name())

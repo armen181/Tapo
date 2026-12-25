@@ -1,4 +1,4 @@
-package main
+package account
 
 import (
 	"context"
@@ -26,7 +26,7 @@ func (c *expiringCloud) Devices(_ context.Context, s *tapo.Session) ([]tapo.Devi
 
 func TestRenewing_RetriesWithFreshToken(t *testing.T) {
 	c := &expiringCloud{}
-	k := store.NewKeeper(c, store.NewWith(&memKeyring{m: map[string]string{}}),
+	k := store.NewKeeper(c, store.NewWith(newMem()),
 		&tapo.Session{Username: "me@x", Token: "tok", TerminalUUID: "T-1"}, "pw")
 	var tokens []string
 	negotiate := renewing(k, func(_ context.Context, s *tapo.Session) (*relay.StreamInfo, error) {

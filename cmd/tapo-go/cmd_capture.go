@@ -29,11 +29,12 @@ func (a *app) capture(args []string) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	keeper, devices, err := a.session(ctx)
+	acc, err := a.signedIn(ctx, *verbose)
 	if err != nil {
 		return err
 	}
-	d, err := tapo.FindCamera(devices, query)
+	defer acc.Close()
+	d, err := tapo.FindCamera(acc.Devices(), query)
 	if err != nil {
 		return err
 	}
@@ -51,15 +52,13 @@ func (a *app) capture(args []string) error {
 	defer f.Close()
 
 	fmt.Fprintf(a.out, "Negotiating a relay stream for %s…\n", d.Name())
-	info, err := renewing(keeper, func(ctx context.Context, s *tapo.Session) (*relay.StreamInfo, error) {
-		return a.negotiator().StreamInfo(ctx, s, d)
-	})(ctx)
+	info, err := acc.StreamInfo(ctx, d)
 	if err != nil {
 		return err
 	}
 	var video atomic.Int64
 	var sawTS atomic.Bool
-	o := a.relayOptions(*verbose, d.Name())
+	o := acc.Options().DialOptions(d.Name())
 	o.Raw = f
 	o.OnVideo = func(b []byte, ts bool) {
 		video.Add(int64(len(b)))

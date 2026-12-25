@@ -88,7 +88,7 @@ func newSource(mode string) *source {
 	return s
 }
 
-func (s *source) Cameras() []tapo.Device        { return []tapo.Device{frontDoor, deco} }
+func (s *source) Devices() []tapo.Device        { return []tapo.Device{frontDoor, deco} }
 func (s *source) Hub(d tapo.Device) *hub.Hub    { return s.m.Hub(d) }
 func (s *source) hubFor(d tapo.Device) *hub.Hub { return s.m.Hub(d) }
 

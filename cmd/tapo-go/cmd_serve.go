@@ -27,10 +27,11 @@ func (a *app) serve(args []string) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	keeper, devices, err := a.session(ctx)
+	acc, err := a.signedIn(ctx, *verbose)
 	if err != nil {
 		return err
 	}
+	devices := acc.Devices()
 
 	key := ""
 	if !isLoopback(host) {
@@ -44,9 +45,8 @@ func (a *app) serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	m := a.manager(keeper, *verbose)
 	srv := &http.Server{
-		Handler:           server.New(liveSource{devices, m}, server.Options{AccessKey: key}),
+		Handler:           server.New(acc, server.Options{AccessKey: key}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -68,7 +68,7 @@ func (a *app) serve(args []string) error {
 	}
 	// Stop the relay sessions first: that ends every stream response, so
 	// the HTTP shutdown doesn't wait on endless downloads.
-	m.Close()
+	acc.Close()
 	sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer scancel()
 	_ = srv.Shutdown(sctx)

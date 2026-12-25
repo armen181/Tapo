@@ -3,8 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -44,29 +42,6 @@ var newApp = func(in io.Reader, out, errOut io.Writer) *app {
 // signalContext is cancelled by Ctrl+C (and SIGTERM where it exists).
 func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-}
-
-// session restores the saved session (renewing it if needed) and lists the
-// account's devices. Without a usable keychain it signs in for this run
-// only, from TAPO_USER/TAPO_PASS or prompts.
-func (a *app) session(ctx context.Context) (*store.Keeper, []tapo.Device, error) {
-	sess, err := store.Restore(ctx, a.cloud, a.store)
-	pass := ""
-	if errors.Is(err, store.ErrKeychain) {
-		fmt.Fprintf(a.errOut, "warning: %v; signing in for this run only\n", err)
-		var user string
-		if user, pass, err = a.credentials(""); err == nil {
-			sess, err = a.cloud.Login(ctx, user, pass, tapo.NewNonce())
-		}
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	devices, err := a.cloud.Devices(ctx, sess)
-	if err != nil {
-		return nil, nil, err
-	}
-	return store.NewKeeper(a.cloud, a.store, sess, pass), devices, nil
 }
 
 // readLine prints prompt and reads one line from stdin.
