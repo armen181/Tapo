@@ -15,6 +15,7 @@ type memKeyring struct {
 	mu      sync.Mutex
 	m       map[string]string
 	failSet bool
+	failGet bool // no keychain service at all
 }
 
 func newMem() *memKeyring { return &memKeyring{m: map[string]string{}} }
@@ -22,6 +23,9 @@ func newMem() *memKeyring { return &memKeyring{m: map[string]string{}} }
 func (k *memKeyring) Get(service, user string) (string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if k.failGet {
+		return "", errors.New("org.freedesktop.secrets was not provided by any .service files")
+	}
 	v, ok := k.m[service+"/"+user]
 	if !ok {
 		return "", ErrNotFound
@@ -103,5 +107,17 @@ func TestClear_KeepsTerminalUUID(t *testing.T) {
 	}
 	if err := s.Clear(); err != nil {
 		t.Fatalf("second Clear: %v", err)
+	}
+}
+
+func TestKeychainUnavailable(t *testing.T) {
+	kr := newMem()
+	kr.failGet = true
+	s := NewWith(kr)
+	if _, _, err := s.LoadSession(); !errors.Is(err, ErrKeychain) {
+		t.Fatalf("LoadSession err = %v, want ErrKeychain", err)
+	}
+	if _, err := s.TerminalUUID(); !errors.Is(err, ErrKeychain) {
+		t.Fatalf("TerminalUUID err = %v, want ErrKeychain", err)
 	}
 }

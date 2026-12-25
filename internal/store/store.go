@@ -29,6 +29,9 @@ var (
 	ErrSignedOut = errors.New("not signed in: run `tapo-go login`")
 	// ErrNotSaved means sign-in worked but the keychain write failed.
 	ErrNotSaved = errors.New("could not save to the system keychain")
+	// ErrKeychain means the system keychain can't be used at all (e.g. no
+	// Secret Service on a headless Linux box).
+	ErrKeychain = errors.New("system keychain unavailable")
 )
 
 // Keyring is the subset of github.com/zalando/go-keyring the store needs.
@@ -74,11 +77,11 @@ func (s *Store) TerminalUUID() (string, error) {
 		return v, nil
 	}
 	if err != nil && !errors.Is(err, ErrNotFound) {
-		return "", err
+		return "", keychainErr(err)
 	}
 	v = tapo.NewNonce()
 	if err := s.kr.Set(Service, keyTerminal, v); err != nil {
-		return "", err
+		return "", keychainErr(err)
 	}
 	return v, nil
 }
@@ -104,8 +107,11 @@ func (s *Store) SaveSession(sess *tapo.Session, password string) error {
 // LoadSession returns the stored session and password ("" if none).
 func (s *Store) LoadSession() (*tapo.Session, string, error) {
 	raw, err := s.kr.Get(Service, keySession)
-	if err != nil {
+	if errors.Is(err, ErrNotFound) {
 		return nil, "", err
+	}
+	if err != nil {
+		return nil, "", keychainErr(err)
 	}
 	var sess tapo.Session
 	if err := json.Unmarshal([]byte(raw), &sess); err != nil {
@@ -113,10 +119,12 @@ func (s *Store) LoadSession() (*tapo.Session, string, error) {
 	}
 	pw, err := s.kr.Get(Service, keyPassword)
 	if err != nil && !errors.Is(err, ErrNotFound) {
-		return nil, "", err
+		return nil, "", keychainErr(err)
 	}
 	return &sess, pw, nil
 }
+
+func keychainErr(err error) error { return fmt.Errorf("%w (%v)", ErrKeychain, err) }
 
 // Clear removes the session and password; the terminal id stays.
 func (s *Store) Clear() error {

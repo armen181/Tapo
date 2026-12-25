@@ -27,7 +27,7 @@ func (a *app) serve(args []string) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	sess, devices, err := a.session(ctx)
+	keeper, devices, err := a.session(ctx)
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func (a *app) serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	m := a.manager(sess, *verbose)
+	m := a.manager(keeper, *verbose)
 	srv := &http.Server{
 		Handler:           server.New(liveSource{devices, m}, server.Options{AccessKey: key}),
 		ReadHeaderTimeout: 10 * time.Second,

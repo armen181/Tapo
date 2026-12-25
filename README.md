@@ -52,7 +52,12 @@ In the system keychain: Secret Service (GNOME Keyring / KWallet) on Linux,
 Keychain on macOS, Credential Manager on Windows. With "remember" on (the
 default) the password is stored too, so an expired session renews itself,
 as the Tapo app does. Use `tapo-go login -remember=false` to store only the
-session. If no keychain is available, sign-in still works for that run.
+session. If no keychain is available (for example a headless Linux box,
+a Raspberry Pi or WSL without a Secret Service), every command signs in for
+that run only: it asks for your email and password, or reads `TAPO_USER`
+and `TAPO_PASS`. Nothing is written to a plain file.
+
+`serve` and `play` renew an expired session on their own while running.
 
 ## Security
 

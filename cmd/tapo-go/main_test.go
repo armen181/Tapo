@@ -19,11 +19,15 @@ type memKeyring struct {
 	mu      sync.Mutex
 	m       map[string]string
 	failSet bool
+	failGet bool
 }
 
 func (k *memKeyring) Get(s, u string) (string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if k.failGet {
+		return "", errors.New("org.freedesktop.secrets was not provided by any .service files")
+	}
 	v, ok := k.m[s+"/"+u]
 	if !ok {
 		return "", store.ErrNotFound
@@ -168,6 +172,23 @@ func TestRun_LoginKeychainFailure(t *testing.T) {
 	useFakes(t, &memKeyring{m: map[string]string{}, failSet: true}, nil)
 	code, out, errOut := runCLI("pw\n", "login", "-email", "me@x")
 	if code != 0 || !strings.Contains(out, "Signed in as me@x") || !strings.Contains(errOut, "warning: could not save") {
+		t.Fatalf("exit %d out %q err %q", code, out, errOut)
+	}
+}
+
+func TestRun_NoKeychainSignsInForRun(t *testing.T) {
+	useFakes(t, &memKeyring{m: map[string]string{}, failGet: true, failSet: true},
+		map[string]string{"TAPO_USER": "me@x", "TAPO_PASS": "pw"})
+	code, out, errOut := runCLI("", "list")
+	if code != 0 || !strings.Contains(out, "Front Door") || !strings.Contains(errOut, "for this run only") {
+		t.Fatalf("exit %d out %q err %q", code, out, errOut)
+	}
+}
+
+func TestRun_NoKeychainPrompts(t *testing.T) {
+	useFakes(t, &memKeyring{m: map[string]string{}, failGet: true, failSet: true}, nil)
+	code, out, errOut := runCLI("me@x\npw\n", "list")
+	if code != 0 || !strings.Contains(out, "Email: ") || !strings.Contains(out, "Front Door") {
 		t.Fatalf("exit %d out %q err %q", code, out, errOut)
 	}
 }

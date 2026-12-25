@@ -34,7 +34,7 @@ func (a *app) play(args []string) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	sess, devices, err := a.session(ctx)
+	keeper, devices, err := a.session(ctx)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func (a *app) play(args []string) error {
 		return err
 	}
 
-	m := a.manager(sess, *verbose)
+	m := a.manager(keeper, *verbose)
 	defer m.Close() // last: waits for the relay stop-preview
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

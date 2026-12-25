@@ -15,26 +15,9 @@ func (a *app) login(args []string) error {
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	user := strings.TrimSpace(*email)
-	if user == "" {
-		user = strings.TrimSpace(a.getenv("TAPO_USER"))
-	}
-	if user == "" {
-		var err error
-		if user, err = a.readLine("Email: "); err != nil {
-			return fmt.Errorf("reading email: %w", err)
-		}
-		user = strings.TrimSpace(user)
-	}
-	if user == "" {
-		return errors.New("no email given")
-	}
-	pass := a.getenv("TAPO_PASS")
-	if pass == "" {
-		var err error
-		if pass, err = a.readPassword(); err != nil {
-			return fmt.Errorf("reading password: %w", err)
-		}
+	user, pass, err := a.credentials(*email)
+	if err != nil {
+		return err
 	}
 
 	ctx, cancel := signalContext()
@@ -52,6 +35,31 @@ func (a *app) login(args []string) error {
 		fmt.Fprintf(a.errOut, "warning: %v; you will need to sign in again next time\n", err)
 	}
 	return nil
+}
+
+// credentials returns the email (flag, TAPO_USER or prompt) and password
+// (TAPO_PASS or prompt without echo).
+func (a *app) credentials(email string) (user, pass string, err error) {
+	user = strings.TrimSpace(email)
+	if user == "" {
+		user = strings.TrimSpace(a.getenv("TAPO_USER"))
+	}
+	if user == "" {
+		if user, err = a.readLine("Email: "); err != nil {
+			return "", "", fmt.Errorf("reading email: %w", err)
+		}
+		user = strings.TrimSpace(user)
+	}
+	if user == "" {
+		return "", "", errors.New("no email given")
+	}
+	pass = a.getenv("TAPO_PASS")
+	if pass == "" {
+		if pass, err = a.readPassword(); err != nil {
+			return "", "", fmt.Errorf("reading password: %w", err)
+		}
+	}
+	return user, pass, nil
 }
 
 func (a *app) logout(args []string) error {

@@ -29,7 +29,7 @@ func (a *app) capture(args []string) error {
 	}
 	ctx, cancel := signalContext()
 	defer cancel()
-	sess, devices, err := a.session(ctx)
+	keeper, devices, err := a.session(ctx)
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,9 @@ func (a *app) capture(args []string) error {
 	defer f.Close()
 
 	fmt.Fprintf(a.out, "Negotiating a relay stream for %s…\n", d.Name())
-	info, err := a.negotiator().StreamInfo(ctx, sess, d)
+	info, err := renewing(keeper, func(ctx context.Context, s *tapo.Session) (*relay.StreamInfo, error) {
+		return a.negotiator().StreamInfo(ctx, s, d)
+	})(ctx)
 	if err != nil {
 		return err
 	}

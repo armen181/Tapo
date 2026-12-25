@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
 	"tapo-go/internal/hub"
 	"tapo-go/internal/relay"
+	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
 )
 
@@ -37,16 +39,37 @@ func (a *app) relayOptions(verbose bool, name string) relay.DialOptions {
 	return o
 }
 
+// renewing retries a negotiation once with a renewed session when the cloud
+// rejects the current token (long-running serve/play outlive tokens).
+func renewing(k *store.Keeper, negotiate func(context.Context, *tapo.Session) (*relay.StreamInfo, error)) func(context.Context) (*relay.StreamInfo, error) {
+	return func(ctx context.Context) (*relay.StreamInfo, error) {
+		s := k.Session()
+		info, err := negotiate(ctx, s)
+		var apiErr *tapo.APIError
+		if !errors.As(err, &apiErr) {
+			return info, err
+		}
+		fresh, rerr := k.Renew(ctx, s)
+		if rerr != nil {
+			return nil, fmt.Errorf("%w; renewing the session failed: %v", err, rerr)
+		}
+		if fresh == s {
+			return info, err // token is fine; the error stands
+		}
+		return negotiate(ctx, fresh)
+	}
+}
+
 // manager builds one hub per camera, wired to the real relay.
-func (a *app) manager(sess *tapo.Session, verbose bool) *hub.Manager {
+func (a *app) manager(k *store.Keeper, verbose bool) *hub.Manager {
 	neg := a.negotiator()
 	return hub.NewManager(func(d tapo.Device) *hub.Hub {
 		name := d.Name()
 		cfg := hub.Config{
 			Name: name,
-			Negotiate: func(ctx context.Context) (*relay.StreamInfo, error) {
-				return neg.StreamInfo(ctx, sess, d)
-			},
+			Negotiate: renewing(k, func(ctx context.Context, s *tapo.Session) (*relay.StreamInfo, error) {
+				return neg.StreamInfo(ctx, s, d)
+			}),
 			Dial: func(ctx context.Context, info *relay.StreamInfo, onVideo func([]byte, bool)) (hub.Upstream, error) {
 				o := a.relayOptions(verbose, name)
 				o.OnVideo = onVideo
