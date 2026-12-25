@@ -8,11 +8,12 @@ import (
 
 // Settings persist between runs (spec: <UserConfigDir>/tapo-go/settings.json).
 type Settings struct {
-	Grid       []string          `json:"grid"`              // device ids of the grid cells
-	GridLayout int               `json:"gridLayout"`        // 1, 4 or 9 cells
-	Quality    map[string]string `json:"quality,omitempty"` // device id → "HD" / "VGA"
-	Vol        *float64          `json:"volume,omitempty"`  // listening volume 0..1 (nil: full)
-	Alerts     map[string]bool   `json:"alerts,omitempty"`  // device id → false when alerts are off
+	Grid       []string          `json:"grid"`                // device ids of the grid cells
+	GridLayout int               `json:"gridLayout"`          // 1, 4 or 9 cells
+	Quality    map[string]string `json:"quality,omitempty"`   // device id → "HD" / "VGA"
+	Vol        *float64          `json:"volume,omitempty"`    // listening volume 0..1 (nil: full)
+	Alerts     map[string]bool   `json:"alerts,omitempty"`    // device id → false when alerts are off
+	TextScale  float64           `json:"textScale,omitempty"` // one of textScales; 0 = 100 %
 
 	path string
 }
@@ -27,6 +28,9 @@ func LoadSettings(path string) *Settings {
 	}
 	if s.GridLayout != 1 && s.GridLayout != 4 && s.GridLayout != 9 {
 		s.GridLayout = 4
+	}
+	if s.TextScale != 0 && !validTextScale(s.TextScale) {
+		s.TextScale = 0
 	}
 	if s.Quality == nil {
 		s.Quality = map[string]string{}

@@ -154,6 +154,7 @@ func (u *UI) Screen() Screen { return u.screen }
 
 // Layout draws the whole window.
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
+	gtx.Metric = u.scaled(gtx.Metric)
 	u.lastDraw.Store(u.d.Now().UnixNano())
 	u.applyPending()
 	u.handleKeys(gtx)
