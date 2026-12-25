@@ -67,6 +67,7 @@ var (
 	icCheck          = mustIcon(icons.NavigationCheck)
 	icRefresh        = mustIcon(icons.NavigationRefresh)
 	icInfo           = mustIcon(icons.ActionInfoOutline)
+	icTune           = mustIcon(icons.ImageTune)
 	icClose          = mustIcon(icons.NavigationClose)
 )
 

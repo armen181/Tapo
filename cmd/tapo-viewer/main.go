@@ -55,6 +55,12 @@ func main() {
 		},
 		SetInvalidate: feeds.SetInvalidate,
 		Refresher:     refresher,
+		Controls: func() gui.Controls {
+			if c := acc.Controls(); c != nil {
+				return c
+			}
+			return nil // not a typed nil: the GUI checks for nil
+		},
 	}
 	go func() {
 		err := gui.Run(deps)

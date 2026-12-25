@@ -28,12 +28,16 @@ type cameraView struct {
 	closeInfo        widget.Clickable
 	video            imgCache
 
-	lastMove   time.Time     // last pointer movement over the video
-	hoverTag   bool          // event tag for that movement
-	videoClick gesture.Click // double click → fullscreen
-	infoOpen   bool
-	infoList   widget.List
-	sheetPanel widget.Clickable // the compact info sheet swallows the pointer
+	lastMove       time.Time     // last pointer movement over the video
+	hoverTag       bool          // event tag for that movement
+	videoClick     gesture.Click // double click → fullscreen
+	infoOpen       bool
+	infoList       widget.List
+	panelTab       int // 0 Info, 1 Controls
+	tabs           [2]widget.Clickable
+	ctl            ctlState
+	confirmRestart bool
+	sheetPanel     widget.Clickable // the compact info sheet swallows the pointer
 
 	drawerOpen  bool                         // compact: the camera list slid in
 	drawerBtn   widget.Clickable             // opens the drawer
@@ -47,7 +51,8 @@ func (u *UI) initCamera() {
 	u.onEnter[ScreenCamera] = u.acquireCamFeed
 	u.onLeave[ScreenCamera] = func() {
 		u.releaseCamFeed()
-		u.cam.drawerOpen, u.cam.infoOpen = false, false
+		u.cam.drawerOpen, u.cam.infoOpen, u.cam.confirmRestart = false, false, false
+		u.cam.ctl.id = "" // reload when the camera view opens again
 		if u.fullscreen {
 			u.setFullscreen(false)
 		}
@@ -56,6 +61,9 @@ func (u *UI) initCamera() {
 
 // acquireCamFeed starts the current camera's feed at its quality.
 func (u *UI) acquireCamFeed() {
+	if u.cam.ctl.id != u.cameraID {
+		u.loadControls()
+	}
 	if d, ok := u.device(u.cameraID); ok {
 		u.camFeed = u.d.Feeds.Get(d, u.cameraQuality(d.DeviceID))
 		u.camFeed.Acquire()
@@ -147,6 +155,9 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 	}
 	if u.cam.drawerOpen && !side && !u.fullscreen {
 		u.layoutDrawer(gtx)
+	}
+	if u.cam.confirmRestart {
+		u.layoutRestartDialog(gtx)
 	}
 	return dims
 }

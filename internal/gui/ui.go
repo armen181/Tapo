@@ -62,7 +62,8 @@ type Deps struct {
 	Fullscreen    func(on bool)
 	SetInvalidate func(func())
 	Now           func() time.Time
-	Refresher     Refresher // keeps camera pictures fresh; may be nil
+	Refresher     Refresher       // keeps camera pictures fresh; may be nil
+	Controls      func() Controls // the camera control client (nil when signed out); may be nil
 }
 
 // Refresher refreshes stale camera pictures in the background
@@ -185,6 +186,8 @@ func (u *UI) escape() {
 	switch {
 	case u.bar.menuOpen:
 		u.bar.menuOpen = false
+	case u.cam.confirmRestart:
+		u.cam.confirmRestart = false
 	case u.cam.drawerOpen:
 		u.cam.drawerOpen = false
 	case u.cam.infoOpen:

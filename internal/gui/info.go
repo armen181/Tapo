@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 
-	"gioui.org/font"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -106,19 +105,31 @@ func (u *UI) infoContent(gtx layout.Context) layout.Dimensions {
 	if u.cam.closeInfo.Clicked(gtx) {
 		u.cam.infoOpen = false
 	}
+	for i := range u.cam.tabs {
+		if u.cam.tabs[i].Clicked(gtx) {
+			u.cam.panelTab = i
+		}
+	}
 	d, _ := u.device(u.cameraID)
 	rows := infoRows(d, u.camFeed, u.cameraQuality(d.DeviceID))
+	if u.cam.ctl.id == d.DeviceID {
+		rows = append(rows, statusRows(u.cam.ctl.st)...)
+	}
 	u.cam.infoList.Axis = layout.Vertical
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Inset{Left: 20, Right: 8, Top: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return u.segment(gtx, &u.cam.tabs[0], icInfo, "Info", u.cam.panelTab == 0, false)
+					}),
+					layout.Rigid(layout.Spacer{Width: 4}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return u.segment(gtx, &u.cam.tabs[1], icTune, "Controls", u.cam.panelTab == 1, false)
+					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						l := u.label(unit.Sp(16), colText, "Camera info")
-						l.Font.Weight = font.Medium
-						return l.Layout(gtx)
+						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return iconButton(gtx, &u.cam.closeInfo, icClose, colTextDim, 20)
@@ -127,6 +138,9 @@ func (u *UI) infoContent(gtx layout.Context) layout.Dimensions {
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if u.cam.panelTab == 1 {
+				return u.layoutControlsTab(gtx)
+			}
 			list := material.List(u.th, &u.cam.infoList)
 			list.AnchorStrategy = material.Overlay
 			return list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
