@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -158,5 +159,21 @@ func TestSlug(t *testing.T) {
 		if got := c.d.Slug(); got != c.want {
 			t.Errorf("Slug(%+v) = %q, want %q", c.d, got, c.want)
 		}
+	}
+}
+
+func TestTransportErrorHidesToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := srv.URL
+	srv.Close() // connection refused
+	c := &Client{HTTP: &http.Client{}, LoginBase: url}
+	s := testSession(url)
+	s.Token = "SECRET-TOKEN-123"
+	_, err := c.Devices(context.Background(), s)
+	if err == nil {
+		t.Fatal("expected a connection error")
+	}
+	if strings.Contains(err.Error(), "SECRET-TOKEN-123") || strings.Contains(err.Error(), "token=") {
+		t.Fatalf("error text leaks the token: %v", err)
 	}
 }

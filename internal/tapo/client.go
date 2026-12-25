@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,6 +79,12 @@ func (c *Client) post(ctx context.Context, where, rawURL string, body any, s *Se
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		// *url.Error's text includes the URL, and with it the session token
+		// (it travels in the query string): keep only the cause.
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
 		return nil, fmt.Errorf("tapo: %s: %w", where, err)
 	}
 	defer resp.Body.Close()
