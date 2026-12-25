@@ -26,6 +26,9 @@ func newTestUI(t *testing.T, a *fakeAccount) (*UI, *fakeFeeds) {
 		SnapshotDir: t.TempDir(),
 		Now:         time.Now,
 	})
+	// Background work (settings saves) must finish before the temporary
+	// folders are removed (cleanups run last-registered first).
+	t.Cleanup(u.Drain)
 	return u, feeds
 }
 
