@@ -515,8 +515,11 @@ A test checks every text/background pair the UI uses is ≥ 4.5:1 and every
 control edge, status colour and the focus ring is ≥ 3:1 on its surfaces.
 
 **Type.** The system's UI font with the Go font as fallback (Gio loads system
-fonts): typeface list `Segoe UI Variable Text, Segoe UI, SF Pro Text,
-Helvetica Neue, Inter, Cantarell, Noto Sans, Go`. Scale (size/line,
+fonts): typeface list `Segoe UI, Helvetica Neue, Noto Sans, Go` — TrueType
+families only (amended during the build: Gio draws nothing for CFF2 fonts —
+Cantarell's variable OTF left every label empty — so OTF-only families such
+as SF Pro, Inter and Cantarell are left out; a test renders text with the
+theme to catch this). Scale (size/line,
 weight): display 28/34 bold (screen titles, wide), title 20/26 semibold,
 subtitle 16/22 medium, body 14/20, label 13/18 medium, caption 12/16. A
 **Text size** setting (90, 100, 110, 125, 150 %) scales `sp`.

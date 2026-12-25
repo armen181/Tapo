@@ -1,11 +1,17 @@
 package gui
 
 import (
+	"image"
 	"image/color"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"gioui.org/gpu/headless"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 )
 
@@ -60,8 +66,43 @@ func TestTileColumns(t *testing.T) {
 }
 
 func TestTheme_SystemFontsFirst(t *testing.T) {
-	if th := newTheme(); th.Face != uiTypeface || !strings.HasSuffix(string(uiTypeface), ", Go") || !strings.HasPrefix(string(uiTypeface), "Segoe UI Variable Text, ") {
+	if th := newTheme(); th.Face != uiTypeface || !strings.HasSuffix(string(uiTypeface), ", Go") || !strings.HasPrefix(string(uiTypeface), "Segoe UI, ") {
 		t.Fatalf("face %q", th.Face)
+	}
+	if strings.Contains(string(uiTypeface), "Cantarell") {
+		t.Fatal("Cantarell (CFF2) draws no text in Gio")
+	}
+}
+
+// TestTheme_TextIsDrawn renders a label with the app's theme and checks
+// that pixels were drawn: a system font Gio can't draw would leave every
+// label empty.
+func TestTheme_TextIsDrawn(t *testing.T) {
+	win, err := headless.NewWindow(200, 60)
+	if err != nil {
+		t.Skipf("no headless GPU: %v", err)
+	}
+	defer win.Release()
+	u, _, _ := signedInUI(t, 1)
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(200, 60)), Now: time.Now()}
+	paint.Fill(gtx.Ops, colBg)
+	u.text(tsTitle, colText, "Live Events").Layout(gtx)
+	if err := win.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 200, 60))
+	if err := win.Screenshot(img); err != nil {
+		t.Fatal(err)
+	}
+	lit := 0
+	for i := 0; i < len(img.Pix); i += 4 {
+		if img.Pix[i] > 180 {
+			lit++
+		}
+	}
+	if lit < 50 {
+		t.Fatalf("only %d text pixels drawn with %q", lit, uiTypeface)
 	}
 }
 

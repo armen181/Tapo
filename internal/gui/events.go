@@ -53,7 +53,6 @@ type eventsView struct {
 	open     bool   // the camera filter list
 	snaps    map[string]*snapState
 	inflight int
-	frameNo  int
 
 	filterBtn, all, loadMore, retry widget.Clickable
 	picks                           map[string]*widget.Clickable
@@ -207,7 +206,7 @@ func (u *UI) eventSnap(e tapo.Event) image.Image {
 		st = &snapState{}
 		v.snaps[e.ID] = st
 	}
-	st.used = v.frameNo
+	st.used = u.frameNo
 	if st.failed && u.d.Now().Sub(st.failedAt) >= snapRetry {
 		st.failed = false // e.g. the network is back, or the picture uploaded
 	}
@@ -240,7 +239,7 @@ func (u *UI) eventSnap(e tapo.Event) image.Image {
 func (u *UI) trimSnaps() {
 	v := &u.evs
 	for len(v.snaps) > maxSnaps {
-		oldest, id := v.frameNo+1, ""
+		oldest, id := u.frameNo+1, ""
 		for k, s := range v.snaps {
 			if !s.loading && s.used < oldest {
 				oldest, id = s.used, k
@@ -320,7 +319,6 @@ func (u *UI) pickBtn(id string) *widget.Clickable {
 // events grouped by day, "Load more".
 func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	v := &u.evs
-	v.frameNo++
 	if v.filterBtn.Clicked(gtx) {
 		v.open = !v.open
 	}

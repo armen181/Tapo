@@ -130,10 +130,11 @@ func (u *UI) sidebarRow(gtx layout.Context, d tapo.Device) layout.Dimensions {
 					return u.label(unit.Sp(14), c, d.Name()).Layout(gtx)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					_, c, ok := feedBadge(status)
+					st, ok := camStatus(status, u.d.Now())
 					if !ok {
 						return layout.Dimensions{}
 					}
+					c := st.Color
 					s := gtx.Dp(8)
 					paint.FillShape(gtx.Ops, c, clip.Ellipse{Max: image.Pt(s, s)}.Op(gtx.Ops))
 					return layout.Dimensions{Size: image.Pt(s, s)}

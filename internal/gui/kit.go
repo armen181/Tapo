@@ -199,6 +199,12 @@ func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *widget.Icon, t
 	return dims
 }
 
+// semanticButton labels a clickable area for assistive technology.
+func semanticButton(gtx layout.Context, label string) {
+	semantic.Button.Add(gtx.Ops)
+	semantic.LabelOp(label).Add(gtx.Ops)
+}
+
 // focusable reports whether tag has the keyboard focus and got it from the
 // keyboard (a mouse press hides focus rings until the next key).
 func (u *UI) focusable(gtx layout.Context, tag event.Tag) bool {

@@ -75,8 +75,10 @@ const (
 )
 
 // uiTypeface is each system's own UI font, with the bundled Go font last
-// (Gio loads the system fonts).
-const uiTypeface font.Typeface = "Segoe UI Variable Text, Segoe UI, SF Pro Text, Helvetica Neue, Inter, Cantarell, Noto Sans, Go"
+// (Gio loads the system fonts). Only TrueType families are listed: Gio
+// draws nothing for CFF2 fonts (Cantarell's variable OTF showed no text),
+// so OTF-only families (SF Pro, Inter, Cantarell) are left out.
+const uiTypeface font.Typeface = "Segoe UI, Helvetica Neue, Noto Sans, Go"
 
 // textScales are the Text size choices (1 = 100 %).
 var textScales = []float64{0.9, 1, 1.1, 1.25, 1.5}

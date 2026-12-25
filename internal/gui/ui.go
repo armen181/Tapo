@@ -107,8 +107,12 @@ type UI struct {
 	shell         shellState
 	navRects      []image.Rectangle // destination targets in window coordinates, last frame (tests)
 	contentOrigin image.Point       // where the screen's content starts in the window, last frame
-	title         string            // the window title set last
-	typing        bool              // an editor has the focus: single-key shortcuts are off
+	frameNo       int               // frames drawn (pictures remember when they were last drawn)
+	recent        recentView
+	live          liveView
+	tileRows      int    // list rows before the first row of tiles
+	title         string // the window title set last
+	typing        bool   // an editor has the focus: single-key shortcuts are off
 	cam           cameraView
 	grid          gridView
 	ff            noFFmpegView
@@ -180,6 +184,7 @@ func (u *UI) Screen() Screen { return u.screen }
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	gtx.Metric = u.scaled(gtx.Metric)
 	u.lastDraw.Store(u.d.Now().UnixNano())
+	u.frameNo++
 	u.applyPending()
 	u.beginInput(gtx)
 	u.shellKeys(gtx)
