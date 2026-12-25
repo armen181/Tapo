@@ -68,6 +68,12 @@ var (
 	icRefresh        = mustIcon(icons.NavigationRefresh)
 	icInfo           = mustIcon(icons.ActionInfoOutline)
 	icTune           = mustIcon(icons.ImageTune)
+	icVolumeUp       = mustIcon(icons.AVVolumeUp)
+	icVolumeOff      = mustIcon(icons.AVVolumeOff)
+	icChevronLeft    = mustIcon(icons.NavigationChevronLeft)
+	icChevronRight   = mustIcon(icons.NavigationChevronRight)
+	icChevronUp      = mustIcon(icons.NavigationExpandLess)
+	icChevronDown    = mustIcon(icons.NavigationExpandMore)
 	icClose          = mustIcon(icons.NavigationClose)
 )
 

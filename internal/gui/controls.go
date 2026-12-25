@@ -58,6 +58,7 @@ type ctlState struct {
 	restart, retry       widget.Clickable
 	yes, no              widget.Clickable // restart dialog
 	list                 widget.List
+	tail                 chan struct{} // changes reach the camera in the order made
 }
 
 func (u *UI) controls() Controls {
@@ -105,7 +106,7 @@ func (u *UI) applyControl(what string, change, undo func(*camctl.Status), call f
 	change(&c.st)
 	gen := c.gen
 	u.redraw()
-	u.run(func() func() {
+	u.runChained(&c.tail, func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), ctlTimeout)
 		defer cancel()
 		err := call(ctx, ctl, d)
@@ -161,7 +162,7 @@ func (u *UI) confirmRestart() {
 	if ctl == nil || !ok {
 		return
 	}
-	u.run(func() func() {
+	u.runChained(&u.cam.ctl.tail, func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), ctlTimeout)
 		defer cancel()
 		err := ctl.Reboot(ctx, d)

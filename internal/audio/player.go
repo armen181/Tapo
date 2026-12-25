@@ -13,8 +13,8 @@ var (
 	ctxErr  error
 )
 
-// context opens the sound device once per process (16 kHz mono s16le).
-func context() (*oto.Context, error) {
+// device opens the sound device once per process (16 kHz mono s16le).
+func device() (*oto.Context, error) {
 	ctxOnce.Do(func() {
 		c, ready, err := oto.NewContext(&oto.NewContextOptions{
 			SampleRate:   Rate,
@@ -45,7 +45,7 @@ func NewPlayer() *Player { return &Player{volume: 1} }
 
 // Play starts s, replacing what was playing.
 func (p *Player) Play(s *Stream) error {
-	c, err := context()
+	c, err := device()
 	if err != nil {
 		return err
 	}

@@ -15,6 +15,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/video"
@@ -68,6 +69,7 @@ func (u *UI) toggleQuality() {
 		q = relay.QualityHD
 	}
 	u.releaseCamFeedNow()
+	u.stopListening()
 	if u.d.Settings.Quality == nil {
 		u.d.Settings.Quality = map[string]string{}
 	}
@@ -138,7 +140,16 @@ func (u *UI) layoutControls(gtx layout.Context) {
 	if u.cam.full.Clicked(gtx) {
 		u.setFullscreen(!u.fullscreen)
 	}
+	if u.cam.listenBtn.Clicked(gtx) {
+		u.toggleListen()
+	}
+	if u.cam.volume.Update(gtx) {
+		u.setVolume(float64(u.cam.volume.Value))
+	}
 	size := gtx.Constraints.Max
+	if u.ptzVisible() {
+		u.layoutPTZ(gtx)
+	}
 	top := size.Y - gtx.Dp(96)
 	paint.LinearGradientOp{
 		Stop1: f32.Pt(0, float32(top)), Color1: color.NRGBA{},
@@ -163,6 +174,28 @@ func (u *UI) layoutControls(gtx layout.Context) {
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !u.cam.listening {
+					return layout.Dimensions{}
+				}
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(110), gtx.Dp(32)))
+				if !u.cam.volume.Dragging() {
+					u.cam.volume.Value = float32(u.d.Settings.Volume())
+				}
+				sl := material.Slider(u.th, &u.cam.volume)
+				sl.Color = colAccent
+				return sl.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if u.d.Listen == nil {
+					return layout.Dimensions{}
+				}
+				ic := icVolumeOff
+				if u.cam.listening {
+					ic = icVolumeUp
+				}
+				return iconButton(gtx, &u.cam.listenBtn, ic, colText, 22)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return iconButton(gtx, &u.cam.snap, icSnapshot, colText, 22)

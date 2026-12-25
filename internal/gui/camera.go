@@ -37,6 +37,15 @@ type cameraView struct {
 	tabs           [2]widget.Clickable
 	ctl            ctlState
 	confirmRestart bool
+	ptz            ptzState
+	arrowRects     [4]image.Rectangle // pan/tilt arrows, relative to the video area
+	saveOpen       bool               // the "save position" dialog
+	presetName     widget.Editor
+	saveYes        widget.Clickable
+	saveNo         widget.Clickable
+	listening      bool
+	listenBtn      widget.Clickable
+	volume         widget.Float
 	sheetPanel     widget.Clickable // the compact info sheet swallows the pointer
 
 	drawerOpen  bool                         // compact: the camera list slid in
@@ -51,7 +60,8 @@ func (u *UI) initCamera() {
 	u.onEnter[ScreenCamera] = u.acquireCamFeed
 	u.onLeave[ScreenCamera] = func() {
 		u.releaseCamFeed()
-		u.cam.drawerOpen, u.cam.infoOpen, u.cam.confirmRestart = false, false, false
+		u.stopListening()
+		u.cam.drawerOpen, u.cam.infoOpen, u.cam.confirmRestart, u.cam.saveOpen = false, false, false, false
 		u.cam.ctl.id = "" // reload when the camera view opens again
 		if u.fullscreen {
 			u.setFullscreen(false)
@@ -158,6 +168,9 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 	}
 	if u.cam.confirmRestart {
 		u.layoutRestartDialog(gtx)
+	}
+	if u.cam.saveOpen {
+		u.layoutSavePreset(gtx)
 	}
 	return dims
 }
