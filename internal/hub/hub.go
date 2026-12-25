@@ -77,6 +77,7 @@ type Hub struct {
 	gopValid  bool
 	sessBytes int
 	sessTS    bool // this relay session has sent MPEG-TS
+	closed    bool // Close was called: never start again
 }
 
 // Viewer receives the stream. Chunks on C must not be modified.
@@ -121,6 +122,11 @@ func (h *Hub) Subscribe() *Viewer {
 	h.graceGen++ // cancel a pending grace stop
 	v := &Viewer{c: make(chan []byte, h.cfg.ViewerBuffer), h: h}
 	v.C = v.c
+	if h.closed {
+		v.closed, v.err = true, ErrClosed
+		close(v.c)
+		return v
+	}
 	if h.gopValid && len(h.gop) > 0 && len(h.gop) <= cap(v.c) {
 		for _, b := range h.gop {
 			v.c <- b
@@ -153,6 +159,7 @@ func (h *Hub) Running() bool {
 // relay session has been closed (stop-preview sent).
 func (h *Hub) Close() {
 	h.mu.Lock()
+	h.closed = true
 	for v := range h.viewers {
 		h.endViewerLocked(v, ErrClosed)
 	}
@@ -366,7 +373,12 @@ func (h *Hub) onVideo(gen int, b []byte, ts bool) {
 		return
 	}
 	h.sessBytes += len(out)
-	key := media.ContainsSPS(out)
+	var key bool
+	if ts {
+		key = h.filter.Keyframe(out) // looks inside the video packets only
+	} else {
+		key = media.ContainsSPS(out)
+	}
 	switch {
 	case key:
 		h.gop, h.gopBytes, h.gopValid = [][]byte{out}, len(out), true

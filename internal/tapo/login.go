@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 )
 
 // Login signs in with email + password (the app's TCAccountRepository flow):
@@ -20,6 +22,9 @@ func (c *Client) Login(ctx context.Context, username, password, terminalUUID str
 	}
 	if err := json.Unmarshal(raw, &status); err != nil || status.AccountAPIURL == "" {
 		return nil, errors.New("tapo: getAccountStatusAndUrl returned no accountApiUrl")
+	}
+	if err := checkServerURL(status.AccountAPIURL); err != nil {
+		return nil, fmt.Errorf("tapo: accountApiUrl: %w", err)
 	}
 
 	raw, err = c.post(ctx, "login", status.AccountAPIURL+"/api/v2/account/login", map[string]any{
@@ -55,6 +60,9 @@ func (c *Client) Login(ctx context.Context, username, password, terminalUUID str
 	if r.AppServerURLV2 == "" {
 		return nil, errors.New("tapo: login: no appServerUrlV2 in response")
 	}
+	if err := checkServerURL(r.AppServerURLV2); err != nil {
+		return nil, fmt.Errorf("tapo: appServerUrlV2: %w", err)
+	}
 	return &Session{
 		Username:       username,
 		Token:          r.Token,
@@ -67,4 +75,21 @@ func (c *Client) Login(ctx context.Context, username, password, terminalUUID str
 		AccountAPIURL:  status.AccountAPIURL,
 		TerminalUUID:   terminalUUID,
 	}, nil
+}
+
+// checkServerURL accepts a server address the cloud handed us only over
+// https (the password and token travel to it); plain http is allowed only
+// to this machine, for tests.
+func checkServerURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("not a server address: %q", raw)
+	}
+	switch {
+	case u.Scheme == "https":
+		return nil
+	case u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()):
+		return nil
+	}
+	return fmt.Errorf("refusing %q: the server must use https", raw)
 }

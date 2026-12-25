@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -125,5 +126,46 @@ func TestLogin_NoToken(t *testing.T) {
 	c := &Client{HTTP: srv.Client(), LoginBase: srv.URL}
 	if _, err := c.Login(context.Background(), "me@x", "pw", "T-1"); err == nil {
 		t.Fatal("expected an error for a login result without token")
+	}
+}
+
+func TestCheckServerURL(t *testing.T) {
+	for u, ok := range map[string]bool{
+		"https://n-aps1-wap.i.tplinkcloud.com": true,
+		"http://127.0.0.1:4321":                true, // tests
+		"http://localhost:80":                  true,
+		"http://evil.example.com":              false,
+		"ftp://n-wap.i.tplinkcloud.com":        false,
+		"":                                     false,
+	} {
+		if err := checkServerURL(u); (err == nil) != ok {
+			t.Errorf("checkServerURL(%q) = %v, want ok=%v", u, err, ok)
+		}
+	}
+}
+
+func TestLogin_RejectsNonHTTPSURL(t *testing.T) {
+	for _, field := range []string{"accountApiUrl", "appServerUrlV2"} {
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			account, app := srv.URL, "https://n-aps1-wap.i.tplinkcloud.com"
+			if field == "accountApiUrl" {
+				account = "http://evil.example.com"
+			} else {
+				app = "http://evil.example.com"
+			}
+			switch r.URL.Path {
+			case "/api/v2/account/getAccountStatusAndUrl":
+				writeJSON(w, map[string]any{"error_code": 0, "result": map[string]any{"accountApiUrl": account}})
+			case "/api/v2/account/login":
+				writeJSON(w, map[string]any{"error_code": 0, "result": map[string]any{"token": "tok", "appServerUrlV2": app}})
+			}
+		}))
+		c := &Client{HTTP: srv.Client(), LoginBase: srv.URL}
+		_, err := c.Login(context.Background(), "me@x", "pw", "T-1")
+		srv.Close()
+		if err == nil || !strings.Contains(err.Error(), "https") {
+			t.Errorf("%s over http: err %v, want a refusal", field, err)
+		}
 	}
 }

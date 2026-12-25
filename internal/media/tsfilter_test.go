@@ -174,3 +174,36 @@ func TestTSFilter_RewritesEveryPMTRepeat(t *testing.T) {
 		t.Fatalf("got %d bytes, want %d", len(got), len(want))
 	}
 }
+
+func TestKeyframe_PESAware(t *testing.T) {
+	pes := []byte{0, 0, 1, 0xE0, 0, 0, 0x80, 0, 0} // PES header, no optional fields
+	p1 := append(append(append([]byte{}, pes...), bytes.Repeat([]byte{0x11}, 184-len(pes)-2)...), 0, 0)
+	p2 := append([]byte{1, 0x67}, bytes.Repeat([]byte{0x22}, 182)...) // ...00 00 | 01 67: SPS split
+
+	f := NewTSFilter()
+	f.Write(tables())
+	chunk := f.Write(cat(mt.Packet(videoPID, true, p1), mt.Packet(videoPID, false, p2)))
+	if !f.Keyframe(chunk) {
+		t.Fatal("an SPS start code split across two TS packets wasn't found")
+	}
+
+	g := NewTSFilter()
+	g.Write(tables())
+	c1, c2 := g.Write(mt.Packet(videoPID, true, p1)), g.Write(mt.Packet(videoPID, false, p2))
+	if g.Keyframe(c1) || !g.Keyframe(c2) {
+		t.Fatal("an SPS split across two Write calls wasn't found in the second")
+	}
+
+	af := mt.Packet(videoPID, false, nil)
+	af[3] = 0x30 // adaptation field + payload
+	af[4] = 10
+	copy(af[5:], []byte{0x00, 0, 0, 1, 0x67, 0, 0, 0, 0, 0}) // looks like an SPS, but isn't video
+	for i := 15; i < len(af); i++ {
+		af[i] = 0x33
+	}
+	h := NewTSFilter()
+	h.Write(tables())
+	if h.Keyframe(h.Write(af)) {
+		t.Fatal("bytes in a TS adaptation field were taken for an SPS")
+	}
+}

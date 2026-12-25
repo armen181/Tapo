@@ -35,6 +35,9 @@ func (c *Client) Passthrough(ctx context.Context, s *Session, d Device, method s
 	if host == "" {
 		host = s.AppServerURLV2
 	}
+	if err := checkServerURL(host); err != nil {
+		return nil, fmt.Errorf("tapo: passthrough %s: %w", method, err)
+	}
 	where := "passthrough " + method
 	raw, err := c.post(ctx, where, host+"/api/v2/common/passthrough", map[string]any{
 		"requestData": map[string]any{"method": method, "params": params},

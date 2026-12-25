@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -36,7 +37,12 @@ type Parser struct {
 	seenTS  bool
 	errCode int
 	errBody []byte
+	err     error // the stream can't be parsed safely: the session must end
 }
+
+// Err is set when the response can't be parsed safely (it would need
+// unbounded memory); the session must end.
+func (p *Parser) Err() error { return p.err }
 
 const (
 	stHead = iota
@@ -50,6 +56,11 @@ const (
 const maxErrBody = 4096
 
 const maxHeaderBlock = 8192
+
+const (
+	maxHead = 64 << 10 // the HTTP response head
+	maxJSON = 1 << 20  // one JSON control part
+)
 
 var (
 	crlfcrlf   = []byte("\r\n\r\n")
@@ -79,6 +90,10 @@ loop:
 		case stHead:
 			i := bytes.Index(rest, crlfcrlf)
 			if i < 0 {
+				if len(rest) > maxHead {
+					p.fail(errors.New("relay: response head longer than 64 KiB"))
+					off = len(p.buf)
+				}
 				break loop
 			}
 			code, length := p.status(rest[:i])
@@ -225,11 +240,26 @@ func (p *Parser) body(b []byte) {
 			p.OnVideo(bytes.Clone(b), p.cur.TS)
 		}
 	case p.isJSON:
+		if len(p.jsonBuf)+len(b) > maxJSON {
+			p.fail(errors.New("relay: JSON part larger than 1 MiB"))
+			return
+		}
 		p.jsonBuf = append(p.jsonBuf, b...)
 	}
 }
 
+// fail stops parsing: everything after is ignored and Err reports why.
+func (p *Parser) fail(err error) {
+	if p.err == nil {
+		p.err = err
+	}
+	p.state, p.jsonBuf, p.isJSON, p.cur = stDone, nil, false, PartInfo{}
+}
+
 func (p *Parser) endPart() {
+	if p.err != nil {
+		return
+	}
 	if p.isJSON && p.OnJSON != nil {
 		p.OnJSON(bytes.Clone(p.jsonBuf))
 	}

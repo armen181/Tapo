@@ -259,3 +259,19 @@ func TestParser_EmptyContentTypeAfterTSIsTS(t *testing.T) {
 		t.Fatalf("ts flags %v, video %d bytes", c.tsFlag, len(c.video))
 	}
 }
+
+func TestParser_BoundsHeadAndJSON(t *testing.T) {
+	var p Parser
+	p.Feed(bytes.Repeat([]byte("x"), 70<<10)) // a head that never ends
+	if p.Err() == nil || len(p.buf) > 64<<10 {
+		t.Fatalf("err %v, %d bytes held", p.Err(), len(p.buf))
+	}
+	var q Parser
+	q.Feed([]byte("HTTP/1.1 200 OK\r\n\r\n--" + DeviceBoundary + "\r\nContent-Type: application/json\r\n\r\n"))
+	for i := 0; i < 3 && q.Err() == nil; i++ {
+		q.Feed(bytes.Repeat([]byte("{"), 1<<20)) // a JSON part without length that never ends
+	}
+	if q.Err() == nil || len(q.jsonBuf) > 1<<20 {
+		t.Fatalf("err %v, %d JSON bytes held", q.Err(), len(q.jsonBuf))
+	}
+}

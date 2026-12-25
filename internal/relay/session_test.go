@@ -340,3 +340,30 @@ func TestSession_VideoWatchdog(t *testing.T) {
 		t.Fatalf("Err = %v, want a no-video timeout", err)
 	}
 }
+
+func TestSession_CloseDoesNotWaitForBlockedWrite(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	s := &Session{conn: c1, done: make(chan struct{})}
+	go func() { _ = s.write(make([]byte, 1<<20)) }() // nobody reads: blocks
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	s.Close()
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("Close took %v behind a blocked write", d)
+	}
+}
+
+func TestSession_ParserErrorEndsSession(t *testing.T) {
+	fr := newFakeRelay(t)
+	s, err := Dial(context.Background(), sessInfo, fr.opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	fr.send(bytes.Repeat([]byte("x"), 70<<10)) // a head that never ends
+	waitDone(t, s, 2*time.Second)
+	if s.Err() == nil || !strings.Contains(s.Err().Error(), "head") {
+		t.Fatalf("err %v", s.Err())
+	}
+}

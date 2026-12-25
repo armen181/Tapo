@@ -189,6 +189,9 @@ func (s *Session) Close() error {
 			if id != "" {
 				h = append(h, Header{"X-Session-Id", id})
 			}
+			// The deadline first: it also cuts short a write that blocks
+			// while holding wmu, so Close never waits out writeTimeout.
+			_ = s.conn.SetWriteDeadline(time.Now().Add(stopTimeout))
 			s.wmu.Lock()
 			_ = s.conn.SetWriteDeadline(time.Now().Add(stopTimeout))
 			_, _ = s.conn.Write(JSONPart(StopJSON(seq), h...))
@@ -233,6 +236,10 @@ func (s *Session) readLoop() {
 				_, _ = s.opt.Raw.Write(buf[:n])
 			}
 			s.parser.Feed(buf[:n])
+			if perr := s.parser.Err(); perr != nil {
+				s.finish(perr) // would need unbounded memory: give up on this session
+				return
+			}
 		}
 		if err != nil {
 			s.mu.Lock()

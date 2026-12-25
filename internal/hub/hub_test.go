@@ -502,3 +502,41 @@ func TestViewer_CloseNowStopsAtOnce(t *testing.T) {
 	}
 	eventually(t, "upstream closed", up.closed.Load)
 }
+
+func TestHub_NoRestartAfterClose(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	h.Close()
+	v := h.Subscribe()
+	select {
+	case _, ok := <-v.C:
+		if ok {
+			t.Fatal("a viewer got data from a closed hub")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("a viewer of a closed hub was left open")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if !errors.Is(v.Err(), ErrClosed) || h.Running() || f.count() != 0 {
+		t.Fatalf("err %v running %v negotiations %d: a closed hub restarted", v.Err(), h.Running(), f.count())
+	}
+}
+
+func TestHub_PerRunState(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	f.waitDial(t)
+	f.mu.Lock()
+	old := f.onVideo // run 1's callback
+	f.mu.Unlock()
+	v.CloseNow()
+	v2 := h.Subscribe() // run 2
+	f.waitDial(t)
+	old(key(9), false) // run 1's late bytes
+	f.push(key(2), false)
+	if got := recv(t, v2); !bytes.Equal(got, key(2)) {
+		t.Fatalf("run 1's late bytes reached run 2: % x", got)
+	}
+}
