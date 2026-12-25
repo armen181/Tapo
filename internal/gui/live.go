@@ -130,11 +130,7 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 						return layout.Inset{Right: gap2}.Layout(gtx, extra)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						labels := []string{"Cameras", "Grid"}
-						if widthClass(w) == WCompact {
-							labels = []string{"", ""}
-						}
-						d, p := u.segmented(gtx, &u.live.view, labels, []*widget.Icon{icList, icGrid}, sel)
+						d, p := u.segmented(gtx, &u.live.view, []string{"Cameras", "Grid"}, []*widget.Icon{icList, icGrid}, sel)
 						if p >= 0 && p != sel {
 							u.pickLiveView(p)
 						}
@@ -270,8 +266,10 @@ func (u *UI) tileKeys(gtx layout.Context, cams []tapo.Device, cols int) {
 				continue
 			}
 			u.kbd = true
-			gtx.Execute(key.FocusCmd{Tag: u.cardButton(cams[next].DeviceID)})
-			u.camList.ScrollTo(u.tileRows + next/cols)
+			u.focusTo(gtx, u.cardButton(cams[next].DeviceID))
+			if next/cols != i/cols {
+				ensureVisible(&u.camList, u.tileRows+next/cols)
+			}
 		}
 	}
 }

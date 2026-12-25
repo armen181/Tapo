@@ -35,6 +35,8 @@ type menuState struct {
 	list    widget.List
 	catcher bool // the window-wide click catcher's tag
 	focus   int  // item to focus on the next frame; -1 none
+	drawn   bool // its owner drew it this frame
+	frame   int  // the frame it opened in
 }
 
 // openMenu opens a menu under (or above) owner; pick runs with the chosen
@@ -53,7 +55,7 @@ func (u *UI) openMenu(owner *widget.Clickable, items []MenuItem, pick func(i int
 	for first < len(items) && items[first].Disabled {
 		first++
 	}
-	u.menu = menuState{owner: owner, items: items, pick: pick, side: side, btns: make([]widget.Clickable, len(items)), focus: first}
+	u.menu = menuState{owner: owner, items: items, pick: pick, side: side, btns: make([]widget.Clickable, len(items)), focus: first, frame: u.frameNo}
 	u.redraw()
 }
 
@@ -87,6 +89,7 @@ func (u *UI) menuAnchor(gtx layout.Context, owner *widget.Clickable, size image.
 	if m.owner != owner {
 		return
 	}
+	m.drawn = true
 	for i := range m.btns {
 		if m.btns[i].Clicked(gtx) && !m.items[i].Disabled {
 			u.chooseMenu(i)
@@ -95,7 +98,7 @@ func (u *UI) menuAnchor(gtx layout.Context, owner *widget.Clickable, size image.
 	}
 	u.menuKeys(gtx)
 	if m.focus >= 0 && m.focus < len(m.btns) {
-		gtx.Execute(key.FocusCmd{Tag: &m.btns[m.focus]})
+		u.focusTo(gtx, &m.btns[m.focus])
 		m.focus = -1
 	}
 	rec := op.Record(gtx.Ops)
@@ -213,9 +216,18 @@ func (u *UI) menuKeys(gtx layout.Context) {
 			}
 			if next >= 0 && next < len(m.btns) {
 				u.kbd = true
-				gtx.Execute(key.FocusCmd{Tag: &m.btns[next]})
+				u.focusTo(gtx, &m.btns[next])
 			}
 		}
+	}
+}
+
+// dropOrphanMenu closes a menu whose owner wasn't drawn this frame (the
+// screen changed, the window narrowed): an invisible menu would eat the
+// next click.
+func (u *UI) dropOrphanMenu() {
+	if u.menu.owner != nil && !u.menu.drawn && u.menu.frame < u.frameNo {
+		u.menu = menuState{}
 	}
 }
 
@@ -310,7 +322,7 @@ func (u *UI) layoutDialog(gtx layout.Context) {
 		if d.Danger && !d.NoCancel {
 			def = &s.cancel
 		}
-		gtx.Execute(key.FocusCmd{Tag: def})
+		u.focusTo(gtx, def)
 	}
 	paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	s.scrim.layout(gtx, gtx.Constraints.Max)

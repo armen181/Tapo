@@ -22,7 +22,9 @@ type settingsView struct {
 	list               widget.List
 	signOut, test      widget.Clickable
 	alerts             map[string]*widget.Clickable
-	quality, scale     Segmented
+	quality            Segmented
+	scaleBtns          []widget.Clickable
+	notify             bool // the system has a notification tool (looked up on entering)
 	keep, motion, keys widget.Clickable
 	vol                widget.Float
 	volDragging        bool
@@ -43,6 +45,13 @@ func (s *settingsView) alertBtn(id string) *widget.Clickable {
 
 func (u *UI) initSettings() {
 	u.onEnter[ScreenSettings] = func() {
+		u.set.notify = true
+		if f := u.d.CanNotify; f != nil {
+			u.run(func() func() {
+				ok := f()
+				return func() { u.set.notify = ok }
+			})
+		}
 		if f := u.d.FFmpegPath; f != nil {
 			u.run(func() func() {
 				p := f()
@@ -93,7 +102,7 @@ func (u *UI) pickDefaultQuality(i int) {
 	u.redraw()
 }
 
-func (u *UI) canNotify() bool { return u.d.CanNotify == nil || u.d.CanNotify() }
+func (u *UI) canNotify() bool { return u.set.notify }
 
 // layoutSettings is the Settings screen: account, alerts, video,
 // appearance and accessibility, keyboard shortcuts and about, as cards in
@@ -221,15 +230,18 @@ func (u *UI) layoutSettings(gtx layout.Context) layout.Dimensions {
 					sel = i
 				}
 			}
-			labels := make([]string, len(textScales))
-			for i, v := range textScales {
-				labels[i] = fmt.Sprintf("%.0f %%", v*100)
+			if len(s.scaleBtns) != len(textScales) {
+				s.scaleBtns = make([]widget.Clickable, len(textScales))
 			}
-			d, p := u.segmented(gtx, &s.scale, labels, nil, sel)
-			if p >= 0 && p != sel {
-				u.pickTextScale(p)
+			for i := range s.scaleBtns {
+				if s.scaleBtns[i].Clicked(gtx) && i != sel {
+					u.pickTextScale(i)
+				}
 			}
-			return d
+			// Chips that wrap: five choices don't fit a narrow window in a row.
+			return flowLayout(gtx, gtx.Dp(gap2), len(textScales), func(gtx layout.Context, i int) layout.Dimensions {
+				return u.chip(gtx, &s.scaleBtns[i], fmt.Sprintf("%.0f %%", textScales[i]*100), i == sel)
+			})
 		}),
 		sw(&s.motion, "Reduce motion", "Turns off animations and pulsing dots", st.ReduceMotion),
 		sw(&s.keys, "Single-key shortcuts", "Keys like F, M and S in the camera view. Turn off if they get in the way.", !st.NoSingleKeys),

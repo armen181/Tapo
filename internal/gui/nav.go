@@ -127,7 +127,8 @@ func (u *UI) SignOut() {
 
 // OpenCamera shows one camera full size.
 func (u *UI) OpenCamera(id string) {
-	if u.screen == ScreenCameras || u.screen == ScreenGrid {
+	switch u.screen {
+	case ScreenCameras, ScreenGrid, ScreenEvents, ScreenEvent:
 		u.back = u.screen
 	}
 	u.leave(u.screen)
@@ -145,9 +146,12 @@ func (u *UI) ShowCameras() { u.setScreen(ScreenCameras) }
 func (u *UI) Back() {
 	switch u.screen {
 	case ScreenCamera:
-		if u.back == ScreenGrid {
+		switch u.back {
+		case ScreenGrid:
 			u.setScreen(ScreenGrid)
-		} else {
+		case ScreenEvents, ScreenEvent: // "Open live view": back to the events
+			u.setScreen(ScreenEvents)
+		default:
 			u.setScreen(ScreenCameras)
 		}
 	case ScreenGrid, ScreenEvents:
@@ -205,6 +209,6 @@ func friendly(err error) string {
 
 // toastFor shows a short message at the bottom for d.
 func (u *UI) toastFor(msg string, d time.Duration) {
-	u.toast, u.toastUntil = msg, u.d.Now().Add(d)
+	u.toast, u.toastUntil, u.toastIsErr = msg, u.d.Now().Add(d), false
 	u.redraw()
 }

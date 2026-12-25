@@ -261,6 +261,14 @@ func semanticButton(gtx layout.Context, label string) {
 	semantic.LabelOp(label).Add(gtx.Ops)
 }
 
+// focusTo moves the keyboard focus to tag. A focus the app moves itself
+// (a menu's first item, a dialog's default button) doesn't count as
+// keyboard focus: it shows a ring only if the keyboard was in use already.
+func (u *UI) focusTo(gtx layout.Context, tag event.Tag) {
+	gtx.Execute(key.FocusCmd{Tag: tag})
+	u.expectFocus = tag
+}
+
 // focusable reports whether tag has the keyboard focus and got it from the
 // keyboard (a mouse press hides focus rings until the next key).
 func (u *UI) focusable(gtx layout.Context, tag event.Tag) bool {
@@ -269,7 +277,11 @@ func (u *UI) focusable(gtx layout.Context, tag event.Tag) bool {
 	}
 	if tag != u.lastFocused {
 		u.lastFocused = tag
-		u.kbd = !u.pressedThisFrame
+		if tag == u.expectFocus {
+			u.expectFocus = nil // moved by the app: the keyboard state stays
+		} else {
+			u.kbd = !u.pressedThisFrame
+		}
 	}
 	return u.kbd
 }
@@ -298,9 +310,10 @@ func (u *UI) beginInput(gtx layout.Context) {
 	u.ringTag = nil
 	u.typing, u.typingNext = u.typingNext, false
 	u.lastTexts = u.lastTexts[:0]
-	u.tip.shown = false
+	u.tip.wasShown, u.tip.shown = u.tip.shown, false
+	u.menu.drawn = false
 	if u.refocus != nil {
-		gtx.Execute(key.FocusCmd{Tag: u.refocus})
+		u.focusTo(gtx, u.refocus)
 		u.refocus = nil
 	}
 	for {

@@ -337,6 +337,27 @@ func (u *UI) setEventKind(k int) {
 	u.redraw()
 }
 
+// eventRowIndex is the list row of an event (rows include day headers).
+func eventRowIndex(rows []eventRow, id string) int {
+	for i, r := range rows {
+		if r.event != nil && r.event.ID == id {
+			return i
+		}
+	}
+	return 0
+}
+
+// ensureVisible scrolls a list just enough for row i to be on screen.
+func ensureVisible(l *widget.List, i int) {
+	p := l.Position
+	switch {
+	case i < p.First || p.Count == 0:
+		l.ScrollTo(i)
+	case i >= p.First+p.Count-1:
+		l.ScrollTo(max(0, i-p.Count+2))
+	}
+}
+
 // eventsSplit: windows at least 1000 dp wide show the list and the player
 // side by side.
 func eventsSplit(w unit.Dp) bool { return w >= 1000 }
@@ -384,7 +405,11 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 		e := v.shown[i]
 		if u.rowButton(e.ID).Clicked(gtx) {
 			if split {
-				u.selectEvent(e)
+				if e.ID == v.sel && u.ev.clip != nil {
+					u.toggleClip() // the playing event: pause or play it
+				} else {
+					u.selectEvent(e)
+				}
 			} else {
 				u.OpenEvent(e)
 				return layout.Dimensions{Size: gtx.Constraints.Max}
@@ -443,7 +468,10 @@ func (u *UI) eventKeys(gtx layout.Context, split bool) {
 				continue
 			}
 			u.kbd = true
-			gtx.Execute(key.FocusCmd{Tag: u.rowButton(v.shown[j].ID)})
+			// Scroll first: the list is laid out after this in the same
+			// frame, so the row exists when the focus moves at its end.
+			ensureVisible(&v.list, eventRowIndex(eventRows(v.shown, u.d.Now()), v.shown[j].ID))
+			u.focusTo(gtx, u.rowButton(v.shown[j].ID))
 			if split {
 				u.selectEvent(v.shown[j])
 			}

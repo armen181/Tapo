@@ -11,6 +11,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/video"
@@ -26,7 +27,7 @@ func (u *UI) overlayVisible(now time.Time) bool {
 	if u.camFeed == nil || u.camFeed.Status().State != video.Playing {
 		return true
 	}
-	if u.ptzHeld() || u.cam.volume.Dragging() || u.cam.focusIn || u.menu.owner != nil || u.d.Settings.KeepControls {
+	if u.ptzHeld() || u.cam.volume.Dragging() || u.cam.focusIn && u.kbd || u.menu.owner != nil || u.d.Settings.KeepControls {
 		return true
 	}
 	return now.Sub(u.cam.lastMove) < overlayHide
@@ -120,6 +121,12 @@ func (u *UI) handleVideoInput(gtx layout.Context, size image.Point) {
 	if gtx.Focused(&u.cam.hoverTag) {
 		u.cam.focusIn = true
 	}
+	if u.focusable(gtx, &u.cam.hoverTag) { // an inset ring: the video fills its area
+		u.ringTag = &u.cam.hoverTag
+		in := gtx.Dp(3)
+		r := image.Rectangle{Min: image.Pt(in, in), Max: size.Sub(image.Pt(in, in))}
+		paint.FillShape(gtx.Ops, colFocus, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(rControl)).Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &u.cam.hoverTag, Kinds: pointer.Move | pointer.Enter})
 		if !ok {
@@ -166,9 +173,6 @@ func (u *UI) layoutControls(gtx layout.Context) {
 		u.toggleListen()
 	}
 	size := gtx.Constraints.Max
-	if u.ptzVisible() {
-		u.layoutPTZ(gtx)
-	}
 	// Full strength behind the bars, fading towards the picture.
 	scrimBehind(gtx, size.X, 0, gtx.Dp(64), 32, false)
 	scrimBehind(gtx, size.X, size.Y-gtx.Dp(64), size.Y, 32, true)
@@ -244,7 +248,7 @@ func (u *UI) layoutControls(gtx layout.Context) {
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !c.listening {
+				if !c.listening || size.X < gtx.Dp(480) { // narrow: the volume is in Settings
 					return layout.Dimensions{}
 				}
 				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(120), gtx.Dp(32)))
@@ -282,6 +286,9 @@ func (u *UI) layoutControls(gtx layout.Context) {
 		)
 	})
 	bo.Pop()
+	if u.ptzVisible() { // after the bars: Tab follows the visual order
+		u.layoutPTZ(gtx)
+	}
 	if c.volDragging && !c.volume.Dragging() {
 		u.saveSettings()
 	}

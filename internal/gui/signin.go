@@ -5,7 +5,6 @@ import (
 	"image/color"
 	"strings"
 
-	"gioui.org/io/key"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -51,7 +50,7 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 		if s.email.Text() != "" {
 			target = &s.password // email already filled in
 		}
-		gtx.Execute(key.FocusCmd{Tag: target})
+		u.focusTo(gtx, target)
 	}
 	for {
 		ev, ok := s.email.Update(gtx)
@@ -59,7 +58,7 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 			break
 		}
 		if _, ok := ev.(widget.SubmitEvent); ok {
-			gtx.Execute(key.FocusCmd{Tag: &s.password})
+			u.focusTo(gtx, &s.password)
 		}
 	}
 	for {

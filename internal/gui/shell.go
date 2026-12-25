@@ -96,7 +96,7 @@ func (u *UI) layoutShell(gtx layout.Context, content layout.Widget) layout.Dimen
 		if isDetail(u.screen) {
 			return content(gtx)
 		}
-		barH := gtx.Dp(64)
+		barH := max(gtx.Dp(64), gtx.Dp(6+32+4)+gtx.Sp(tsCaption.Line)+gtx.Dp(4))
 		cg := gtx
 		cg.Constraints = layout.Exact(image.Pt(size.X, size.Y-barH))
 		content(cg)
@@ -130,7 +130,7 @@ func (u *UI) rail(gtx layout.Context, size image.Point) {
 	appMark(gtx, 32)
 	mark.Pop()
 	y := gtx.Dp(72)
-	itemH := gtx.Dp(56) + gtx.Dp(18) // pill + label
+	itemH := gtx.Dp(8+32+4) + gtx.Sp(tsCaption.Line) + gtx.Dp(6) // pill + label (grows with Text size)
 	cur := destOf(u.screen)
 	for i := range u.shell.dest {
 		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
@@ -202,7 +202,7 @@ func (u *UI) navItem(gtx layout.Context, d Dest, selected, bar bool) layout.Dime
 		io.Pop()
 		lo := op.Offset(image.Pt(0, top+ph+gtx.Dp(4))).Push(gtx.Ops)
 		lg := gtx
-		lg.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: image.Pt(size.X, gtx.Dp(18))}
+		lg.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: image.Pt(size.X, gtx.Sp(tsCaption.Line))}
 		l := u.text(tsCaption, lc, destLabels[d])
 		l.Alignment = text.Middle
 		if selected {

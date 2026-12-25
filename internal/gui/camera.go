@@ -15,7 +15,6 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/video"
@@ -33,6 +32,7 @@ type cameraView struct {
 	focusIn    bool            // keyboard focus was on a video control last frame
 
 	panelOpen   bool
+	fullPanel   bool // the panel shown over the fullscreen video
 	panelInit   bool // the panel's starting state was decided for this visit
 	panelTab    int
 	panelBtn    widget.Clickable
@@ -164,6 +164,12 @@ func (u *UI) initPanel() {
 // togglePanel shows or hides the camera panel (I) and remembers it.
 func (u *UI) togglePanel() {
 	u.initPanel()
+	if u.fullscreen { // a sheet over the fullscreen video, not remembered
+		u.cam.fullPanel = !u.cam.fullPanel
+		u.cam.panelFade.set(u.cam.fullPanel, u.d.Now())
+		u.redraw()
+		return
+	}
 	u.cam.panelOpen = !u.cam.panelOpen
 	u.cam.panelFade.set(u.cam.panelOpen, u.d.Now())
 	u.savePanel()
@@ -212,8 +218,8 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		u.togglePanel()
 	}
 	cl := cameraLayout(u.winW, u.cam.panelOpen, u.d.Settings.HideCamList)
-	if u.fullscreen {
-		cl = camLayout{panelSheet: u.cam.panelOpen, listDrawer: true}
+	if u.fullscreen { // immersive: the panel only when asked for here
+		cl = camLayout{panelSheet: u.cam.fullPanel, listDrawer: true}
 	}
 	if !cl.listDrawer && u.cam.listOpen {
 		u.cam.listOpen = false
@@ -256,7 +262,7 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		po.Pop()
 	}
 	if cl.panelSheet {
-		u.cam.panelFade.set(u.cam.panelOpen, gtx.Now)
+		u.cam.panelFade.set(u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel, gtx.Now)
 		u.sheet(gtx, SheetBottom, &u.cam.panelFade, &u.cam.panelScrim, &u.cam.panelTag, u.layoutPanel)
 	}
 	if cl.listDrawer {
@@ -346,12 +352,7 @@ func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small
 			)
 		default:
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(spin), gtx.Dp(spin)))
-					l := material.Loader(u.th)
-					l.Color = colAccent
-					return l.Layout(gtx)
-				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, spin) }),
 				layout.Rigid(layout.Spacer{Height: 12}.Layout),
 				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colTextMuted, "Connecting…").Layout),
 			)

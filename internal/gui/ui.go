@@ -148,6 +148,7 @@ type UI struct {
 	lastFocused      event.Tag // the focused tag last frame
 	ringTag          event.Tag // the tag whose focus ring was drawn last frame (tests)
 	ptrTag           bool      // the window-wide pass-through pointer observer
+	expectFocus      event.Tag // a focus the app moved itself (not the keyboard)
 	tip              tipState
 	menu             menuState
 	dlg              dialogState
@@ -201,16 +202,19 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 		screen = gtx.Disabled() // a dialog is open: the screen takes no input
 	}
 	u.layoutScreen(screen)
-	// After the screen: a focused control (tabs, slider, menu) takes its
-	// own keys first; Gio gives each key to the first who asks.
+	u.dropOrphanMenu()
+	u.layoutMenuCatcher(gtx)
+	u.layoutDialog(gtx)
+	// After the screen and any dialog: a focused control (tabs, slider,
+	// menu, a dialog's field) takes its own keys first; Gio gives each key
+	// to the first who asks. Never while a dialog is open.
 	switch {
+	case u.modal():
 	case u.screen == ScreenCamera:
 		u.cameraKeys(gtx)
 	case u.screen == ScreenEvent, u.screen == ScreenEvents && u.ev.clip != nil:
 		u.playerKeys(gtx)
 	}
-	u.layoutMenuCatcher(gtx)
-	u.layoutDialog(gtx)
 	u.layoutToast(gtx)
 	u.endInput(gtx)
 	return layout.Dimensions{Size: gtx.Constraints.Max}
@@ -314,7 +318,7 @@ func (u *UI) escape() {
 	case u.screen == ScreenCamera && u.cam.listOpen:
 		u.cam.listOpen = false
 		u.cam.listFade.set(false, u.d.Now())
-	case u.screen == ScreenCamera && u.cam.panelOpen && u.cam.sheetShown:
+	case u.screen == ScreenCamera && u.cam.sheetShown && (u.cam.panelOpen || u.cam.fullPanel):
 		u.togglePanel()
 	case u.fullscreen:
 		u.setFullscreen(false)
@@ -325,6 +329,7 @@ func (u *UI) escape() {
 
 func (u *UI) setFullscreen(on bool) {
 	u.fullscreen = on
+	u.cam.fullPanel = false
 	if on {
 		u.cam.listOpen = false // it would be hidden and eat the next Esc
 	}

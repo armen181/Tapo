@@ -7,6 +7,8 @@ import (
 	"gioui.org/f32"
 	"gioui.org/gesture"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -39,8 +41,10 @@ type eventView struct {
 	back     widget.Clickable
 	live     widget.Clickable // Open live view
 	start    widget.Clickable // plays a clip that was stopped (the pane was hidden)
-	seek     gesture.Click
+	seek     gesture.Drag
 	barWidth int
+	dragging bool    // the seek bar's thumb is held
+	dragFrac float64 // where it is (0..1) while held
 }
 
 // OpenEvent shows one event: beside the Events list on wide windows, else
@@ -221,13 +225,22 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 	if u.ev.play.Clicked(gtx) {
 		u.toggleClip()
 	}
-	for {
-		e, ok := u.ev.seek.Update(gtx.Source)
-		if !ok {
+	for { // press or drag moves the thumb; letting go jumps there (one restart of the clip)
+		e, ok := u.ev.seek.Update(gtx.Metric, gtx.Source, gesture.Horizontal)
+		if !ok || u.ev.barWidth <= 0 {
 			break
 		}
-		if e.Kind == gesture.KindClick && u.ev.barWidth > 0 {
-			u.seekClip(float64(e.Position.X) / float64(u.ev.barWidth))
+		frac := min(max(float64(e.Position.X)/float64(u.ev.barWidth), 0), 1)
+		switch e.Kind {
+		case pointer.Press, pointer.Drag:
+			u.ev.dragging, u.ev.dragFrac = true, frac
+		case pointer.Release:
+			if u.ev.dragging {
+				u.seekClip(frac)
+			}
+			u.ev.dragging = false
+		case pointer.Cancel:
+			u.ev.dragging = false
 		}
 	}
 	if img := c.Frame(); img != nil {
@@ -278,18 +291,28 @@ func (u *UI) layoutClipBar(gtx layout.Context, c Clip, state video.ClipState) {
 			layout.Rigid(u.text(tsLabel, colText, fmtDur(c.Position())+" / "+fmtDur(c.Duration())).Layout),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				w, h := gtx.Constraints.Max.X, gtx.Dp(24)
+				w, h := gtx.Constraints.Max.X, gtx.Dp(32)
 				u.ev.barWidth = w
 				area := clip.Rect{Max: image.Pt(w, h)}.Push(gtx.Ops)
+				semantic.LabelOp("Seek bar").Add(gtx.Ops)
 				u.ev.seek.Add(gtx.Ops)
+				pointer.CursorPointer.Add(gtx.Ops)
 				area.Pop()
-				track := gtx.Dp(5)
+				track := gtx.Dp(6)
 				y := (h - track) / 2
 				paint.FillShape(gtx.Ops, colorAlpha(colText, 60), clip.UniformRRect(image.Rect(0, y, w, y+track), track/2).Op(gtx.Ops))
+				frac := 0.0
 				if d := c.Duration(); d > 0 {
-					fw := int(float64(w) * min(float64(c.Position())/float64(d), 1))
-					paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(image.Rect(0, y, fw, y+track), track/2).Op(gtx.Ops))
+					frac = min(float64(c.Position())/float64(d), 1)
 				}
+				if u.ev.dragging {
+					frac = u.ev.dragFrac
+				}
+				fw := int(float64(w) * frac)
+				paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(image.Rect(0, y, fw, y+track), track/2).Op(gtx.Ops))
+				th := gtx.Dp(14) // the thumb
+				tx := min(max(fw-th/2, 0), w-th)
+				paint.FillShape(gtx.Ops, colText, clip.Ellipse{Min: image.Pt(tx, (h-th)/2), Max: image.Pt(tx+th, (h+th)/2)}.Op(gtx.Ops))
 				return layout.Dimensions{Size: image.Pt(w, h)}
 			}),
 		)

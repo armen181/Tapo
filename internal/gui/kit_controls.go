@@ -146,7 +146,7 @@ func (u *UI) choiceKeys(gtx layout.Context, btns []widget.Clickable, sel int) in
 			if next >= 0 && next < len(btns) {
 				picked = next
 				u.kbd = true
-				gtx.Execute(key.FocusCmd{Tag: &btns[next]})
+				u.focusTo(gtx, &btns[next])
 			}
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -142,7 +141,7 @@ func (u *UI) presetNameField(gtx layout.Context) layout.Dimensions {
 	c := &u.cam
 	if c.presetFocus {
 		c.presetFocus = false
-		gtx.Execute(key.FocusCmd{Tag: &c.presetName})
+		u.focusTo(gtx, &c.presetName)
 	}
 	for {
 		ev, ok := c.presetName.Update(gtx)

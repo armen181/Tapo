@@ -412,7 +412,7 @@ func (u *UI) gridKeys(gtx layout.Context) {
 			}
 			u.swapCells(i, j)
 			u.kbd = true
-			gtx.Execute(key.FocusCmd{Tag: &g.head[j]})
+			u.focusTo(gtx, &g.head[j])
 		}
 	}
 }

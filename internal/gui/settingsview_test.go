@@ -63,6 +63,9 @@ func TestSettings_TestNotificationFails(t *testing.T) {
 func TestSettings_NoNotificationTool(t *testing.T) {
 	u, _, _ := settingsUI(t)
 	u.d.CanNotify = func() bool { return false }
+	u.ShowCameras()
+	u.ShowSettings() // looked up on entering Settings
+	u.Drain()
 	u.recordTexts = true
 	frame(u, 1280, 800)
 	if !slices.Contains(u.lastTexts, "This system has no notification tool, so desktop alerts can't be shown.") {

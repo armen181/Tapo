@@ -2,7 +2,6 @@ package gui
 
 import (
 	"fmt"
-	"image"
 
 	"gioui.org/layout"
 	"gioui.org/text"
@@ -93,7 +92,7 @@ func (u *UI) infoBody(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: gap4, Right: gap4, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(96), gtx.Dp(20)))
+					gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(96), gtx.Dp(96)
 					return u.text(tsCaption, colTextMuted, it.row.Label).Layout(gtx)
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

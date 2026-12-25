@@ -22,7 +22,8 @@ type tipState struct {
 	owner     *widget.Clickable
 	text      string
 	since     time.Time         // hover or focus began
-	shown     bool              // drawn in the last frame
+	shown     bool              // drawn this frame
+	wasShown  bool              // drawn in the last frame (Esc is read before drawing)
 	dismissed *widget.Clickable // Esc hid this owner's tip until it's left
 	over      bool              // the pointer is over the tip itself
 	fade      fade
@@ -96,10 +97,10 @@ func (u *UI) tooltip(gtx layout.Context, b *widget.Clickable, tip string, side T
 
 // dismissTip hides a showing tooltip (Esc); false if none was showing.
 func (u *UI) dismissTip() bool {
-	if !u.tip.shown || u.tip.owner == nil {
+	if !(u.tip.shown || u.tip.wasShown) || u.tip.owner == nil {
 		return false
 	}
-	u.tip.dismissed, u.tip.shown = u.tip.owner, false
+	u.tip.dismissed, u.tip.shown, u.tip.wasShown = u.tip.owner, false, false
 	u.redraw()
 	return true
 }
