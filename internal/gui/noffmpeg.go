@@ -83,38 +83,43 @@ func (u *UI) layoutNoFFmpeg(gtx layout.Context) {
 					}),
 					layout.Rigid(layout.Spacer{Height: 24}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						if u.ff.busy {
-							gtx = gtx.Disabled()
+						return u.accentButton(gtx, &u.ff.retry, icRefresh, "Try again", u.ff.busy)
+					}),
+				)
+			})
+		})
+	})
+}
+
+// accentButton is a full-width accent button with an icon (a spinner when busy).
+func (u *UI) accentButton(gtx layout.Context, btn *widget.Clickable, ic *widget.Icon, label string, busy bool) layout.Dimensions {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	if busy {
+		gtx = gtx.Disabled()
+	}
+	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		bg := colAccent
+		if btn.Hovered() {
+			bg = rgb(0x1FCFC0)
+		}
+		return panel(gtx, bg, 10, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = gtx.Dp(46)
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
+						if busy {
+							l := material.Loader(u.th)
+							l.Color = colOnAccent
+							return l.Layout(gtx)
 						}
-						return u.ff.retry.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							bg := colAccent
-							if u.ff.retry.Hovered() {
-								bg = rgb(0x1FCFC0)
-							}
-							return panel(gtx, bg, 10, func(gtx layout.Context) layout.Dimensions {
-								gtx.Constraints.Min.Y = gtx.Dp(46)
-								return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-											gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
-											if u.ff.busy {
-												l := material.Loader(u.th)
-												l.Color = colOnAccent
-												return l.Layout(gtx)
-											}
-											return icRefresh.Layout(gtx, colOnAccent)
-										}),
-										layout.Rigid(layout.Spacer{Width: 8}.Layout),
-										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-											l := u.label(unit.Sp(16), colOnAccent, "Try again")
-											l.Font.Weight = font.Medium
-											return l.Layout(gtx)
-										}),
-									)
-								})
-							})
-						})
+						return ic.Layout(gtx, colOnAccent)
+					}),
+					layout.Rigid(layout.Spacer{Width: 8}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						l := u.label(unit.Sp(16), colOnAccent, label)
+						l.Font.Weight = font.Medium
+						return l.Layout(gtx)
 					}),
 				)
 			})

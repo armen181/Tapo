@@ -18,6 +18,7 @@ import (
 type fakeAccount struct {
 	mu          sync.Mutex
 	restoreErr  error
+	restoreErrs []error // returned first, one per Restore call
 	signInDelay time.Duration
 	saved       bool
 	signedIn    bool
@@ -52,6 +53,11 @@ func (a *fakeAccount) Restore(context.Context) error {
 	a.log("restore")
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if len(a.restoreErrs) > 0 {
+		err := a.restoreErrs[0]
+		a.restoreErrs = a.restoreErrs[1:]
+		return err
+	}
 	if a.restoreErr == nil {
 		a.signedIn, a.email = true, "me@x"
 	}

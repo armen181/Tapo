@@ -11,6 +11,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"tapo-go/internal/account"
 	"tapo-go/internal/store"
 	"tapo-go/internal/video"
 )
@@ -140,5 +141,38 @@ func TestFriendly(t *testing.T) {
 	wrapped := fmt.Errorf("gave up after 1 attempts: %w", errOffline)
 	if got := friendly(wrapped); got != "The camera is offline" {
 		t.Fatalf("wrapped offline → %q", got)
+	}
+}
+
+func TestNav_RestoreOfflineRetries(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErrs = []error{fmt.Errorf("%w: dial tcp: no route to host", account.ErrOffline)}
+	a.restoreErr = nil
+	u, _ := newTestUI(t, a)
+	c := &clock{t: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
+	u.d.Now = c.now
+	u.Start()
+	u.Drain()
+	if u.Screen() != ScreenOffline {
+		t.Fatalf("screen = %v, want offline (not the sign-in form)", u.Screen())
+	}
+	c.advance(time.Minute)
+	frame(u, 800, 600) // the retry is due
+	u.Drain()
+	if u.Screen() != ScreenCameras {
+		t.Fatalf("after the automatic retry: screen %v", u.Screen())
+	}
+}
+
+func TestNav_SignInNotRememberedNoNotice(t *testing.T) {
+	a := newFakeAccount(4)
+	a.saved = false // nothing in the keychain, as requested
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	u.SignIn("me@x", "pw", false)
+	u.Drain()
+	if u.Screen() != ScreenCameras || u.notice != "" {
+		t.Fatalf("screen %v notice %q", u.Screen(), u.notice)
 	}
 }

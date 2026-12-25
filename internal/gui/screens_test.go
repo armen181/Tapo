@@ -13,6 +13,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
+
+	"tapo-go/internal/account"
 )
 
 // shoot renders the UI off-screen and writes testdata/screens/<name>.png,
@@ -75,4 +77,13 @@ func TestScreens_SignIn(t *testing.T) {
 	busy.signin.email.SetText("me@example.com")
 	busy.signin.busy = true
 	shoot(t, busy, 800, 600, "signin-busy")
+}
+
+func TestScreens_Offline(t *testing.T) {
+	a := newFakeAccount(2)
+	a.restoreErrs = []error{fmt.Errorf("%w: dial tcp: no route to host", account.ErrOffline)}
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	shoot(t, u, 800, 600, "offline-800")
 }

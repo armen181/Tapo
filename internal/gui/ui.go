@@ -77,6 +77,7 @@ type UI struct {
 	cam        cameraView
 	grid       gridView
 	ff         noFFmpegView
+	offline    offlineState
 	camFeed    Feed
 	camList    widget.List
 	cards      map[string]*widget.Clickable
@@ -117,6 +118,8 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 		u.layoutSignIn(gtx)
 	case ScreenNoFFmpeg:
 		u.layoutNoFFmpeg(gtx)
+	case ScreenOffline:
+		u.layoutOffline(gtx)
 	default:
 		u.layoutMain(gtx)
 	}

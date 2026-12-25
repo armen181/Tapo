@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"tapo-go/internal/account"
 	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
@@ -21,10 +22,11 @@ const (
 	ScreenCamera
 	ScreenGrid
 	ScreenNoFFmpeg
+	ScreenOffline
 )
 
 func (s Screen) String() string {
-	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg"}[s]
+	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline"}[s]
 }
 
 const savedNotice = "Couldn't save your sign-in to the system keychain; you'll sign in again next time."
@@ -45,7 +47,13 @@ func (u *UI) restore() {
 		return func() {
 			switch {
 			case err == nil:
+				u.offline = offlineState{}
 				u.setScreen(ScreenCameras)
+			case errors.Is(err, account.ErrOffline):
+				u.offline.attempt++
+				u.offline.err = err
+				u.offline.retryAt = u.d.Now().Add(offlineBackoff(u.offline.attempt))
+				u.setScreen(ScreenOffline)
 			case errors.Is(err, store.ErrSignedOut), errors.Is(err, store.ErrKeychain):
 				u.setScreen(ScreenSignIn)
 			default:
@@ -72,7 +80,7 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 			}
 			u.signin.password.SetText("")
 			u.notice = ""
-			if !u.d.Account.Status().Saved {
+			if remember && !u.d.Account.Status().Saved {
 				u.notice = savedNotice
 			}
 			u.setScreen(ScreenCameras)

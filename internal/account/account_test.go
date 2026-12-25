@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
@@ -165,5 +166,102 @@ func TestAccount_SignOut(t *testing.T) {
 	}
 	if err := newAccount(t, kr).Restore(context.Background()); !errors.Is(err, store.ErrSignedOut) {
 		t.Fatalf("Restore after sign-out = %v", err)
+	}
+}
+
+// controlledCloud is a fake cloud whose device list can fail or block.
+type controlledCloud struct {
+	srv      *httptest.Server
+	mu       sync.Mutex
+	down     bool          // device list: connection-level failure
+	slow     time.Duration // device list: delay
+	slowOnce bool
+}
+
+func newControlledCloud(t *testing.T) *controlledCloud {
+	cc := &controlledCloud{}
+	cc.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v2/account/getAccountStatusAndUrl":
+			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"accountApiUrl": cc.srv.URL}})
+		case "/api/v2/account/login":
+			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"token": "tok", "appServerUrlV2": cc.srv.URL}})
+		case "/api/v2/common/getDeviceListByPage":
+			cc.mu.Lock()
+			down, slow := cc.down, cc.slow
+			if cc.slowOnce {
+				cc.slow = 0
+			}
+			cc.mu.Unlock()
+			if down {
+				hj, _ := w.(http.Hijacker)
+				conn, _, _ := hj.Hijack()
+				conn.Close() // looks like a network failure to the client
+				return
+			}
+			time.Sleep(slow)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"deviceList": []any{
+				map[string]any{"deviceId": "D1", "deviceType": "SMART.IPCAMERA", "deviceModel": "C200", "alias": "Front Door"},
+			}}})
+		}
+	}))
+	t.Cleanup(cc.srv.Close)
+	return cc
+}
+
+func (cc *controlledCloud) account(t *testing.T, kr *memKeyring) *Account {
+	c := &tapo.Client{HTTP: cc.srv.Client(), LoginBase: cc.srv.URL}
+	a := New(c, store.NewWith(kr), ManagerOptions{HTTP: c.HTTP})
+	t.Cleanup(a.Close)
+	return a
+}
+
+func TestAccount_RestoreOffline(t *testing.T) {
+	cc := newControlledCloud(t)
+	kr := newMem()
+	if err := cc.account(t, kr).SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	cc.down = true
+	cc.mu.Unlock()
+	err := cc.account(t, kr).Restore(context.Background())
+	if !errors.Is(err, ErrOffline) {
+		t.Fatalf("Restore with the cloud unreachable = %v, want ErrOffline", err)
+	}
+}
+
+func TestAccount_SignInNotRemembered(t *testing.T) {
+	cc := newControlledCloud(t)
+	kr := newMem()
+	if err := cc.account(t, kr).SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	a := cc.account(t, kr)
+	if err := a.SignIn(context.Background(), "me@x", "pw", false); err != nil || !a.Status().SignedIn {
+		t.Fatalf("SignIn = %v, status %+v", err, a.Status())
+	}
+	if err := cc.account(t, kr).Restore(context.Background()); !errors.Is(err, store.ErrSignedOut) {
+		t.Fatalf("next launch after an unremembered sign-in: Restore = %v, want ErrSignedOut", err)
+	}
+}
+
+func TestAccount_StatusNeverWaits(t *testing.T) {
+	cc := newControlledCloud(t)
+	a := cc.account(t, newMem())
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	cc.slow, cc.slowOnce = 2*time.Second, true
+	cc.mu.Unlock()
+	k := a.Keeper()
+	go k.Renew(context.Background(), k.Session()) // holds the keeper while the cloud is slow
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	st := a.Status()
+	if d := time.Since(start); d > 100*time.Millisecond || st.Email != "me@x" {
+		t.Fatalf("Status took %v (%+v): the UI would freeze during a session renewal", d, st)
 	}
 }
