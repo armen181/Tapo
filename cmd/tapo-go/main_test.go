@@ -1,0 +1,173 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"tapo-go/internal/store"
+	"tapo-go/internal/tapo"
+)
+
+type memKeyring struct {
+	mu      sync.Mutex
+	m       map[string]string
+	failSet bool
+}
+
+func (k *memKeyring) Get(s, u string) (string, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	v, ok := k.m[s+"/"+u]
+	if !ok {
+		return "", store.ErrNotFound
+	}
+	return v, nil
+}
+
+func (k *memKeyring) Set(s, u, v string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.failSet {
+		return errors.New("no keychain service")
+	}
+	k.m[s+"/"+u] = v
+	return nil
+}
+
+func (k *memKeyring) Delete(s, u string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if _, ok := k.m[s+"/"+u]; !ok {
+		return store.ErrNotFound
+	}
+	delete(k.m, s+"/"+u)
+	return nil
+}
+
+// fakeCloud answers the three cloud calls the CLI makes.
+func fakeCloud(t *testing.T) *httptest.Server {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var out any
+		switch r.URL.Path {
+		case "/api/v2/account/getAccountStatusAndUrl":
+			out = map[string]any{"error_code": 0, "result": map[string]any{"accountApiUrl": srv.URL}}
+		case "/api/v2/account/login":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["cloudPassword"] != "pw" {
+				out = map[string]any{"error_code": -20601, "msg": "wrong password"}
+				break
+			}
+			out = map[string]any{"error_code": 0, "result": map[string]any{"token": "tok", "appServerUrlV2": srv.URL}}
+		case "/api/v2/common/getDeviceListByPage":
+			out = map[string]any{"error_code": 0, "result": map[string]any{"deviceList": []any{
+				map[string]any{"deviceId": "D1", "deviceType": "SMART.IPCAMERA", "deviceModel": "C200", "alias": "Front Door", "status": 1},
+				map[string]any{"deviceId": "D2", "deviceType": "HOMEWIFISYSTEM", "deviceModel": "Deco X20", "alias": "Deco"},
+			}}}
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// useFakes points newApp at the fake cloud and keyring for this test.
+func useFakes(t *testing.T, kr *memKeyring, env map[string]string) {
+	srv := fakeCloud(t)
+	orig := newApp
+	newApp = func(in io.Reader, out, errOut io.Writer) *app {
+		a := orig(in, out, errOut)
+		a.cloud = &tapo.Client{HTTP: srv.Client(), LoginBase: srv.URL}
+		a.store = store.NewWith(kr)
+		a.getenv = func(k string) string { return env[k] }
+		return a
+	}
+	t.Cleanup(func() { newApp = orig })
+}
+
+func runCLI(stdin string, args ...string) (int, string, string) {
+	var out, errOut bytes.Buffer
+	code := run(args, strings.NewReader(stdin), &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestRun_Usage(t *testing.T) {
+	code, out, _ := runCLI("")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, cmd := range []string{"login", "logout", "list", "play", "serve", "capture"} {
+		if !strings.Contains(out, cmd) {
+			t.Errorf("usage misses %q", cmd)
+		}
+	}
+	if code, _, errOut := runCLI("", "bogus"); code != 2 || !strings.Contains(errOut, "bogus") {
+		t.Fatalf("unknown command: exit %d stderr %q", code, errOut)
+	}
+}
+
+func TestRun_LoginListLogout(t *testing.T) {
+	kr := &memKeyring{m: map[string]string{}}
+	useFakes(t, kr, nil)
+
+	code, out, errOut := runCLI("pw\n", "login", "-email", "me@x")
+	if code != 0 || !strings.Contains(out, "Signed in as me@x (1 cameras)") {
+		t.Fatalf("login: exit %d out %q err %q", code, out, errOut)
+	}
+	code, out, _ = runCLI("", "list")
+	if code != 0 || !strings.Contains(out, "Front Door") || !strings.Contains(out, "front-door") || strings.Contains(out, "Deco") {
+		t.Fatalf("list: exit %d out %q", code, out)
+	}
+	if _, out, _ = runCLI("", "list", "-all"); !strings.Contains(out, "Deco") {
+		t.Fatalf("list -all: %q", out)
+	}
+	if code, out, _ = runCLI("", "logout"); code != 0 || !strings.Contains(out, "Signed out") {
+		t.Fatalf("logout: exit %d out %q", code, out)
+	}
+	if code, _, errOut = runCLI("", "list"); code != 1 || !strings.Contains(errOut, "tapo-go login") {
+		t.Fatalf("list after logout: exit %d err %q", code, errOut)
+	}
+}
+
+func TestRun_LoginPromptsForEmail(t *testing.T) {
+	useFakes(t, &memKeyring{m: map[string]string{}}, nil)
+	code, out, errOut := runCLI("me@x\npw\n", "login")
+	if code != 0 || !strings.Contains(out, "Email: ") || !strings.Contains(out, "Signed in as me@x") {
+		t.Fatalf("exit %d out %q err %q", code, out, errOut)
+	}
+}
+
+func TestRun_LoginEnvCredentials(t *testing.T) {
+	useFakes(t, &memKeyring{m: map[string]string{}}, map[string]string{"TAPO_USER": "me@x", "TAPO_PASS": "pw"})
+	code, out, errOut := runCLI("", "login")
+	if code != 0 || strings.Contains(out, "Email:") || !strings.Contains(out, "Signed in as me@x") {
+		t.Fatalf("exit %d out %q err %q", code, out, errOut)
+	}
+}
+
+func TestRun_LoginWrongPassword(t *testing.T) {
+	useFakes(t, &memKeyring{m: map[string]string{}}, nil)
+	code, _, errOut := runCLI("bad\n", "login", "-email", "me@x")
+	if code != 1 || !strings.Contains(errOut, "wrong password") {
+		t.Fatalf("exit %d err %q", code, errOut)
+	}
+}
+
+func TestRun_LoginKeychainFailure(t *testing.T) {
+	useFakes(t, &memKeyring{m: map[string]string{}, failSet: true}, nil)
+	code, out, errOut := runCLI("pw\n", "login", "-email", "me@x")
+	if code != 0 || !strings.Contains(out, "Signed in as me@x") || !strings.Contains(errOut, "warning: could not save") {
+		t.Fatalf("exit %d out %q err %q", code, out, errOut)
+	}
+}
