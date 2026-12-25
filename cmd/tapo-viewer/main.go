@@ -1,0 +1,84 @@
+// Command tapo-viewer is the Tapo Viewer desktop app: sign in, see your
+// cameras, watch one or a 2x2 grid live. Video is decoded by FFmpeg.
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"gioui.org/app"
+
+	"tapo-go/internal/account"
+	"tapo-go/internal/gui"
+	"tapo-go/internal/store"
+	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
+)
+
+func main() {
+	exeDir := ""
+	if exe, err := os.Executable(); err == nil {
+		exeDir = filepath.Dir(exe)
+	}
+	findFFmpeg := func() (string, error) {
+		return video.FindFFmpeg(runtime.GOOS, exeDir, exec.LookPath, fileExists)
+	}
+	ffmpeg, ffErr := findFFmpeg()
+
+	var logf func(string, ...any)
+	if os.Getenv("TAPO_DEBUG") == "1" {
+		logf = func(format string, args ...any) {
+			fmt.Fprintf(os.Stderr, "[%s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+		}
+	}
+	client := tapo.NewClient()
+	acc := account.New(client, store.New(), account.ManagerOptions{HTTP: client.HTTP, Logf: logf})
+	feeds := video.NewFeeds(acc, ffmpeg, filepath.Join(userDir(os.UserCacheDir), "tapo-go", "thumbs"))
+	deps := gui.Deps{
+		Account:   acc,
+		Feeds:     feedsAdapter{feeds},
+		Settings:  gui.LoadSettings(filepath.Join(userDir(os.UserConfigDir), "tapo-go", "settings.json")),
+		FFmpegErr: ffErr,
+		RetryFFmpeg: func() error {
+			p, err := findFFmpeg()
+			if err == nil {
+				feeds.SetFFmpeg(p)
+			}
+			return err
+		},
+		SnapshotDir:   filepath.Join(userDir(os.UserHomeDir), "Pictures", "Tapo"),
+		SetInvalidate: feeds.SetInvalidate,
+	}
+	go func() {
+		err := gui.Run(deps)
+		feeds.Close() // stops every FFmpeg process
+		acc.Close()   // tells the relays to stop streaming
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "tapo-viewer:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}()
+	app.Main()
+}
+
+// feedsAdapter makes *video.Feeds satisfy gui.Feeds.
+type feedsAdapter struct{ *video.Feeds }
+
+func (a feedsAdapter) Get(d tapo.Device) gui.Feed { return a.Feeds.Get(d) }
+
+func userDir(f func() (string, error)) string {
+	if d, err := f(); err == nil {
+		return d
+	}
+	return os.TempDir()
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}

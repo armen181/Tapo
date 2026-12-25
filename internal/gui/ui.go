@@ -76,6 +76,7 @@ type UI struct {
 	bar        topBar
 	cam        cameraView
 	grid       gridView
+	ff         noFFmpegView
 	camFeed    Feed
 	camList    widget.List
 	cards      map[string]*widget.Clickable

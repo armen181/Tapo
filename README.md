@@ -1,14 +1,54 @@
 # tapo-go
 
-Watch your TP-Link **Tapo** cameras on **Linux, Windows and macOS**: one
-program, no Tapo app needed. It signs in to your Tapo cloud account, finds
-your cameras, and streams any of them through a local URL that mpv or VLC
-can play.
+Watch your TP-Link **Tapo** cameras on **Linux, Windows and macOS**, no Tapo
+app needed:
 
-A Go rewrite of the Flutter "Tapo Cam Viewer". Stage 1 (this) is the
-command-line tool; a browser UI comes next.
+- **Tapo Viewer** (`tapo-viewer`): a native desktop app. Sign in, see your
+  cameras, watch one full size or four at once in a 2x2 grid. Dark, modern,
+  adapts to any window size.
+- **`tapo-go`**: the command-line tool (list cameras, play one in mpv/VLC,
+  serve streams to other players).
 
-## Install
+A Go rewrite of the Flutter "Tapo Cam Viewer".
+
+## Desktop app
+
+Download `tapo-viewer` for your system (`dist/`, or build it, below) and run
+it. It needs **FFmpeg** to decode the video:
+
+- Linux: your package manager (`apt install ffmpeg`, `pacman -S ffmpeg`, `dnf install ffmpeg`)
+- macOS: `brew install ffmpeg`
+- Windows: `winget install ffmpeg`, or put `ffmpeg.exe` next to `tapo-viewer.exe`
+
+If FFmpeg is missing the app says so and how to install it, with a Try again
+button.
+
+- **Cameras**: every camera with its last picture. Click one to watch it.
+- **Camera view**: live video; Snapshot saves a PNG to `Pictures/Tapo`;
+  Fullscreen (or `F`); `Esc` goes back.
+- **Grid**: four cameras live at once. Click a camera's name to pick
+  another; the choice is remembered. On a narrow window the grid becomes one
+  column.
+- Offline cameras show "The camera is offline" and retry on their own.
+- Your sign-in is kept in the system keychain (see below), shared with the CLI.
+
+Settings live in your config folder (`tapo-go/settings.json`), thumbnails in
+your cache folder. `TAPO_DEBUG=1` logs relay activity to the terminal.
+
+### Building the desktop app
+
+- Linux (here): `make gui` → `dist/tapo-viewer-linux-amd64`. Needs gcc and the
+  Wayland/X11/EGL development packages (Arch: `wayland libxkbcommon libx11
+  libxcursor libxfixes mesa`; Debian/Ubuntu: `libwayland-dev libxkbcommon-x11-dev
+  libgles2-mesa-dev libegl1-mesa-dev libx11-xcb-dev libxcursor-dev libxfixes-dev`).
+- Windows (from any OS, no C compiler): `make gui-windows` →
+  `dist/tapo-viewer-windows-{amd64,arm64}.exe`.
+- macOS: on a Mac with the Xcode command-line tools,
+  `go build -o tapo-viewer ./cmd/tapo-viewer`.
+- Raspberry Pi / Linux ARM: build on the device with `make gui` (cgo can't
+  cross-compile it from here).
+
+## Command-line tool: install
 
 Download the binary for your system from `dist/` (or build it, below):
 
@@ -16,7 +56,8 @@ Download the binary for your system from `dist/` (or build it, below):
 |---|---|
 | Linux (Intel/AMD) | `tapo-go-linux-amd64` |
 | Linux (ARM, e.g. Raspberry Pi 4/5) | `tapo-go-linux-arm64` |
-| Windows | `tapo-go-windows-amd64.exe` |
+| Windows (Intel/AMD) | `tapo-go-windows-amd64.exe` |
+| Windows (ARM) | `tapo-go-windows-arm64.exe` |
 | macOS (Apple silicon) | `tapo-go-darwin-arm64` |
 | macOS (Intel) | `tapo-go-darwin-amd64` |
 
@@ -81,9 +122,11 @@ and `TAPO_PASS`. Nothing is written to a plain file.
 Go 1.27+, no C compiler needed.
 
 ```sh
-make test     # unit tests
-make cross    # compile for linux/windows/darwin × amd64/arm64
-make dist     # binaries into dist/
+make test         # unit tests (needs gcc for the GUI package on Linux)
+make cross        # CLI for linux/windows/darwin × amd64/arm64
+make dist         # CLI binaries into dist/
+make gui          # desktop app for Linux
+make gui-windows  # desktop app for Windows
 ```
 
 Design and plans: `docs/superpowers/`.
