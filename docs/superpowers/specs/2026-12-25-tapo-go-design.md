@@ -19,6 +19,14 @@ stream fine, and the audio track is not plain G.711, so controls and audio
 need research in the Tapo app first. New "Stage 3" section and the stage
 list are marked *(rev 2)*.
 
+**Revision 3 (2026-12-25, after the bug-fix pass):** the user approved
+downloading the Tapo Android app (3.23.510) to decompile it, then approved
+stages 4 and 5 as proposed and the `oto` audio library. Read-only probes on
+their account proved the control path (IoT "things" services), the audio
+format (plain G.711) and the cloud event API; no camera has an SD card, so
+SD playback is dropped for now. New sections "Stage 4" and "Stage 5" and the
+stage list are marked *(rev 3)*.
+
 Source of truth for protocol behaviour: the Flutter app in `~/tapo_cam_viewer`
 (`lib/src/api/*`, `lib/src/players/relay_stream_proxy.dart`,
 `lib/src/crypto/tapo_crypto.dart`). This doc records what to carry over, what
@@ -339,6 +347,87 @@ private stream type that no standard codec decodes — possibly encrypted per
 Wi-Fi signal and restart (the cloud passthrough path doesn't reach these
 cameras). Stage 4 starts by decompiling the Tapo Android app.
 
+## Stage 4: controls and listening *(rev 3)*
+
+**Control path (live-verified, read-only):** the old cloud passthrough answers
+-20571 for these cameras; the Tapo app uses the IoT "things" service instead.
+1. `POST {appServerUrlV2}/api/v2/common/getAppServiceUrl` (signed like the
+   device list) with `{"serviceIds":["nbu.iot-app-server.app-v2"]}` →
+   `serviceUrls` (e.g. `https://aps1-app-server.iot.i.tplinkcloud.com`).
+2. `GET {iot}/v2/things?page=0&pageSize=100&deviceTypes=SMART.IPCAMERA` →
+   `data[]` with `thingName` (= device id) and the thing's `appServerUrlV2`.
+3. `POST {thing appServerUrlV2}/v1/things/{deviceId}/services-sync` with body
+   `{"serviceId":"passthrough","inputParams":{"requestData":{"method":"multipleRequest","params":{"requests":[{method,params}…]}}}}`
+   → `outputParams.responseData.result.responses[]` (each with `method`,
+   `error_code`, `result`; some answers omit `responseData`).
+   These two IoT calls are not signed: headers `Authorization: ut|<token>`,
+   `app-cid: app:TP-Link_Tapo_Android:<termID>`, `x-app-name`,
+   `x-app-version`, `x-term-id`, `x-ospf`, `x-net-type`, `x-strict: 0`,
+   `x-locale`, a Tapo `User-Agent`, `Content-Type: application/json;charset=UTF-8`.
+   An expired token is renewed like for streams.
+
+**Camera methods** (inside `multipleRequest`; values are strings):
+`getLedStatus`/`setLedStatus` `{"led":{"config":{"enabled":"on|off"}}}`;
+`getLensMaskConfig`/`setLensMaskConfig` (privacy)
+`{"lens_mask":{"lens_mask_info":{"enabled":"on|off"}}}`;
+`getDetectionConfig`/`setDetectionConfig`
+`{"motion_detection":{"motion_det":{"enabled":"on|off","sensitivity":"low|medium|high"}}}`;
+`getDayNightModeConfig`/`setDayNightModeConfig` `{"image":{"common":{"inf_type":"auto|on|off"}}}`;
+`rebootDevice` `{"system":{"reboot":"null"}}`; `getConnectionType`
+`{"network":{"get_connection_type":["null"]}}` (→ `ssid`, `rssiValue` dBm);
+`getSdCardStatus` `{"harddisk_manage":{"table":["hd_info"]}}`; pan/tilt
+`motorMove` `{"motor":{"move":{"x_coord":"10","y_coord":"0"}}}` (relative),
+`stopMove` `{"motor":{"stop":"null"}}`, `getPresetConfig`
+`{"preset":{"name":["preset"]}}` (→ `id[]`, `name[]`), `motorMoveToPreset`
+`{"preset":{"goto_preset":{"id":"1"}}}`, `addMotorPostion`
+`{"preset":{"set_preset":{"name":"…","save_ptz":"1"}}}`.
+
+**What the user sees:**
+- The camera view's side panel / sheet gets two tabs: **Info** and
+  **Controls**. Controls has switches for Status LED, Privacy mode, Motion
+  detection (with Low/Medium/High), Night vision (Auto/On/Off), and a Restart
+  button that asks first. A switch changes at once and turns back with a toast
+  if the camera refuses. Info adds Wi-Fi (network name and signal) and SD card.
+- Pan/tilt shows only for cameras that answer `getPresetConfig` (the C216s):
+  four arrow buttons over the video (a press moves a step; holding repeats),
+  the saved positions as buttons, and "Save position" (asks for a name).
+- The video controls get a **Listen** button (speaker icon) and a volume
+  slider: off by default; one camera at a time (switching camera or leaving
+  stops it).
+
+**Audio (live-verified):** the relay TS carries G.711 on the PMT's audio PID:
+stream type 0x91 = µ-law, 0x90 = A-law; 16 kHz unless the TP-Link rate nibble
+(top 4 bits of the ES entry's 4th byte) says 8 (16 kHz) or 11 (8 kHz); A-law
+defaults to 8 kHz. Not encrypted on the relay. The hub extracts the audio PES
+payloads for audio subscribers (video viewers are unchanged); the GUI decodes
+to 16-bit PCM, doubles 8 kHz samples to 16 kHz, and plays through `oto`
+(one 16 kHz mono context per process) with a ~250 ms buffer.
+
+## Stage 5: events and alerts *(rev 3)*
+
+**Events API (live-verified, read-only):** `getAppServiceUrl` with
+`["tapocare.app.cloud"]` → host; `GET {host}/v2/service/url/secondary?clientTypes=app_cloud,web`
+→ a JSON array; the `app_cloud` entry's `url` is the events base.
+`POST {base}/v2/activities/listActivities` (ut| headers plus
+`x-cipher-suite: 2`), body `{"startTime":ms,"endTime":ms,"from":"0-0","pageSize":N,"timestampOrder":"desc","filter":{"deviceIds":[…]}}`
+→ `listing[]` with `device`, `event{type, timestamp ms, data{snapshot{url,
+encryptionMethod, decryptionInfo{key, iv}}, video{streamUrl, duration…}}}`.
+Snapshots are fetched without auth and decrypted with AES-128-CBC (PKCS7) or
+-CTR (base64 key/iv). Clips are HLS at `streamUrl` + `?token=<token>` (AES-128
+inside the playlist), played by FFmpeg into the existing video pipeline.
+
+**What the user sees:** an **Events** tab next to Cameras and Grid: events
+grouped by day (snapshot, camera, event type, time), a camera filter, "Load
+more"; clicking an event plays its clip (play/pause, progress). **Desktop
+alerts:** while the app runs it asks for new events every 30 s and shows a
+system notification ("Motion at Padest"), using the system's own tool
+(`notify-send`, PowerShell toast, `osascript`); clicking opens the event
+where the system reports clicks (Linux); elsewhere the Events tab shows how
+many are new. Alerts can be turned off per camera.
+
+**Not now:** SD-card playback (no camera has a card; the method names are in
+the research notes), two-way talk (not requested).
+
 ## Security & platform
 
 - Server listens on `127.0.0.1:8080` by default. `--listen 0.0.0.0:8080` is
@@ -359,11 +448,11 @@ cameras). Stage 4 starts by decompiling the Tapo Android app.
 3. **A more user-oriented app** *(rev 2)*: camera cards with status and fresh
    pictures, camera sidebar, overlay controls, immersive fullscreen, info
    panel, HD/SD quality, grid layouts 1/4/9 with drag to swap.
-4. **Camera controls and audio** *(rev 2)*: decompile the Tapo app to find
-   the control path and audio format; then pan/tilt, LED, night vision,
-   privacy, motion detection, Wi-Fi signal, restart, listening.
-5. **Events and recordings** *(rev 2)*: motion events, cloud recordings,
-   SD card playback, desktop alerts (old `IMPLEMENTATION_PLAN.md` §4–5).
+4. **Camera controls and listening** *(rev 3)*: IoT control path; Controls
+   tab (LED, privacy, motion detection, night vision, restart), Wi-Fi and SD
+   in Info, pan/tilt with saved positions, Listen.
+5. **Events and alerts** *(rev 3)*: Events tab with snapshots and cloud
+   clips, desktop alerts. (SD-card playback deferred: no card.)
 
 ## Testing
 

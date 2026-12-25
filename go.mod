@@ -12,8 +12,11 @@ require (
 require (
 	gioui.org/shader v1.0.9 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
+	github.com/ebitengine/oto/v3 v3.5.1 // indirect
+	github.com/ebitengine/purego v0.11.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
+	github.com/jfreymuth/pulse v0.1.3 // indirect
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/net v0.48.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
