@@ -317,3 +317,79 @@ func TestLive_ControlChanges(t *testing.T) {
 	}
 	t.Log("mejtex moved right one step and back left")
 }
+
+// TestLive_Events lists events, decrypts a snapshot, plays 3 s of a clip
+// and runs a poller baseline — all read-only (TAPO_LIVE=1).
+func TestLive_Events(t *testing.T) {
+	if os.Getenv("TAPO_LIVE") != "1" {
+		t.Skip("set TAPO_LIVE=1 to run against your real cameras")
+	}
+	ffmpeg, err := video.FindFFmpeg(runtime.GOOS, "", exec.LookPath, func(p string) bool { _, err := os.Stat(p); return err == nil }, os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := tapo.NewClient()
+	acc := account.New(client, store.New(), account.ManagerOptions{HTTP: client.HTTP})
+	defer acc.Close()
+	if err := acc.Restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ev := acc.Events()
+	ctx := context.Background()
+	all, next, err := ev.List(ctx, nil, time.Time{}, 20)
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	kinds := map[string]int{}
+	clips := 0
+	for _, e := range all {
+		kinds[tapo.KindLabel(e.Kinds)]++
+		if e.Clip != nil {
+			clips++
+		}
+	}
+	t.Logf("all cameras: %d events (next page before %v), kinds %v, with clips %d", len(all), next.Format(time.RFC3339), kinds, clips)
+	for _, d := range acc.Cameras() {
+		if n := strings.ToLower(d.Name()); n == "padest" || n == "mejtex" {
+			evs, _, err := ev.List(ctx, []string{d.DeviceID}, time.Time{}, 10)
+			t.Logf("%s: %d events, err %v", d.Name(), len(evs), err)
+		}
+	}
+	if len(all) == 0 {
+		t.Skip("no events in the last 7 days")
+	}
+	img, err := ev.Snapshot(ctx, all[0])
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	t.Logf("snapshot of %s %s: %v", all[0].Camera, all[0].Time.Format("15:04"), img.Bounds().Size())
+	for _, e := range all {
+		if e.Clip == nil {
+			continue
+		}
+		c := video.NewClip(ffmpeg, tapo.ClipURL(e.Clip, acc.Keeper().Session()), e.Clip.Duration, nil)
+		c.Play()
+		deadline := time.Now().Add(20 * time.Second)
+		for c.State() != video.ClipPlaying && c.State() != video.ClipFailed && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
+		time.Sleep(3 * time.Second)
+		pos, st, frame := c.Position(), c.State(), c.Frame()
+		c.Close()
+		size := image.Point{}
+		if frame != nil {
+			size = frame.Bounds().Size()
+		}
+		t.Logf("clip of %s (%v): state %v position %v frame %v err %v", e.Camera, e.Clip.Duration, st, pos, size, c.Err())
+		if frame == nil || pos < time.Second {
+			t.Errorf("the clip didn't play")
+		}
+		break
+	}
+	calls := 0
+	p := ev.Poller(time.Second, func(evs []tapo.Event) { calls++ })
+	p.Start()
+	time.Sleep(2500 * time.Millisecond)
+	p.Stop()
+	t.Logf("poller: %d alert batches in 2.5 s (baseline only, unless something just moved)", calls)
+}

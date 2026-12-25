@@ -54,6 +54,15 @@ button.
   name onto another cell to swap them, or click the name to pick another
   camera. Layout and cells are remembered. On a narrow window the grid
   becomes one column.
+- **Events**: the cameras' motion and person events of the last 7 days,
+  grouped by day, with their picture; filter by camera, "Load more". Click
+  one to play its cloud clip (play/pause, click the bar to jump) — events
+  without video show the picture. The tab shows how many new events came in.
+- **Desktop alerts**: while the app runs it checks for new events every 30 s
+  and shows a system notification ("Person at Padest", or "3 new events");
+  on Linux, clicking it opens the event. Turn alerts off per camera in the
+  camera's Controls tab. Needs `notify-send` on Linux (libnotify); Windows
+  and macOS use their built-in notifications.
 - Offline cameras show "The camera is offline" and retry on their own. A
   stream that stalls (a slow connection at the camera) shows "Connecting…"
   over its last picture until it picks up again.
