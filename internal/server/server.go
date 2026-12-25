@@ -1,0 +1,153 @@
+// Package server serves camera streams over local HTTP so any player
+// (mpv, VLC) and, later, the browser UI can open them.
+package server
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"tapo-go/internal/hub"
+	"tapo-go/internal/tapo"
+)
+
+// Source provides the cameras and their hubs.
+type Source interface {
+	Cameras() []tapo.Device
+	Hub(d tapo.Device) *hub.Hub
+}
+
+// Options configures the server.
+type Options struct {
+	// AccessKey, when set, is required on every request as ?key= or the
+	// X-Access-Key header (used when listening beyond localhost).
+	AccessKey string
+	// FirstDataTimeout bounds the wait for a camera's first video (30 s).
+	FirstDataTimeout time.Duration
+}
+
+const writeTimeout = 30 * time.Second
+
+// New returns the HTTP handler.
+func New(src Source, opt Options) http.Handler {
+	if opt.FirstDataTimeout <= 0 {
+		opt.FirstDataTimeout = 30 * time.Second
+	}
+	s := &server{src: src, opt: opt}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/cameras", s.cameras)
+	mux.HandleFunc("GET /cam/{name}", s.stream)
+	if opt.AccessKey == "" {
+		return mux
+	}
+	return s.requireKey(mux)
+}
+
+type server struct {
+	src Source
+	opt Options
+}
+
+func (s *server) requireKey(next http.Handler) http.Handler {
+	want := []byte(s.opt.AccessKey)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := r.URL.Query().Get("key")
+		if got == "" {
+			got = r.Header.Get("X-Access-Key")
+		}
+		if subtle.ConstantTimeCompare([]byte(got), want) != 1 {
+			http.Error(w, "access key required", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type cameraJSON struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Slug   string `json:"slug"`
+	Model  string `json:"model"`
+	Status int    `json:"status"`
+	Stream string `json:"stream"`
+}
+
+func (s *server) cameras(w http.ResponseWriter, r *http.Request) {
+	out := []cameraJSON{}
+	for _, d := range s.src.Cameras() {
+		if !d.IsCamera() {
+			continue
+		}
+		out = append(out, cameraJSON{
+			ID: d.DeviceID, Name: d.Name(), Slug: d.Slug(), Model: d.Model,
+			Status: d.Status, Stream: "/cam/" + d.Slug() + ".ts",
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *server) stream(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	name = strings.TrimSuffix(strings.TrimSuffix(name, ".ts"), ".h264")
+	d, err := tapo.FindCamera(s.src.Cameras(), name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	h := s.src.Hub(d)
+	v := h.Subscribe()
+	defer v.Close()
+
+	timer := time.NewTimer(s.opt.FirstDataTimeout)
+	defer timer.Stop()
+	var first []byte
+	select {
+	case b, ok := <-v.C:
+		if !ok {
+			msg := "stream ended"
+			if err := v.Err(); err != nil {
+				msg = err.Error()
+			}
+			http.Error(w, d.Name()+": "+msg, http.StatusBadGateway)
+			return
+		}
+		first = b
+	case <-timer.C:
+		http.Error(w, d.Name()+": camera did not start streaming", http.StatusGatewayTimeout)
+		return
+	case <-r.Context().Done():
+		return
+	}
+
+	ct := "video/mp2t"
+	if h.Format() == hub.FormatH264 {
+		ct = "video/h264"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	send := func(b []byte) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+		if _, err := w.Write(b); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+	if !send(first) {
+		return
+	}
+	for {
+		select {
+		case b, ok := <-v.C:
+			if !ok || !send(b) {
+				return
+			}
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
