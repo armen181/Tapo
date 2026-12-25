@@ -1,0 +1,297 @@
+package gui
+
+import (
+	"image"
+	"image/color"
+	"testing"
+	"time"
+
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+)
+
+// The kit: every screen builds on these components (spec "Components").
+
+// Variant is a button's role.
+type Variant int
+
+const (
+	Primary Variant = iota
+	Secondary
+	Ghost
+	Danger // never the default action
+)
+
+// BtnOpts configures a button.
+type BtnOpts struct {
+	Variant        Variant
+	Icon           *widget.Icon
+	Busy, Disabled bool
+	Small          bool // 32 dp instead of 40 dp
+}
+
+// button is a text button with an optional leading icon.
+func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o BtnOpts) layout.Dimensions {
+	if o.Disabled || o.Busy {
+		gtx = gtx.Disabled()
+	}
+	h, pad := unit.Dp(40), unit.Dp(16)
+	if o.Small {
+		h, pad = 32, 12
+	}
+	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		semantic.Button.Add(gtx.Ops)
+		semantic.LabelOp(label).Add(gtx.Ops)
+		bg, fg, border := u.buttonColors(o, b, gtx.Enabled())
+		gtx.Constraints.Min = image.Pt(gtx.Dp(h), gtx.Dp(h))
+		m := op.Record(gtx.Ops)
+		dims := layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = 0
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						switch {
+						case o.Busy:
+							return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinnerColor(gtx, 16, fg) })
+						case o.Icon != nil:
+							return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
+								return o.Icon.Layout(gtx, fg)
+							})
+						}
+						return layout.Dimensions{}
+					}),
+					layout.Rigid(u.text(tsLabel, fg, label).Layout),
+				)
+			})
+		})
+		content := m.Stop()
+		r := gtx.Dp(rButton)
+		rect := image.Rectangle{Max: dims.Size}
+		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, r).Op(gtx.Ops))
+		if border.A != 0 {
+			paint.FillShape(gtx.Ops, border, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+		}
+		content.Add(gtx.Ops)
+		u.focusRing(gtx, b, dims.Size, rButton)
+		return dims
+	})
+}
+
+func (u *UI) buttonColors(o BtnOpts, b *widget.Clickable, enabled bool) (bg, fg, border color.NRGBA) {
+	hover, press := b.Hovered() && enabled, b.Pressed() && enabled
+	switch o.Variant {
+	case Primary:
+		bg, fg = colAccent, colOnAccent
+		if hover {
+			bg = rgb(0x45D3C4)
+		}
+		if press {
+			bg = rgb(0x23A99B)
+		}
+	case Secondary, Danger:
+		bg, fg, border = colSurface3, colText, colOutline
+		if o.Variant == Danger {
+			fg = colError
+		}
+		if hover {
+			bg = colSurface4
+		}
+	case Ghost:
+		fg = colText
+		if hover {
+			bg = colSurface3
+		}
+		if press {
+			bg = colSurface4
+		}
+	}
+	if !enabled && !o.Busy {
+		fg = colTextFaint
+		if o.Variant == Primary {
+			bg = colSurface3
+		}
+	}
+	return bg, fg, border
+}
+
+// TipSide is where a tooltip shows relative to its button.
+type TipSide int
+
+const (
+	TipBelow TipSide = iota
+	TipAbove
+	TipRight
+	TipLeft
+)
+
+// IconOpts configures an icon button.
+type IconOpts struct {
+	Toggled, Disabled bool
+	OnVideo           bool    // a dark disc behind the icon, for use over video
+	Size              unit.Dp // 0 → 40 dp
+	Side              TipSide // where the tooltip goes
+	Color             color.NRGBA
+}
+
+// iconBtn is a round icon button. Every icon button has a tooltip.
+func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *widget.Icon, tip string, o IconOpts) layout.Dimensions {
+	if tip == "" && testing.Testing() {
+		panic("iconBtn without a tooltip")
+	}
+	if o.Disabled {
+		gtx = gtx.Disabled()
+	}
+	size := o.Size
+	if size == 0 {
+		size = 40
+	}
+	dims := b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		semantic.Button.Add(gtx.Ops)
+		semantic.LabelOp(tip).Add(gtx.Ops)
+		semantic.SelectedOp(o.Toggled).Add(gtx.Ops)
+		s := gtx.Dp(size)
+		sz := image.Pt(s, s)
+		var bg color.NRGBA
+		fg := colText
+		if o.Color.A != 0 {
+			fg = o.Color
+		}
+		switch {
+		case o.Toggled:
+			bg, fg = colSurface4, colAccent
+		case o.OnVideo:
+			bg = color.NRGBA{A: 0x73}
+		}
+		if b.Hovered() && gtx.Enabled() {
+			if o.OnVideo && !o.Toggled {
+				bg = color.NRGBA{A: 0xA6}
+			} else {
+				bg = colSurface3
+				if o.Toggled {
+					bg = colSurface4
+				}
+			}
+		}
+		if !gtx.Enabled() {
+			fg = colTextFaint
+		}
+		if bg.A != 0 {
+			paint.FillShape(gtx.Ops, bg, clip.Ellipse{Max: sz}.Op(gtx.Ops))
+		}
+		is := s * 11 / 20
+		off := op.Offset(image.Pt((s-is)/2, (s-is)/2)).Push(gtx.Ops)
+		gtx.Constraints = layout.Exact(image.Pt(is, is))
+		ic.Layout(gtx, fg)
+		off.Pop()
+		u.focusRing(gtx, b, sz, size/2)
+		return layout.Dimensions{Size: sz}
+	})
+	u.tooltip(gtx, b, tip, o.Side, dims.Size)
+	return dims
+}
+
+// focusable reports whether tag has the keyboard focus and got it from the
+// keyboard (a mouse press hides focus rings until the next key).
+func (u *UI) focusable(gtx layout.Context, tag event.Tag) bool {
+	if !gtx.Focused(tag) {
+		return false
+	}
+	if tag != u.lastFocused {
+		u.lastFocused = tag
+		u.kbd = !u.pressedThisFrame
+	}
+	return u.kbd
+}
+
+// focusRing draws the 2 dp focus ring 2 dp outside a shape of size with
+// corner radius r, when tag is keyboard-focused.
+func (u *UI) focusRing(gtx layout.Context, tag event.Tag, size image.Point, r unit.Dp) {
+	if !u.focusable(gtx, tag) {
+		return
+	}
+	u.ringTag = tag
+	w, off := gtx.Dp(2), gtx.Dp(3) // the stroke is centred 3 dp out: it covers 2–4 dp
+	rect := image.Rectangle{Min: image.Pt(-off, -off), Max: size.Add(image.Pt(off, off))}
+	paint.FillShape(gtx.Ops, colFocus, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(r)+off).Path(gtx.Ops), Width: float32(w)}.Op())
+}
+
+// beginInput reads the window-wide pointer observer (a mouse press means
+// focus rings hide) and resets per-frame state.
+func (u *UI) beginInput(gtx layout.Context) {
+	u.pressedThisFrame = false
+	u.ringTag = nil
+	u.tip.shown = false
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &u.ptrTag, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Press {
+			u.kbd, u.pressedThisFrame = false, true
+		}
+	}
+}
+
+// endInput lays the pass-through pointer observer over the whole window.
+func (u *UI) endInput(gtx layout.Context) {
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &u.ptrTag)
+}
+
+// fade animates between hidden (0) and shown (1).
+type fade struct {
+	on bool
+	at time.Time // when it last changed; zero: no animation
+}
+
+func (f *fade) set(on bool, now time.Time) {
+	if f.on != on {
+		f.on, f.at = on, now
+	}
+}
+
+// value is the current amount shown, easing out over d; instant when
+// reduce (Reduce motion) is set.
+func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
+	target := float32(0)
+	if f.on {
+		target = 1
+	}
+	if reduce || f.at.IsZero() || d <= 0 {
+		return target
+	}
+	t := float32(gtx.Now.Sub(f.at)) / float32(d)
+	if t >= 1 {
+		return target
+	}
+	t = max(t, 0)
+	e := 1 - (1-t)*(1-t)*(1-t)
+	gtx.Execute(op.InvalidateCmd{})
+	if f.on {
+		return e
+	}
+	return 1 - e
+}
+
+func (u *UI) reduceMotion() bool { return u.d.Settings.ReduceMotion }
+
+// spinnerColor is a progress ring (a still ring with Reduce motion).
+func (u *UI) spinnerColor(gtx layout.Context, size unit.Dp, c color.NRGBA) layout.Dimensions {
+	s := gtx.Dp(size)
+	gtx.Constraints = layout.Exact(image.Pt(s, s))
+	if u.reduceMotion() {
+		paint.FillShape(gtx.Ops, c, clip.Stroke{Path: clip.Ellipse{Max: image.Pt(s, s)}.Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
+		return layout.Dimensions{Size: image.Pt(s, s)}
+	}
+	l := materialLoader(u, c)
+	return l.Layout(gtx)
+}

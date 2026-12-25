@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -124,6 +125,16 @@ type UI struct {
 	notice     string
 	toast      string
 	toastUntil time.Time
+
+	// The kit's interaction state.
+	kbd              bool      // focus came from the keyboard: rings show
+	pressedThisFrame bool      // a mouse press arrived since the last frame
+	lastFocused      event.Tag // the focused tag last frame
+	ringTag          event.Tag // the tag whose focus ring was drawn last frame (tests)
+	ptrTag           bool      // the window-wide pass-through pointer observer
+	tip              tipState
+
+	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }
 
 // NewUI builds the UI; call Start to begin.
@@ -157,8 +168,15 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	gtx.Metric = u.scaled(gtx.Metric)
 	u.lastDraw.Store(u.d.Now().UnixNano())
 	u.applyPending()
+	u.beginInput(gtx)
 	u.handleKeys(gtx)
 	fill(gtx, colBg)
+	switch {
+	case u.testLayout != nil:
+		u.testLayout(gtx)
+		u.endInput(gtx)
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
 	switch u.screen {
 	case ScreenStarting:
 		u.layoutStarting(gtx)
@@ -172,6 +190,7 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 		u.layoutMain(gtx)
 	}
 	u.layoutToast(gtx)
+	u.endInput(gtx)
 	return layout.Dimensions{Size: gtx.Constraints.Max}
 }
 
@@ -198,6 +217,7 @@ func (u *UI) handleKeys(gtx layout.Context) {
 
 func (u *UI) escape() {
 	switch {
+	case u.dismissTip():
 	case u.bar.menuOpen:
 		u.bar.menuOpen = false
 	case u.cam.confirmRestart:
