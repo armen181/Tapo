@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -232,6 +233,28 @@ func vcenter(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	return layout.Dimensions{Size: sz, Baseline: d.Baseline + (sz.Y-d.Size.Y)/2}
 }
 
+// scrimBehind darkens a picture behind text: full scrimAlpha over
+// [solidFrom, solidTo] and a fade over fadeLen dp on the side towards the
+// picture (above when the text is at the bottom, below when at the top).
+func scrimBehind(gtx layout.Context, width, solidFrom, solidTo int, fadeLen unit.Dp, textAtBottom bool) {
+	dark := color.NRGBA{A: uint8(255 * scrimAlpha)}
+	f := gtx.Dp(fadeLen)
+	var g paint.LinearGradientOp
+	var fade image.Rectangle
+	if textAtBottom {
+		g = paint.LinearGradientOp{Stop1: f32.Pt(0, float32(solidFrom-f)), Color1: color.NRGBA{}, Stop2: f32.Pt(0, float32(solidFrom)), Color2: dark}
+		fade = image.Rect(0, solidFrom-f, width, solidFrom)
+	} else {
+		g = paint.LinearGradientOp{Stop1: f32.Pt(0, float32(solidTo)), Color1: dark, Stop2: f32.Pt(0, float32(solidTo+f)), Color2: color.NRGBA{}}
+		fade = image.Rect(0, solidTo, width, solidTo+f)
+	}
+	g.Add(gtx.Ops)
+	st := clip.Rect(fade).Push(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	st.Pop()
+	paint.FillShape(gtx.Ops, dark, clip.Rect{Min: image.Pt(0, solidFrom), Max: image.Pt(width, solidTo)}.Op())
+}
+
 // semanticButton labels a clickable area for assistive technology.
 func semanticButton(gtx layout.Context, label string) {
 	semantic.Button.Add(gtx.Ops)
@@ -260,7 +283,12 @@ func (u *UI) focusRing(gtx layout.Context, tag event.Tag, size image.Point, r un
 	u.ringTag = tag
 	w, off := gtx.Dp(2), gtx.Dp(3) // the stroke is centred 3 dp out: it covers 2–4 dp
 	rect := image.Rectangle{Min: image.Pt(-off, -off), Max: size.Add(image.Pt(off, off))}
+	// Deferred: a clickable clips its content to its own size, which would
+	// cut the ring off; deferred ops keep the position but not the clip,
+	// and draw on top (the focused control is never hidden, WCAG 2.4.11).
+	m := op.Record(gtx.Ops)
 	paint.FillShape(gtx.Ops, colFocus, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(r)+off).Path(gtx.Ops), Width: float32(w)}.Op())
+	op.Defer(gtx.Ops, m.Stop())
 }
 
 // beginInput reads the window-wide pointer observer (a mouse press means

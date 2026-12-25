@@ -2,10 +2,8 @@ package gui
 
 import (
 	"image"
-	"image/color"
 	"time"
 
-	"gioui.org/f32"
 	"gioui.org/gesture"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -13,7 +11,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/video"
@@ -172,18 +169,9 @@ func (u *UI) layoutControls(gtx layout.Context) {
 	if u.ptzVisible() {
 		u.layoutPTZ(gtx)
 	}
-	scrim := func(y0, y1 int, darkAtTop bool) {
-		c0, c1 := color.NRGBA{}, color.NRGBA{A: uint8(int(255*scrimAlpha) * 9 / 10)}
-		if darkAtTop {
-			c0, c1 = c1, c0
-		}
-		paint.LinearGradientOp{Stop1: f32.Pt(0, float32(y0)), Color1: c0, Stop2: f32.Pt(0, float32(y1)), Color2: c1}.Add(gtx.Ops)
-		r := clip.Rect{Min: image.Pt(0, y0), Max: image.Pt(size.X, y1)}.Push(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-		r.Pop()
-	}
-	scrim(0, gtx.Dp(88), true)
-	scrim(size.Y-gtx.Dp(96), size.Y, false)
+	// Full strength behind the bars, fading towards the picture.
+	scrimBehind(gtx, size.X, 0, gtx.Dp(64), 32, false)
+	scrimBehind(gtx, size.X, size.Y-gtx.Dp(64), size.Y, 32, true)
 	focus := false
 	watch := func(tags ...event.Tag) {
 		for _, t := range tags {

@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"time"
 
-	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -296,12 +295,6 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 		if hasStatus && st.Color == colOffline {
 			paint.FillShape(gtx.Ops, color.NRGBA{A: 0x80}, clip.Rect{Max: size}.Op())
 		}
-		// The scrim behind the text, then the text.
-		top := size.Y * 45 / 100
-		paint.LinearGradientOp{Stop1: f32.Pt(0, float32(top)), Color1: color.NRGBA{}, Stop2: f32.Pt(0, float32(size.Y)), Color2: color.NRGBA{A: uint8(255 * scrimAlpha)}}.Add(gtx.Ops)
-		sc := clip.Rect{Min: image.Pt(0, top), Max: size}.Push(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-		sc.Pop()
 		tg := gtx
 		tg.Constraints = layout.Constraints{Max: image.Pt(size.X-2*gtx.Dp(gap3), size.Y)}
 		m := op.Record(gtx.Ops)
@@ -327,7 +320,11 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 			}),
 		)
 		c := m.Stop()
-		to := op.Offset(image.Pt(gtx.Dp(gap3), size.Y-td.Size.Y-gtx.Dp(gap3))).Push(gtx.Ops)
+		// The scrim: full strength behind the text (≥ 4.5:1 even on a white
+		// picture), fading out above it.
+		textTop := size.Y - td.Size.Y - gtx.Dp(gap3)
+		scrimBehind(gtx, size.X, textTop-gtx.Dp(gap2), size.Y, 40, true)
+		to := op.Offset(image.Pt(gtx.Dp(gap3), textTop)).Push(gtx.Ops)
 		c.Add(gtx.Ops)
 		to.Pop()
 		cl.Pop()
