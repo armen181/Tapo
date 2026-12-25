@@ -74,6 +74,7 @@ func (a *app) capture(args []string) error {
 	}
 	fmt.Fprintf(a.out, "Recording for up to %ds (Ctrl+C to stop)…\n", *seconds)
 	<-s.Done()
+	<-s.ReadDone() // the last read and its callbacks are finished
 	fmt.Fprintf(a.out, "wrote %d bytes to %s (video %d bytes, ts=%v)\n", s.BytesReceived(), path, video.Load(), sawTS.Load())
 	if err := s.Err(); err != nil && !errors.Is(err, relay.ErrClosed) {
 		return fmt.Errorf("relay ended early: %w", err)

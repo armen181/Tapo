@@ -26,6 +26,9 @@ dist:
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags="-s -w" \
 			-o dist/tapo-go-$$os-$$arch$$ext ./cmd/tapo-go || exit 1; \
 	done
+	@$(MAKE) --no-print-directory gui-windows
+	@if [ "$$(uname)" = Linux ]; then $(MAKE) --no-print-directory gui; \
+	else echo "skipping the Linux desktop app (build it on Linux with make gui)"; fi
 
 # The desktop app. Linux needs cgo (built natively; novulkan avoids the Vulkan
 # headers). Windows builds without cgo from any OS. macOS: build on a Mac with

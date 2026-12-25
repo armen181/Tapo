@@ -40,37 +40,37 @@ func SignIn(ctx context.Context, c Cloud, st *Store, user, pass string, remember
 	return sess, nil
 }
 
-// Restore returns the stored session, checking it against the cloud.
+// Restore returns the stored session, checking it against the cloud, and
+// the device list fetched by that check (nil if it wasn't fetched: offline,
+// or the session was renewed).
 // An expired session is renewed with the stored password (what the Tapo app
 // does); without one the caller must sign in again. A network failure
 // keeps the stored session, so offline starts don't sign the user out.
-func Restore(ctx context.Context, c Cloud, st *Store) (*tapo.Session, error) {
+func Restore(ctx context.Context, c Cloud, st *Store) (*tapo.Session, []tapo.Device, error) {
 	sess, pw, err := st.LoadSession()
 	if errors.Is(err, ErrNotFound) {
-		return nil, ErrSignedOut
+		return nil, nil, ErrSignedOut
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	vctx, cancel := context.WithTimeout(ctx, validateTimeout)
-	_, err = c.Devices(vctx, sess)
+	devices, err := c.Devices(vctx, sess)
 	cancel()
 	if err == nil {
-		return sess, nil
+		return sess, devices, nil
 	}
 	var apiErr *tapo.APIError
 	if !errors.As(err, &apiErr) {
-		return sess, nil // network trouble: keep what we have
+		return sess, nil, nil // network trouble: keep what we have
 	}
 	if pw == "" {
-		return nil, fmt.Errorf("%w (session expired: %v)", ErrSignedOut, err)
+		return nil, nil, fmt.Errorf("%w (session expired: %v)", ErrSignedOut, err)
 	}
 	fresh, err := c.Login(ctx, sess.Username, pw, sess.TerminalUUID)
 	if err != nil {
-		return nil, fmt.Errorf("%w (re-login failed: %v)", ErrSignedOut, err)
+		return nil, nil, fmt.Errorf("%w (re-login failed: %v)", ErrSignedOut, err)
 	}
-	if err := st.SaveSession(fresh, pw); err != nil {
-		return fresh, nil // usable now; next start will re-login again
-	}
-	return fresh, nil
+	_ = st.SaveSession(fresh, pw) // usable now even if this fails; next start re-logs in
+	return fresh, nil, nil
 }

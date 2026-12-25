@@ -83,7 +83,7 @@ func playerArgs(kind, url, title string, f hub.Format) []string {
 		"--force-window=immediate",
 		"--cache=yes",
 		"--demuxer-readahead-secs=3",
-		"--demuxer-max-bytes=64MiB",
+		"--demuxer-max-bytes=4MiB", // small: after a pause, playback resumes near live
 		"--demuxer-lavf-analyzeduration=10",
 		"--demuxer-lavf-probesize=5000000",
 		"--hwdec=auto-safe",

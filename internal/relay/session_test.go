@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -365,5 +366,32 @@ func TestSession_ParserErrorEndsSession(t *testing.T) {
 	waitDone(t, s, 2*time.Second)
 	if s.Err() == nil || !strings.Contains(s.Err().Error(), "head") {
 		t.Fatalf("err %v", s.Err())
+	}
+}
+
+func TestSession_ReadDoneAfterCallbacks(t *testing.T) {
+	fr := newFakeRelay(t)
+	var finished atomic.Bool
+	started := make(chan struct{}, 1)
+	o := fr.opts()
+	o.OnVideo = func([]byte, bool) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		time.Sleep(200 * time.Millisecond)
+		finished.Store(true)
+	}
+	s, err := Dial(context.Background(), sessInfo, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr.send([]byte("HTTP/1.1 200 OK\r\n\r\n--" + DeviceBoundary + "\r\nContent-Type: video/mp2t\r\nContent-Length: 4\r\n\r\nabcd"))
+	<-started
+	s.Close()
+	<-s.Done()
+	<-s.ReadDone()
+	if !finished.Load() {
+		t.Fatal("ReadDone closed while a callback was still running (capture reads its counters too early)")
 	}
 }

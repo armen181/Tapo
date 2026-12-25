@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"tapo-go/internal/server"
@@ -52,12 +54,13 @@ func (a *app) serve(args []string) error {
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 
-	base := "http://" + ln.Addr().String()
+	bases := displayBases(ln.Addr(), net.InterfaceAddrs)
+	base := bases[len(bases)-1] // the network address when listening on all of them
 	suffix := ""
 	if key != "" {
 		suffix = "?key=" + key
 	}
-	fmt.Fprintf(a.out, "Serving %d cameras on %s (Ctrl+C to stop)\n", len(cameras(devices)), base)
+	fmt.Fprintf(a.out, "Serving %d cameras on %s (Ctrl+C to stop)\n", len(cameras(devices)), strings.Join(bases, ", "))
 	for _, d := range cameras(devices) {
 		fmt.Fprintf(a.out, "  %-24s %s/cam/%s.ts%s\n", d.Name(), base, d.Slug(), suffix)
 	}
@@ -66,17 +69,43 @@ func (a *app) serve(args []string) error {
 	case <-ctx.Done():
 	case err = <-errc:
 	}
-	// Stop the relay sessions first: that ends every stream response, so
-	// the HTTP shutdown doesn't wait on endless downloads.
-	acc.Close()
-	sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer scancel()
-	_ = srv.Shutdown(sctx)
+	stopServing(ln, acc.Close, srv)
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	fmt.Fprintln(a.out, "Stopped.")
 	return nil
+}
+
+// stopServing stops accepting connections, then ends the relay streams
+// (which ends every stream response, so the shutdown doesn't wait on
+// endless downloads), then shuts the HTTP server down.
+func stopServing(ln net.Listener, closeStreams func(), srv *http.Server) {
+	_ = ln.Close()
+	closeStreams()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
+}
+
+// displayBases are the URLs to print for a listener: its own address, or,
+// when it listens on all addresses (0.0.0.0), this machine's loopback and
+// network IPv4 addresses.
+func displayBases(addr net.Addr, interfaceAddrs func() ([]net.Addr, error)) []string {
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok || !tcp.IP.IsUnspecified() {
+		return []string{"http://" + addr.String()}
+	}
+	port := strconv.Itoa(tcp.Port)
+	out := []string{"http://" + net.JoinHostPort("127.0.0.1", port)}
+	if addrs, err := interfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil {
+				out = append(out, "http://"+net.JoinHostPort(n.IP.String(), port))
+			}
+		}
+	}
+	return out
 }
 
 func isLoopback(host string) bool {

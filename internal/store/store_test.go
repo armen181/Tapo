@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 
@@ -119,5 +120,16 @@ func TestKeychainUnavailable(t *testing.T) {
 	}
 	if _, err := s.TerminalUUID(); !errors.Is(err, ErrKeychain) {
 		t.Fatalf("TerminalUUID err = %v, want ErrKeychain", err)
+	}
+}
+
+func TestStore_RejectsOversizedSecret(t *testing.T) {
+	st := NewWith(newMem())
+	big := &tapo.Session{Username: "me@x", Token: strings.Repeat("t", 3000)}
+	if err := st.SaveSession(big, "pw"); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("SaveSession of a 3 KB session = %v, want a clear refusal", err)
+	}
+	if _, _, err := st.LoadSession(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a refused save left something behind: %v", err)
 	}
 }

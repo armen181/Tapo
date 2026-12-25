@@ -92,6 +92,7 @@ type Session struct {
 	err       error
 
 	done      chan struct{}
+	readDone  chan struct{} // closed when the read loop (and its callbacks) ended
 	doneOnce  sync.Once
 	closeOnce sync.Once
 }
@@ -140,7 +141,7 @@ func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, err
 	if err != nil {
 		return nil, fmt.Errorf("relay: connect %s: %w", addr, err)
 	}
-	s := &Session{conn: conn, opt: opt, done: make(chan struct{})}
+	s := &Session{conn: conn, opt: opt, done: make(chan struct{}), readDone: make(chan struct{})}
 	s.lastVideo.Store(time.Now().UnixNano())
 	s.parser = Parser{OnStatus: s.onStatus, OnPart: s.onPart, OnVideo: s.onVideo, OnJSON: s.onJSON, OnError: s.onError}
 	first := append(RequestHead(info, opt.LineEnd), JSONPart(PreviewJSON(0, info.Quality))...)
@@ -163,6 +164,10 @@ func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, err
 
 // Done is closed when the session has ended.
 func (s *Session) Done() <-chan struct{} { return s.done }
+
+// ReadDone is closed once the read loop has returned: no callback (OnVideo,
+// Raw) runs after it. Done can close earlier, while a read is in flight.
+func (s *Session) ReadDone() <-chan struct{} { return s.readDone }
 
 // Err tells why the session ended (nil while running).
 func (s *Session) Err() error {
@@ -227,6 +232,7 @@ func (s *Session) event(format string, args ...any) {
 }
 
 func (s *Session) readLoop() {
+	defer close(s.readDone)
 	buf := make([]byte, 64<<10)
 	for {
 		n, err := s.conn.Read(buf)

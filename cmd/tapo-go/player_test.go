@@ -68,6 +68,11 @@ func TestPlayerArgs(t *testing.T) {
 		slices.Contains(ts, "--demuxer-lavf-format=h264") {
 		t.Fatalf("mpv ts args = %v", ts)
 	}
+	for _, a := range ts {
+		if v, ok := strings.CutPrefix(a, "--demuxer-max-bytes="); ok && v != "4MiB" {
+			t.Fatalf("mpv buffers %s: after a pause it would play minutes-old video", v)
+		}
+	}
 	raw := playerArgs("mpv", url, "Front Door", hub.FormatH264)
 	if !slices.Contains(raw, "--demuxer-lavf-format=h264") || !slices.Contains(raw, "--container-fps-override=25") {
 		t.Fatalf("mpv raw args = %v", raw)

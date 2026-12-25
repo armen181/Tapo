@@ -30,9 +30,9 @@ func (a *app) list(args []string) error {
 		return enc.Encode(devices)
 	}
 	tw := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tMODEL\tSTATUS\tSLUG\tID")
+	fmt.Fprintln(tw, "NAME\tMODEL\tSLUG\tID")
 	for _, d := range devices {
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", d.Name(), d.Model, d.Status, d.Slug(), d.DeviceID)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", d.Name(), d.Model, d.Slug(), d.DeviceID)
 	}
 	return tw.Flush()
 }

@@ -115,16 +115,16 @@ func TestServer_ListCameras(t *testing.T) {
 	srv := start(t, newSource("ts"), Options{})
 	resp := get(t, srv.URL+"/api/cameras", nil)
 	defer resp.Body.Close()
-	var cams []struct {
-		ID, Name, Slug, Model, Stream string
-		Status                        int
-	}
+	var cams []map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&cams); err != nil {
 		t.Fatal(err)
 	}
-	if len(cams) != 1 || cams[0].Slug != "front-door" || cams[0].Stream != "/cam/front-door.ts" ||
-		cams[0].ID != "D1" || cams[0].Name != "Front Door" || cams[0].Model != "C200" || cams[0].Status != 1 {
+	if len(cams) != 1 || cams[0]["slug"] != "front-door" || cams[0]["stream"] != "/cam/front-door.ts" ||
+		cams[0]["id"] != "D1" || cams[0]["name"] != "Front Door" || cams[0]["model"] != "C200" {
 		t.Fatalf("cameras = %+v", cams)
+	}
+	if _, ok := cams[0]["status"]; ok {
+		t.Fatalf("cameras list the meaningless status field: %+v", cams[0])
 	}
 }
 
@@ -244,5 +244,24 @@ func TestServer_AccessKeyAllowsAnyHost(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestServer_HeadDoesNotStream(t *testing.T) {
+	src := newSource("ts")
+	srv := start(t, src, Options{})
+	resp, err := http.Head(srv.URL + "/cam/front-door.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "video/mp2t" {
+		t.Fatalf("HEAD: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	if src.hubFor(frontDoor).Running() {
+		t.Fatal("HEAD started a relay session")
+	}
+	if resp, _ := http.Head(srv.URL + "/cam/nope.ts"); resp == nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("HEAD of an unknown camera: %v", resp)
 	}
 }

@@ -48,11 +48,13 @@ func New(c *tapo.Client, st *store.Store, o ManagerOptions) *Account {
 // Restore signs in from the keychain. It returns store.ErrSignedOut when
 // nothing is saved, or an error wrapping store.ErrKeychain.
 func (a *Account) Restore(ctx context.Context) error {
-	sess, err := store.Restore(ctx, a.c, a.st)
+	sess, devices, err := store.Restore(ctx, a.c, a.st)
 	if err != nil {
 		return err
 	}
-	devices, err := a.c.Devices(ctx, sess)
+	if devices == nil { // the check didn't get the list (renewed, or offline)
+		devices, err = a.c.Devices(ctx, sess)
+	}
 	if err != nil {
 		var apiErr *tapo.APIError
 		if !errors.As(err, &apiErr) {

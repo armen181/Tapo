@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,6 +134,9 @@ func TestRun_LoginListLogout(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Front Door") || !strings.Contains(out, "front-door") || strings.Contains(out, "Deco") {
 		t.Fatalf("list: exit %d out %q", code, out)
 	}
+	if strings.Contains(out, "STATUS") {
+		t.Fatalf("list shows the meaningless STATUS column: %q", out)
+	}
 	if _, out, _ = runCLI("", "list", "-all"); !strings.Contains(out, "Deco") {
 		t.Fatalf("list -all: %q", out)
 	}
@@ -190,5 +194,42 @@ func TestRun_NoKeychainPrompts(t *testing.T) {
 	code, out, errOut := runCLI("me@x\npw\n", "list")
 	if code != 0 || !strings.Contains(out, "Email: ") || !strings.Contains(out, "Front Door") {
 		t.Fatalf("exit %d out %q err %q", code, out, errOut)
+	}
+}
+
+type orderListener struct {
+	net.Listener
+	log *[]string
+}
+
+func (l orderListener) Close() error { *l.log = append(*l.log, "listener"); return l.Listener.Close() }
+
+func TestStopServing_ClosesListenerFirst(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log []string
+	srv := &http.Server{}
+	stopServing(orderListener{ln, &log}, func() { log = append(log, "streams") }, srv)
+	if len(log) < 2 || log[0] != "listener" || log[1] != "streams" {
+		t.Fatalf("order %v: new connections must stop before the streams close", log)
+	}
+}
+
+func TestDisplayBases(t *testing.T) {
+	addrs := func() ([]net.Addr, error) {
+		return []net.Addr{
+			&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+			&net.IPNet{IP: net.ParseIP("192.168.1.20"), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)},
+		}, nil
+	}
+	got := displayBases(&net.TCPAddr{IP: net.IPv4zero, Port: 8080}, addrs)
+	if len(got) != 2 || got[0] != "http://127.0.0.1:8080" || got[1] != "http://192.168.1.20:8080" {
+		t.Fatalf("bases %v, want this machine's addresses instead of 0.0.0.0", got)
+	}
+	if got := displayBases(&net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 9}, addrs); len(got) != 1 || got[0] != "http://127.0.0.1:9" {
+		t.Fatalf("specific address: %v", got)
 	}
 }

@@ -89,7 +89,6 @@ type cameraJSON struct {
 	Name   string `json:"name"`
 	Slug   string `json:"slug"`
 	Model  string `json:"model"`
-	Status int    `json:"status"`
 	Stream string `json:"stream"`
 }
 
@@ -101,7 +100,7 @@ func (s *server) cameras(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, cameraJSON{
 			ID: d.DeviceID, Name: d.Name(), Slug: d.Slug(), Model: d.Model,
-			Status: d.Status, Stream: "/cam/" + d.Slug() + ".ts",
+			Stream: "/cam/" + d.Slug() + ".ts",
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -117,6 +116,16 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := s.src.Hub(d)
+	if r.Method == http.MethodHead { // a probe: answer without starting the camera
+		ct := "video/mp2t"
+		if h.Format() == hub.FormatH264 {
+			ct = "video/h264"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	v := h.Subscribe()
 	defer v.Close()
 

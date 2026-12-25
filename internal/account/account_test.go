@@ -180,6 +180,7 @@ type controlledCloud struct {
 	slow     time.Duration // device list: delay
 	slowOnce bool
 	logins   int    // login calls; each gives a new token tok<N>
+	lists    int    // device-list calls
 	expired  string // device list rejects this token as expired
 }
 
@@ -198,6 +199,7 @@ func newControlledCloud(t *testing.T) *controlledCloud {
 			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"token": tok, "appServerUrlV2": cc.srv.URL}})
 		case "/api/v2/common/getDeviceListByPage":
 			cc.mu.Lock()
+			cc.lists++
 			if tok := r.URL.Query().Get("token"); tok != "" && tok == cc.expired {
 				cc.mu.Unlock()
 				_ = json.NewEncoder(w).Encode(map[string]any{"error_code": -20651, "msg": "Token expired"})
@@ -333,5 +335,26 @@ func TestAccount_RefreshRenews(t *testing.T) {
 	}
 	if len(a.Cameras()) != 2 {
 		t.Fatalf("cameras %v", a.Cameras())
+	}
+}
+
+func TestAccount_RestoreOneDeviceListCall(t *testing.T) {
+	cc := newControlledCloud(t)
+	kr := newMem()
+	if err := cc.account(t, kr).SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	cc.lists = 0
+	cc.mu.Unlock()
+	a := cc.account(t, kr)
+	if err := a.Restore(context.Background()); err != nil || len(a.Cameras()) != 1 {
+		t.Fatalf("Restore = %v, cameras %v", err, a.Cameras())
+	}
+	cc.mu.Lock()
+	n := cc.lists
+	cc.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("Restore fetched the device list %d times, want 1", n)
 	}
 }

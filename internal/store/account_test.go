@@ -29,7 +29,7 @@ func (f *fakeCloud) Devices(context.Context, *tapo.Session) ([]tapo.Device, erro
 }
 
 func TestRestore_NoSession(t *testing.T) {
-	_, err := Restore(context.Background(), &fakeCloud{}, NewWith(newMem()))
+	_, _, err := Restore(context.Background(), &fakeCloud{}, NewWith(newMem()))
 	if !errors.Is(err, ErrSignedOut) {
 		t.Fatalf("err = %v", err)
 	}
@@ -39,7 +39,7 @@ func TestRestore_Valid(t *testing.T) {
 	st := NewWith(newMem())
 	_ = st.SaveSession(sampleSession(), "pw")
 	c := &fakeCloud{}
-	s, err := Restore(context.Background(), c, st)
+	s, _, err := Restore(context.Background(), c, st)
 	if err != nil || s.Token != "tok" || len(c.logins) != 0 || c.devices != 1 {
 		t.Fatalf("Restore = %+v %v (logins %v)", s, err, c.logins)
 	}
@@ -49,7 +49,7 @@ func TestRestore_ExpiredWithPassword(t *testing.T) {
 	st := NewWith(newMem())
 	_ = st.SaveSession(sampleSession(), "pw")
 	c := &fakeCloud{devicesErr: &tapo.APIError{Where: "getDeviceListByPage", Code: -20651, Msg: "token expired"}}
-	s, err := Restore(context.Background(), c, st)
+	s, _, err := Restore(context.Background(), c, st)
 	if err != nil || s.Token != "fresh" {
 		t.Fatalf("Restore = %+v %v", s, err)
 	}
@@ -65,7 +65,7 @@ func TestRestore_ExpiredNoPassword(t *testing.T) {
 	st := NewWith(newMem())
 	_ = st.SaveSession(sampleSession(), "")
 	c := &fakeCloud{devicesErr: &tapo.APIError{Code: -20651}}
-	if _, err := Restore(context.Background(), c, st); !errors.Is(err, ErrSignedOut) {
+	if _, _, err := Restore(context.Background(), c, st); !errors.Is(err, ErrSignedOut) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -74,7 +74,7 @@ func TestRestore_NetworkError(t *testing.T) {
 	st := NewWith(newMem())
 	_ = st.SaveSession(sampleSession(), "pw")
 	c := &fakeCloud{devicesErr: errors.New("dial tcp: i/o timeout")}
-	s, err := Restore(context.Background(), c, st)
+	s, _, err := Restore(context.Background(), c, st)
 	if err != nil || s.Token != "tok" || len(c.logins) != 0 {
 		t.Fatalf("Restore = %+v %v (logins %v)", s, err, c.logins)
 	}

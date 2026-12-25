@@ -138,12 +138,12 @@ and `TAPO_PASS`. Nothing is written to a plain file.
 
 ## Build
 
-Go 1.27+, no C compiler needed.
+Go 1.27.1 or newer (as `go.mod` says); the CLI needs no C compiler.
 
 ```sh
 make test         # unit tests (needs gcc for the GUI package on Linux)
 make cross        # CLI for linux/windows/darwin × amd64/arm64
-make dist         # CLI binaries into dist/
+make dist         # CLI binaries and desktop apps into dist/
 make gui          # desktop app for Linux
 make gui-windows  # desktop app for Windows
 ```

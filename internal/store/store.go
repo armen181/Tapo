@@ -92,6 +92,11 @@ func (s *Store) SaveSession(sess *tapo.Session, password string) error {
 	if err != nil {
 		return err
 	}
+	// Windows keeps at most 2560 bytes per secret (macOS about 3000 with the
+	// names): refuse up front rather than store half of it.
+	if n := max(len(raw), len(password)); n > maxSecret {
+		return fmt.Errorf("session too large for the system keychain (%d bytes, limit %d)", n, maxSecret)
+	}
 	if err := s.kr.Set(Service, keySession, string(raw)); err != nil {
 		return err
 	}
@@ -103,6 +108,9 @@ func (s *Store) SaveSession(sess *tapo.Session, password string) error {
 	}
 	return nil
 }
+
+// maxSecret is the largest secret every system keychain accepts.
+const maxSecret = 2560
 
 // LoadSession returns the stored session and password ("" if none).
 func (s *Store) LoadSession() (*tapo.Session, string, error) {
