@@ -20,8 +20,13 @@ func (u *UI) startAlerts() {
 		return
 	}
 	u.alertsOn = true
+	gen := u.signGen
 	u.d.Alerts.Start(func(evs []tapo.Event) {
-		u.post(func() { u.handleNewEvents(evs) })
+		u.post(func() {
+			if gen == u.signGen && u.alertsOn { // not a poll from before signing out
+				u.handleNewEvents(evs)
+			}
+		})
 	})
 }
 
@@ -48,9 +53,10 @@ func (u *UI) handleNewEvents(evs []tapo.Event) {
 		return
 	}
 	if u.screen == ScreenEvents {
-		u.reloadEvents() // they show up in the list
+		u.addNewestEvents() // they show up on top; loaded pages stay
 	} else {
 		u.newEvents += len(mine)
+		u.evs.stale = true
 	}
 	notify := u.d.Notify
 	if notify == nil {
@@ -62,8 +68,12 @@ func (u *UI) handleNewEvents(evs []tapo.Event) {
 		e := mine[0]
 		open = func() { u.OpenEvent(e) }
 	}
+	gen := u.signGen
 	onClick := func() {
 		u.post(func() {
+			if gen != u.signGen { // clicked after signing out (or into another account)
+				return
+			}
 			if u.d.Raise != nil {
 				u.d.Raise()
 			}

@@ -158,11 +158,16 @@ func TestSnapshot_RefusesHTTP(t *testing.T) {
 
 func TestClipURL(t *testing.T) {
 	s := &Session{Token: "tok"}
-	if got := ClipURL(&Clip{StreamURL: "https://v.example/y/stream.m3u8"}, s); got != "https://v.example/y/stream.m3u8?token=tok" {
-		t.Fatalf("plain: %s", got)
+	if got, err := ClipURL(&Clip{StreamURL: "https://v.example/y/stream.m3u8"}, s); err != nil || got != "https://v.example/y/stream.m3u8?token=tok" {
+		t.Fatalf("plain: %s %v", got, err)
 	}
-	if got := ClipURL(&Clip{StreamURL: "https://v.example/y?a=1"}, s); got != "https://v.example/y?a=1&token=tok" {
-		t.Fatalf("query: %s", got)
+	if got, err := ClipURL(&Clip{StreamURL: "https://v.example/y?a=1"}, s); err != nil || got != "https://v.example/y?a=1&token=tok" {
+		t.Fatalf("query: %s %v", got, err)
+	}
+	for _, bad := range []string{"http://v.example/y.m3u8", "file:///etc/passwd", "concat:a|b"} {
+		if got, err := ClipURL(&Clip{StreamURL: bad}, s); err == nil {
+			t.Fatalf("%q accepted as %q: the token must only go over https", bad, got)
+		}
 	}
 }
 

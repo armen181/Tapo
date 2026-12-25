@@ -13,18 +13,35 @@ import (
 type recorder struct {
 	mu    sync.Mutex
 	calls [][]string
+	cmds  []*exec.Cmd
 	out   string // what the fake command prints
+	block bool   // the fake command waits (an unclicked notification)
 }
 
 func (r *recorder) run(name string, args ...string) *exec.Cmd {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.calls = append(r.calls, append([]string{name}, args...))
-	out := r.out
-	r.mu.Unlock()
-	if out != "" {
-		return exec.Command("echo", out)
+	var c *exec.Cmd
+	switch {
+	case r.block:
+		c = exec.Command("sleep", "2")
+	case r.out != "":
+		c = exec.Command("echo", r.out)
+	default:
+		c = exec.Command("true")
 	}
-	return exec.Command("true")
+	r.cmds = append(r.cmds, c)
+	return c
+}
+
+func envOf(c *exec.Cmd, key string) (string, bool) {
+	for _, kv := range c.Env {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 func found(name string) (string, error) { return "/usr/bin/" + name, nil }
@@ -35,11 +52,17 @@ const evil = `Bob's "cam" $(rm -rf ~)`
 func TestNotify_Linux(t *testing.T) {
 	r := &recorder{}
 	n := New("linux", r.run, found)
-	if err := n.Show("Motion at Padest", "21:36", nil); err != nil {
+	if err := n.Show("Motion at Padest", "21:36", func() {}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/usr/bin/notify-send", "-a", "Tapo Viewer", "--action=default=Open", "--wait", "--", "Motion at Padest", "21:36"}
-	if len(r.calls) != 1 || !slices.Equal(r.calls[0], want) {
+	if err := n.Show("Motion at Padest", "21:36", nil); err != nil { // no click handler: nothing to wait for
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"/usr/bin/notify-send", "-a", "Tapo Viewer", "--action=default=Open", "--wait", "--", "Motion at Padest", "21:36"},
+		{"/usr/bin/notify-send", "-a", "Tapo Viewer", "--", "Motion at Padest", "21:36"},
+	}
+	if len(r.calls) != 2 || !slices.Equal(r.calls[0], want[0]) || !slices.Equal(r.calls[1], want[1]) {
 		t.Fatalf("argv %q\nwant %q", r.calls, want)
 	}
 }
@@ -69,8 +92,11 @@ func TestNotify_Windows(t *testing.T) {
 		t.Fatalf("argv %q", c)
 	}
 	script := c[len(c)-1]
-	if !strings.Contains(script, "CreateTextNode('Motion at Padest')") || !strings.Contains(script, "CreateTextNode('21:36')") || !strings.Contains(script, "ToastNotificationManager") {
+	if !strings.Contains(script, "CreateTextNode($env:TAPO_NOTIFY_TITLE)") || !strings.Contains(script, "CreateTextNode($env:TAPO_NOTIFY_BODY)") || !strings.Contains(script, "ToastNotificationManager") {
 		t.Fatalf("script %s", script)
+	}
+	if v, _ := envOf(r.cmds[0], "TAPO_NOTIFY_TITLE"); v != "Motion at Padest" {
+		t.Fatalf("title passed as %q", v)
 	}
 }
 
@@ -80,30 +106,60 @@ func TestNotify_Mac(t *testing.T) {
 	if err := n.Show("Motion at Padest", "21:36", nil); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/usr/bin/osascript", "-e", `display notification "21:36" with title "Motion at Padest"`}
+	want := []string{"/usr/bin/osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", "Motion at Padest", "21:36"}
 	if !slices.Equal(r.calls[0], want) {
 		t.Fatalf("argv %q", r.calls[0])
 	}
 }
 
 func TestNotify_Escaping(t *testing.T) {
+	for _, name := range []string{evil, "x’+(Start-Process calc)+’", "Mom‘s ‚room‛"} {
+		r := &recorder{}
+		if err := New("linux", r.run, found).Show(name, "x", nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.calls[0][len(r.calls[0])-2]; got != name { // its own argument; no shell sees it
+			t.Fatalf("linux title %q", got)
+		}
+		r = &recorder{}
+		_ = New("windows", r.run, found).Show(name, "line1\nline2", nil)
+		script := r.calls[0][len(r.calls[0])-1]
+		if strings.Contains(script, name) || strings.Contains(script, "calc") || strings.Contains(script, "Mom") {
+			t.Fatalf("a camera name reached the PowerShell script: %s", script)
+		}
+		if v, _ := envOf(r.cmds[0], "TAPO_NOTIFY_TITLE"); v != name {
+			t.Fatalf("windows title %q, want %q", v, name)
+		}
+		r = &recorder{}
+		_ = New("darwin", r.run, found).Show(name, `back\slash`, nil)
+		if got := r.calls[0][len(r.calls[0])-2]; got != name {
+			t.Fatalf("mac title %q: passed as an argument, never inside the script", got)
+		}
+	}
+}
+
+func TestNotify_LinuxBodyMarkup(t *testing.T) {
 	r := &recorder{}
-	if err := New("linux", r.run, found).Show(evil, "x", nil); err != nil {
-		t.Fatal(err)
+	_ = New("linux", r.run, found).Show("Motion at A&B", "cam <1> & co", nil)
+	if got := r.calls[0][len(r.calls[0])-1]; got != "cam &lt;1&gt; &amp; co" {
+		t.Fatalf("body %q: notify-send reads the body as markup", got)
 	}
-	if got := r.calls[0][6]; got != evil { // its own argument; no shell sees it
-		t.Fatalf("linux title %q", got)
+}
+
+func TestNotify_WaitingCapped(t *testing.T) {
+	r := &recorder{block: true}
+	n := New("linux", r.run, found)
+	for i := 0; i < 5; i++ {
+		_ = n.Show("Motion", "x", func() {})
 	}
-	r = &recorder{}
-	_ = New("windows", r.run, found).Show(evil, "line1\nline2", nil)
-	script := r.calls[0][len(r.calls[0])-1]
-	if !strings.Contains(script, `CreateTextNode('Bob''s "cam" $(rm -rf ~)')`) || !strings.Contains(script, "CreateTextNode('line1 line2')") {
-		t.Fatalf("windows script %s", script)
+	waiting := 0
+	for _, c := range r.calls {
+		if slices.Contains(c, "--wait") {
+			waiting++
+		}
 	}
-	r = &recorder{}
-	_ = New("darwin", r.run, found).Show(evil, `back\slash`, nil)
-	if got := r.calls[0][2]; got != `display notification "back\\slash" with title "Bob's \"cam\" $(rm -rf ~)"` {
-		t.Fatalf("mac script %s", got)
+	if waiting > maxWaiting {
+		t.Fatalf("%d notify-send processes kept waiting, want at most %d", waiting, maxWaiting)
 	}
 }
 

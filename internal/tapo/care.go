@@ -212,13 +212,18 @@ func decrypt(m Media, data []byte) ([]byte, error) {
 	return nil, fmt.Errorf("tapo: snapshot: unknown encryption %q", m.Method)
 }
 
-// ClipURL is the clip's playlist URL with the session token (FFmpeg input;
-// never log it).
-func ClipURL(cl *Clip, s *Session) string {
-	if strings.Contains(cl.StreamURL, "?") {
-		return cl.StreamURL + "&token=" + s.Token
+// ClipURL is the address FFmpeg plays a clip from: its stream URL with the
+// session token added. The token only ever goes over https, so any other
+// address (http, file:, FFmpeg's own protocols) is refused.
+func ClipURL(cl *Clip, s *Session) (string, error) {
+	u, err := url.Parse(cl.StreamURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", errors.New("tapo: clip address is not https")
 	}
-	return cl.StreamURL + "?token=" + s.Token
+	if u.RawQuery != "" {
+		return cl.StreamURL + "&token=" + s.Token, nil
+	}
+	return cl.StreamURL + "?token=" + s.Token, nil
 }
 
 // KindLabel names an event for people: Person when a person was detected,

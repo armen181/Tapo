@@ -127,6 +127,9 @@ func (c *Clip) Position() time.Duration {
 
 func (c *Clip) positionLocked() time.Duration {
 	p := c.start + time.Duration(float64(c.shown)/c.fps*float64(time.Second))
+	if c.dur <= 0 { // length unknown: nothing to cap at
+		return p
+	}
 	return min(p, c.dur)
 }
 

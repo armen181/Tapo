@@ -108,6 +108,7 @@ type UI struct {
 	ev         eventView
 	newEvents  int  // events since the Events screen was last opened
 	alertsOn   bool // the alert poller runs
+	signGen    int  // bumped on sign-out: old polls and notification clicks are ignored
 	camFeed    Feed
 	camList    widget.List
 	cards      map[string]*widget.Clickable

@@ -105,6 +105,7 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 func (u *UI) SignOut() {
 	u.bar.menuOpen = false
 	u.stopAlerts()
+	u.signGen++
 	u.newEvents = 0
 	if email := u.d.Account.Status().Email; email != "" {
 		u.signin.email.SetText(email) // most likely the account signing in again

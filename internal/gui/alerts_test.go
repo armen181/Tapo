@@ -119,3 +119,49 @@ func TestControls_AlertsSwitchSaved(t *testing.T) {
 		t.Fatal("other cameras' alerts changed")
 	}
 }
+
+func TestAlerts_KeepLoadedEvents(t *testing.T) {
+	u, a, al, _, _ := alertsUI(t)
+	fe := &fakeEvents{events: someEvents(40)}
+	u.d.Events = func() Events { return fe }
+	u.ShowEvents()
+	u.Drain()
+	u.loadMoreEvents()
+	u.Drain()
+	n := len(u.evs.items)
+	fresh := evAt("new", a.cams[0].DeviceID, "Padest", "MOTION")
+	fresh.Time = evNow.Add(time.Minute)
+	fe.mu.Lock()
+	fe.events = append([]tapo.Event{fresh}, fe.events...)
+	fe.mu.Unlock()
+	al.onNew([]tapo.Event{fresh})
+	u.Drain()
+	if len(u.evs.items) != n+1 || u.evs.items[0].ID != "new" {
+		t.Fatalf("items %d (was %d), first %s: new events go on top, loaded pages stay", len(u.evs.items), n, u.evs.items[0].ID)
+	}
+}
+
+func TestAlerts_IgnoredAfterSignOut(t *testing.T) {
+	u, a, al, notes, _ := alertsUI(t)
+	onNew := al.onNew
+	u.SignOut()
+	u.Drain()
+	onNew([]tapo.Event{evAt("1", a.cams[0].DeviceID, "Padest", "MOTION")}) // a poll still in flight
+	u.Drain()
+	if len(*notes) != 0 || u.newEvents != 0 {
+		t.Fatalf("notes %d badge %d after signing out", len(*notes), u.newEvents)
+	}
+}
+
+func TestAlerts_ClickAfterSignOutIgnored(t *testing.T) {
+	u, a, al, notes, _ := alertsUI(t)
+	al.onNew([]tapo.Event{evAt("1", a.cams[0].DeviceID, "Padest", "MOTION")})
+	u.Drain()
+	u.SignOut()
+	u.Drain()
+	(*notes)[0].onClick() // still in the notification centre
+	u.Drain()
+	if u.Screen() != ScreenSignIn {
+		t.Fatalf("screen %v: an old notification opened an event while signed out", u.Screen())
+	}
+}

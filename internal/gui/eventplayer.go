@@ -45,6 +45,16 @@ type eventView struct {
 
 // OpenEvent shows one event: its clip, or its picture.
 func (u *UI) OpenEvent(e tapo.Event) {
+	if u.screen != ScreenEvents {
+		u.evs.stale = true // not opened from the list: reload it on the way back
+	}
+	if u.screen == ScreenEvent { // another event, e.g. from a notification
+		u.leaveEvent()
+		u.ev.e = e
+		u.enterEvent()
+		u.redraw()
+		return
+	}
 	u.ev.e = e
 	u.setScreen(ScreenEvent)
 }

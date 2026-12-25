@@ -79,3 +79,23 @@ func TestClip_ErrorHidesURL(t *testing.T) {
 		t.Fatalf("error %v: must not show the clip's address", err)
 	}
 }
+
+func TestClip_NoDuration(t *testing.T) {
+	ffmpeg := ffmpegOrSkip(t)
+	srv := clipServer(t)
+	c := NewClip(ffmpeg, srv.URL+"/clip.ts", 0, func() {}) // the API gave no length
+	defer c.Close()
+	c.Play()
+	eventually(t, 5*time.Second, "playing", func() bool { return c.State() == ClipPlaying })
+	time.Sleep(time.Second)
+	c.Pause()
+	at := c.Position()
+	if at < 500*time.Millisecond {
+		t.Fatalf("position %v: it must not be capped at an unknown length", at)
+	}
+	c.Play()
+	eventually(t, 5*time.Second, "playing again", func() bool { return c.State() == ClipPlaying })
+	if p := c.Position(); p < at {
+		t.Fatalf("resumed at %v, before %v (restarted from the beginning)", p, at)
+	}
+}

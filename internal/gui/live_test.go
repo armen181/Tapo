@@ -367,7 +367,11 @@ func TestLive_Events(t *testing.T) {
 		if e.Clip == nil {
 			continue
 		}
-		c := video.NewClip(ffmpeg, tapo.ClipURL(e.Clip, acc.Keeper().Session()), e.Clip.Duration, nil)
+		u, err := tapo.ClipURL(e.Clip, acc.Keeper().Session())
+		if err != nil {
+			t.Fatalf("clip address: %v", err)
+		}
+		c := video.NewClip(ffmpeg, u, e.Clip.Duration, nil)
 		c.Play()
 		deadline := time.Now().Add(20 * time.Second)
 		for c.State() != video.ClipPlaying && c.State() != video.ClipFailed && time.Now().Before(deadline) {

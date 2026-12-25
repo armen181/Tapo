@@ -1,8 +1,12 @@
 package gui
 
 import (
+	"context"
+	"errors"
+	"image"
 	"image/color"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,16 +103,26 @@ func TestEventsScreen_SnapshotsLazyBounded(t *testing.T) {
 	fe.snapGate = make(chan struct{})
 	u.ShowEvents()
 	u.Drain()
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 3; i++ {
 		frame(u, 1280, 800)
 	}
 	fe.mu.Lock()
-	asked, flight := len(fe.snaps), fe.maxFlight
+	early := len(fe.snaps)
 	fe.mu.Unlock()
 	close(fe.snapGate)
+	for i := 0; i < 10; i++ { // pictures arrive; the rows on screen are done
+		u.Drain()
+		frame(u, 1280, 800)
+	}
 	u.Drain()
-	if asked == 0 || asked > maxSnapLoads || flight > maxSnapLoads {
-		t.Fatalf("pictures asked %d, at once %d: only visible rows, at most %d at a time", asked, flight, maxSnapLoads)
+	fe.mu.Lock()
+	asked, flight := len(fe.snaps), fe.maxFlight
+	fe.mu.Unlock()
+	if early > maxSnapLoads || flight > maxSnapLoads {
+		t.Fatalf("%d asked before any answered, %d at once: at most %d at a time", early, flight, maxSnapLoads)
+	}
+	if asked == 0 || asked > 12 {
+		t.Fatalf("%d of 30 pictures asked for: only the rows on screen (about 7) should load", asked)
 	}
 }
 
@@ -190,4 +204,35 @@ func TestScreens_Events(t *testing.T) {
 	u.setEventFilter("varot_durs-id") // no events for it
 	u.Drain()
 	shoot(t, u, 1280, 800, "events-empty")
+}
+
+func TestEvents_LoadMoreErrorShown(t *testing.T) {
+	u, _, _ := eventsUI(t, 35)
+	u.ShowEvents()
+	u.Drain()
+	u.d.Events = func() Events { return failingEvents{} }
+	u.loadMoreEvents()
+	u.Drain()
+	if !strings.Contains(u.toast, "Couldn't load more events") || len(u.evs.items) != 30 {
+		t.Fatalf("toast %q items %d", u.toast, len(u.evs.items))
+	}
+}
+
+func TestEvents_StaleFilterReset(t *testing.T) {
+	u, _, fe := eventsUI(t, 10)
+	u.evs.filter = "gone-camera-id" // removed, or another account's
+	u.ShowEvents()
+	u.Drain()
+	if u.evs.filter != "" || len(fe.lists) == 0 || fe.lists[len(fe.lists)-1] != nil {
+		t.Fatalf("filter %q lists %v: an unknown camera filter must fall back to all cameras", u.evs.filter, fe.lists)
+	}
+}
+
+type failingEvents struct{}
+
+func (failingEvents) List(context.Context, []string, time.Time, int) ([]tapo.Event, time.Time, error) {
+	return nil, time.Time{}, errors.New("network down")
+}
+func (failingEvents) Snapshot(context.Context, tapo.Event) (image.Image, error) {
+	return nil, errors.New("network down")
 }

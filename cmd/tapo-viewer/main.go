@@ -82,7 +82,11 @@ func main() {
 				return nil
 			}
 			// The clip URL carries the session token: it goes to FFmpeg only.
-			return video.NewClip(feeds.FFmpegPath(), tapo.ClipURL(e.Clip, k.Session()), e.Clip.Duration, func() {
+			u, err := tapo.ClipURL(e.Clip, k.Session())
+			if err != nil {
+				return nil // shown as an event without video
+			}
+			return video.NewClip(feeds.FFmpegPath(), u, e.Clip.Duration, func() {
 				if f := invalidate.Load(); f != nil {
 					(*f)()
 				}

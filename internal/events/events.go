@@ -100,13 +100,17 @@ func (s *Service) fetch(ctx context.Context, cameras []string, start, end time.T
 			if err != nil {
 				return err
 			}
+			added := 0
 			for _, e := range page.Events {
 				if !seen[e.ID] {
 					seen[e.ID] = true
 					out = append(out, e)
+					added++
 				}
 			}
-			if page.Next == "" || len(page.Events) == 0 {
+			// Stop at the end, and if the cursor stops moving or a page
+			// brings nothing new (a server bug would otherwise loop forever).
+			if page.Next == "" || page.Next == from || added == 0 {
 				break
 			}
 			from = page.Next
@@ -196,9 +200,20 @@ type Poller struct {
 	done   chan struct{}
 
 	baseline bool
-	newest   time.Time
-	seen     map[string]bool // events at `newest` already reported
+	mark     time.Time            // the newest event time seen (server clock)
+	seen     map[string]time.Time // events already seen, by ID → event time
 }
+
+const (
+	// lookback is how far before the newest seen event each poll looks
+	// again: an event can appear after a newer one (cameras upload at
+	// different speeds), and it must still alert.
+	lookback = 5 * time.Minute
+	// pollTimeout bounds one poll, so a hung request can't stop polling.
+	pollTimeout = 30 * time.Second
+	// pollMax caps the events one poll reads.
+	pollMax = 200
+)
 
 // Poller returns a stopped poller calling onNew (oldest first) with events
 // that appear after its first poll.
@@ -244,41 +259,56 @@ func (p *Poller) run(ctx context.Context, done chan struct{}) {
 }
 
 func (p *Poller) poll(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
 	if !p.baseline {
+		// The first poll alerts nothing: it notes the newest event (in the
+		// server's clock) and every event in the lookback window before it.
 		evs, _, err := p.s.List(ctx, nil, time.Time{}, 1)
 		if err != nil {
 			return // try again next time; never alert on old events
 		}
-		p.newest, p.seen = p.s.now(), map[string]bool{}
+		mark := p.s.now()
 		if len(evs) > 0 {
-			p.newest = evs[0].Time
-			p.seen[evs[0].ID] = true
+			mark = evs[0].Time
+		}
+		recent, err := p.s.fetch(ctx, nil, mark.Add(-lookback), p.s.now(), pollMax)
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		p.mark, p.seen = mark, map[string]time.Time{}
+		for _, e := range append(evs, recent...) {
+			p.note(e)
 		}
 		p.baseline = true
 		return
 	}
-	evs, err := p.s.fetch(ctx, nil, p.newest, p.s.now(), 200)
+	evs, err := p.s.fetch(ctx, nil, p.mark.Add(-lookback), p.s.now(), pollMax)
 	if err != nil || ctx.Err() != nil {
 		return
 	}
 	var fresh []tapo.Event
 	for _, e := range evs {
-		if !p.seen[e.ID] && !e.Time.Before(p.newest) {
+		if _, ok := p.seen[e.ID]; !ok {
 			fresh = append(fresh, e)
+		}
+		p.note(e)
+	}
+	for id, t := range p.seen { // forget what no poll can return again
+		if t.Before(p.mark.Add(-2 * lookback)) {
+			delete(p.seen, id)
 		}
 	}
 	if len(fresh) == 0 {
 		return
 	}
 	sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Time.Before(fresh[j].Time) })
-	last := fresh[len(fresh)-1].Time
-	if last.After(p.newest) {
-		p.newest, p.seen = last, map[string]bool{}
-	}
-	for _, e := range fresh {
-		if e.Time.Equal(p.newest) {
-			p.seen[e.ID] = true
-		}
-	}
 	p.onNew(fresh)
+}
+
+func (p *Poller) note(e tapo.Event) {
+	p.seen[e.ID] = e.Time
+	if e.Time.After(p.mark) {
+		p.mark = e.Time
+	}
 }

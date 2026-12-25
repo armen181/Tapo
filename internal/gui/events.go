@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"sort"
 	"time"
 
 	"gioui.org/font"
@@ -11,7 +12,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -29,12 +29,14 @@ const (
 	eventPage    = 30
 	maxSnapLoads = 4  // pictures downloading at once
 	maxSnaps     = 80 // pictures kept by the screen
+	snapRetry    = 30 * time.Second
 )
 
 type snapState struct {
 	img             image.Image
 	loading, failed bool
-	used            int // frame it was last drawn in
+	failedAt        time.Time // a failed picture is tried again after snapRetry
+	used            int       // frame it was last drawn in
 }
 
 // eventsView is the Events screen.
@@ -44,6 +46,7 @@ type eventsView struct {
 	before   time.Time
 	more     bool
 	loading  bool
+	stale    bool // reload on entering (new events, or an event opened from elsewhere)
 	err      error
 	gen      int
 	filter   string // device id, "" for all cameras
@@ -69,7 +72,13 @@ func (u *UI) initEvents() {
 	u.evs.snaps = map[string]*snapState{}
 	u.onEnter[ScreenEvents] = func() {
 		u.newEvents = 0
-		if u.lastScreen != ScreenEvent { // back from a clip: keep the list
+		v := &u.evs
+		if v.filter != "" && !u.knownCamera(v.filter) { // removed, or another account's
+			v.filter = ""
+			v.stale = true
+		}
+		// Back from the list's own clip, the list stays as it was.
+		if u.lastScreen != ScreenEvent || v.stale || (len(v.items) == 0 && !v.loading) {
 			u.reloadEvents()
 		}
 	}
@@ -87,12 +96,59 @@ func (u *UI) eventCameras() []string {
 	return []string{u.evs.filter}
 }
 
+func (u *UI) knownCamera(id string) bool {
+	for _, d := range u.d.Account.Cameras() {
+		if d.DeviceID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // reloadEvents loads the newest events again (entering, filter change).
 func (u *UI) reloadEvents() {
 	v := &u.evs
 	v.gen++
+	v.stale = false
 	v.items, v.ids, v.before, v.more, v.err = nil, map[string]bool{}, time.Time{}, false, nil
+	for id, st := range v.snaps { // pictures that failed get another try
+		if st.failed {
+			delete(v.snaps, id)
+		}
+	}
 	u.loadEvents()
+}
+
+// addNewestEvents puts events newer than the list on top, keeping the
+// pages already loaded and the scroll position (new alerts while browsing).
+func (u *UI) addNewestEvents() {
+	v := &u.evs
+	src := u.events()
+	if src == nil {
+		return
+	}
+	gen, cams := v.gen, u.eventCameras()
+	u.run(func() func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		got, _, err := src.List(ctx, cams, time.Time{}, eventPage)
+		return func() {
+			if gen != v.gen || err != nil {
+				return
+			}
+			added := false
+			for _, e := range got {
+				if !v.ids[e.ID] {
+					v.ids[e.ID] = true
+					v.items = append(v.items, e)
+					added = true
+				}
+			}
+			if added {
+				sort.SliceStable(v.items, func(i, j int) bool { return v.items[i].Time.After(v.items[j].Time) })
+			}
+		}
+	})
 }
 
 func (u *UI) loadMoreEvents() {
@@ -119,6 +175,9 @@ func (u *UI) loadEvents() {
 			}
 			v.loading, v.err = false, err
 			if err != nil {
+				if len(v.items) > 0 { // the list stays; say why no more came
+					u.toastFor("Couldn't load more events: "+friendly(err), 5*time.Second)
+				}
 				return
 			}
 			for _, e := range got {
@@ -149,6 +208,9 @@ func (u *UI) eventSnap(e tapo.Event) image.Image {
 		v.snaps[e.ID] = st
 	}
 	st.used = v.frameNo
+	if st.failed && u.d.Now().Sub(st.failedAt) >= snapRetry {
+		st.failed = false // e.g. the network is back, or the picture uploaded
+	}
 	if st.img != nil || st.loading || st.failed || v.inflight >= maxSnapLoads {
 		return st.img
 	}
@@ -165,6 +227,9 @@ func (u *UI) eventSnap(e tapo.Event) image.Image {
 		return func() {
 			v.inflight--
 			st.loading, st.img, st.failed = false, img, err != nil
+			if st.failed {
+				st.failedAt = u.d.Now()
+			}
 			u.trimSnaps()
 		}
 	})
@@ -185,6 +250,7 @@ func (u *UI) trimSnaps() {
 			return
 		}
 		delete(v.snaps, id)
+		delete(u.thumbs, "event:"+id) // its decoded and converted copies too
 	}
 }
 
@@ -468,5 +534,3 @@ func (u *UI) snapBox(gtx layout.Context, e tapo.Event, w, h unit.Dp) layout.Dime
 	widget.Image{Src: u.thumbCache("event:" + e.ID).get(img), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 	return layout.Dimensions{Size: size}
 }
-
-var _ = text.Start
