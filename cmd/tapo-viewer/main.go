@@ -14,6 +14,7 @@ import (
 
 	"tapo-go/internal/account"
 	"tapo-go/internal/gui"
+	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
@@ -69,7 +70,7 @@ func main() {
 // feedsAdapter makes *video.Feeds satisfy gui.Feeds.
 type feedsAdapter struct{ *video.Feeds }
 
-func (a feedsAdapter) Get(d tapo.Device) gui.Feed { return a.Feeds.Get(d) }
+func (a feedsAdapter) Get(d tapo.Device, q relay.Quality) gui.Feed { return a.Feeds.Get(d, q) }
 
 func userDir(f func() (string, error)) string {
 	if d, err := f(); err == nil {

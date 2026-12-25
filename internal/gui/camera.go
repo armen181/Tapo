@@ -16,6 +16,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"tapo-go/internal/relay"
 	"tapo-go/internal/video"
 )
 
@@ -27,7 +28,7 @@ type cameraView struct {
 func (u *UI) initCamera() {
 	u.onEnter[ScreenCamera] = func() {
 		if d, ok := u.device(u.cameraID); ok {
-			u.camFeed = u.d.Feeds.Get(d)
+			u.camFeed = u.d.Feeds.Get(d, u.cameraQuality(d.DeviceID))
 			u.camFeed.Acquire()
 		}
 	}
@@ -181,4 +182,12 @@ func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small
 			)
 		}
 	})
+}
+
+// cameraQuality is the camera view's quality for a camera (default HD).
+func (u *UI) cameraQuality(id string) relay.Quality {
+	if q := u.d.Settings.Quality[id]; q != "" {
+		return relay.Quality(q)
+	}
+	return relay.QualityHD
 }

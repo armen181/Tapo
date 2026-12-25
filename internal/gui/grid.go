@@ -15,6 +15,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
 )
 
@@ -36,8 +37,8 @@ type gridView struct {
 
 // gridCells assigns cameras to the (up to) 4 cells: saved ids that still
 // exist keep their cell; the others take the first unused cameras in order.
-func gridCells(cams []tapo.Device, saved []string) []tapo.Device {
-	n := min(gridSize, len(cams))
+func gridCells(cams []tapo.Device, saved []string, n int) []tapo.Device {
+	n = min(n, len(cams))
 	out := make([]tapo.Device, n)
 	filled := make([]bool, n)
 	used := map[string]bool{}
@@ -71,7 +72,7 @@ func (u *UI) initGrid() {
 	u.grid.open = -1
 	u.onEnter[ScreenGrid] = func() {
 		g := &u.grid
-		g.cells = gridCells(u.d.Account.Cameras(), u.d.Settings.Grid)
+		g.cells = gridCells(u.d.Account.Cameras(), u.d.Settings.Grid, gridSize)
 		g.feeds = make([]Feed, len(g.cells))
 		g.start, g.open = u.d.Now(), -1
 		u.gridTick()
@@ -100,7 +101,7 @@ func (u *UI) gridTick() time.Time {
 		}
 		due := g.start.Add(gridStartDelay(i))
 		if !now.Before(due) {
-			g.feeds[i] = u.d.Feeds.Get(d)
+			g.feeds[i] = u.d.Feeds.Get(d, relay.QualitySD)
 			g.feeds[i].Acquire()
 		} else if next.IsZero() || due.Before(next) {
 			next = due
@@ -121,7 +122,7 @@ func (u *UI) pickGridCamera(i int, id string) {
 		g.feeds[i].Release()
 	}
 	g.cells[i] = d
-	g.feeds[i] = u.d.Feeds.Get(d)
+	g.feeds[i] = u.d.Feeds.Get(d, relay.QualitySD)
 	g.feeds[i].Acquire()
 	saved := make([]string, len(g.cells))
 	for j, c := range g.cells {

@@ -14,6 +14,7 @@ import (
 	"gioui.org/widget/material"
 
 	"tapo-go/internal/account"
+	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
 )
@@ -36,9 +37,9 @@ type Feed interface {
 	Status() video.Status
 }
 
-// Feeds gives each camera's feed.
+// Feeds gives each camera's feed at a quality.
 type Feeds interface {
-	Get(d tapo.Device) Feed
+	Get(d tapo.Device, q relay.Quality) Feed
 }
 
 // Deps is everything the UI talks to.

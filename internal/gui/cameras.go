@@ -14,6 +14,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
 )
 
@@ -182,7 +183,7 @@ func (u *UI) cameraCard(gtx layout.Context, d tapo.Device) layout.Dimensions {
 // thumbnail fills the area with the camera's last frame, or a placeholder.
 func (u *UI) thumbnail(gtx layout.Context, d tapo.Device) {
 	size := gtx.Constraints.Max
-	img := u.d.Feeds.Get(d).Thumbnail()
+	img := u.d.Feeds.Get(d, relay.QualitySD).Thumbnail()
 	if img == nil {
 		paint.FillShape(gtx.Ops, rgb(0x14171B), clip.Rect{Max: size}.Op())
 		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

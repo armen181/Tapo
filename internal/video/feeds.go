@@ -5,12 +5,13 @@ import (
 	"sync"
 
 	"tapo-go/internal/hub"
+	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
 )
 
-// HubSource gives a camera's hub (nil when signed out).
+// HubSource gives a camera's hub at a quality (nil when signed out).
 type HubSource interface {
-	Hub(d tapo.Device) *hub.Hub
+	HubAt(d tapo.Device, q relay.Quality) *hub.Hub
 }
 
 // Feeds keeps one Feed per camera.
@@ -43,11 +44,12 @@ func (fs *Feeds) SetFFmpeg(path string) {
 	fs.mu.Unlock()
 }
 
-// Get returns the camera's feed, creating it on first use.
-func (fs *Feeds) Get(d tapo.Device) *Feed {
+// Get returns the camera's feed at quality q, creating it on first use.
+func (fs *Feeds) Get(d tapo.Device, q relay.Quality) *Feed {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	if f, ok := fs.feeds[d.DeviceID]; ok {
+	key := d.DeviceID + "|" + string(q)
+	if f, ok := fs.feeds[key]; ok {
 		return f
 	}
 	thumb := ""
@@ -55,7 +57,7 @@ func (fs *Feeds) Get(d tapo.Device) *Feed {
 		thumb = filepath.Join(fs.thumbDir, d.DeviceID+".jpg")
 	}
 	f := NewFeed(FeedConfig{
-		Hub: func() *hub.Hub { return fs.src.Hub(d) },
+		Hub: func() *hub.Hub { return fs.src.HubAt(d, q) },
 		FFmpeg: func() string {
 			fs.mu.Lock()
 			defer fs.mu.Unlock()
@@ -71,7 +73,7 @@ func (fs *Feeds) Get(d tapo.Device) *Feed {
 		},
 		ThumbPath: thumb,
 	})
-	fs.feeds[d.DeviceID] = f
+	fs.feeds[key] = f
 	return f
 }
 

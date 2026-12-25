@@ -61,15 +61,15 @@ func renewing(k *store.Keeper, negotiate func(context.Context, *tapo.Session) (*
 	}
 }
 
-// NewManager builds one hub per camera, wired to the real relay.
-func NewManager(k *store.Keeper, o ManagerOptions) *hub.Manager {
+// NewManager builds one hub per camera at quality q, wired to the relay.
+func NewManager(k *store.Keeper, o ManagerOptions, q relay.Quality) *hub.Manager {
 	neg := o.negotiator()
 	return hub.NewManager(func(d tapo.Device) *hub.Hub {
 		name := d.Name()
 		return hub.New(hub.Config{
 			Name: name,
 			Negotiate: renewing(k, func(ctx context.Context, s *tapo.Session) (*relay.StreamInfo, error) {
-				return neg.StreamInfo(ctx, s, d)
+				return neg.StreamInfo(ctx, s, d, q)
 			}),
 			Dial: func(ctx context.Context, info *relay.StreamInfo, onVideo func([]byte, bool)) (hub.Upstream, error) {
 				opt := o.DialOptions(name)

@@ -8,7 +8,9 @@ import (
 
 // Settings persist between runs (spec: <UserConfigDir>/tapo-go/settings.json).
 type Settings struct {
-	Grid []string `json:"grid"` // device ids of the grid cells
+	Grid       []string          `json:"grid"`              // device ids of the grid cells
+	GridLayout int               `json:"gridLayout"`        // 1, 4 or 9 cells
+	Quality    map[string]string `json:"quality,omitempty"` // device id → "HD" / "VGA"
 
 	path string
 }
@@ -20,6 +22,12 @@ func LoadSettings(path string) *Settings {
 		if json.Unmarshal(raw, s) != nil {
 			*s = Settings{path: path}
 		}
+	}
+	if s.GridLayout != 1 && s.GridLayout != 4 && s.GridLayout != 9 {
+		s.GridLayout = 4
+	}
+	if s.Quality == nil {
+		s.Quality = map[string]string{}
 	}
 	return s
 }

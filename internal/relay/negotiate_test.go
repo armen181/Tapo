@@ -28,7 +28,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func testNegotiator(srv *httptest.Server) *Negotiator {
-	return &Negotiator{HTTP: srv.Client(), BaseURL: func(string) string { return srv.URL }, Calls: 2, Pause: 0, Resolution: "VGA"}
+	return &Negotiator{HTTP: srv.Client(), BaseURL: func(string) string { return srv.URL }, Calls: 2, Pause: 0}
 }
 
 func TestRegion(t *testing.T) {
@@ -81,7 +81,7 @@ func TestStreamInfo_RequestShape(t *testing.T) {
 		}})
 	}))
 	defer srv.Close()
-	info, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice)
+	info, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice, QualitySD)
 	if err != nil {
 		t.Fatalf("StreamInfo: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestStreamInfo_RequestShape(t *testing.T) {
 	want := StreamInfo{
 		URL:  "https://relay.example:443/relayservice?deviceid=D1&type=video",
 		Host: "relay.example:443", Path: "/relayservice?deviceid=D1&type=video",
-		AuthToken: "tok", ClientUUID: "T-1", ClientModel: "C200",
+		AuthToken: "tok", ClientUUID: "T-1", ClientModel: "C200", Quality: QualitySD,
 	}
 	if *info != want {
 		t.Fatalf("info =\n %+v\nwant\n %+v", *info, want)
@@ -108,7 +108,7 @@ func TestStreamInfo_UsesLastAnswer(t *testing.T) {
 		writeJSON(w, map[string]any{"error_code": 0, "result": map[string]any{"relayUrl": u}})
 	}))
 	defer srv.Close()
-	info, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice)
+	info, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice, QualitySD)
 	if err != nil || info.Host != "b.example" {
 		t.Fatalf("info = %+v %v", info, err)
 	}
@@ -119,7 +119,7 @@ func TestStreamInfo_BussinessURLFallback(t *testing.T) {
 		writeJSON(w, map[string]any{"error_code": 0, "data": map[string]any{"relayBussinessUrl": "https://c.example/r?y=1"}})
 	}))
 	defer srv.Close()
-	info, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice)
+	info, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice, QualitySD)
 	if err != nil || info.URL != "https://c.example/r?y=1" {
 		t.Fatalf("info = %+v %v", info, err)
 	}
@@ -130,7 +130,7 @@ func TestStreamInfo_APIError(t *testing.T) {
 		writeJSON(w, map[string]any{"error_code": -1100, "msg": "invalid params"})
 	}))
 	defer srv.Close()
-	_, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice)
+	_, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice, QualitySD)
 	var apiErr *tapo.APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != -1100 {
 		t.Fatalf("err = %v", err)
@@ -142,7 +142,7 @@ func TestStreamInfo_NoURL(t *testing.T) {
 		writeJSON(w, map[string]any{"error_code": 0, "result": map[string]any{}})
 	}))
 	defer srv.Close()
-	_, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice)
+	_, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice, QualitySD)
 	if err == nil || !strings.Contains(err.Error(), "relayUrl") {
 		t.Fatalf("err = %v", err)
 	}
@@ -158,8 +158,23 @@ func TestStreamInfo_CancelDuringPause(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
 	start := time.Now()
-	_, err := n.StreamInfo(ctx, testSession, testDevice)
+	_, err := n.StreamInfo(ctx, testSession, testDevice, QualitySD)
 	if !errors.Is(err, context.Canceled) || time.Since(start) > time.Second {
 		t.Fatalf("err = %v after %v", err, time.Since(start))
+	}
+}
+
+func TestStreamInfo_Quality(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got, _ = body["resolution"].(string)
+		writeJSON(w, map[string]any{"error_code": 0, "result": map[string]any{"relayUrl": "https://r.example/x?y=1"}})
+	}))
+	defer srv.Close()
+	info, err := testNegotiator(srv).StreamInfo(context.Background(), testSession, testDevice, QualityHD)
+	if err != nil || got != "HD" || info.Quality != QualityHD {
+		t.Fatalf("resolution sent %q, info %+v, err %v", got, info, err)
 	}
 }

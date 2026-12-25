@@ -21,10 +21,22 @@ const (
 	StreamSequenceJSON = `{"type": "notification", "params": {"event_type": "stream_sequence"}}`
 )
 
-// PreviewJSON asks the relay to start the live preview.
-func PreviewJSON(seq int) string {
+// Quality selects the camera stream: the relay's resolution names.
+type Quality string
+
+const (
+	QualityHD Quality = "HD"  // main stream
+	QualitySD Quality = "VGA" // sub stream
+)
+
+// PreviewJSON asks the relay to start the live preview at quality q
+// (empty means SD).
+func PreviewJSON(seq int, q Quality) string {
+	if q == "" {
+		q = QualitySD
+	}
 	return `{"type": "request", "seq": ` + strconv.Itoa(seq) +
-		`, "params": {"preview": {"streams": [0, 1], "channels": [0], "resolutions": ["VGA"], "audio": ["default"]}}}`
+		`, "params": {"preview": {"streams": [0, 1], "channels": [0], "resolutions": ["` + string(q) + `"], "audio": ["default"]}}}`
 }
 
 // StopJSON ends the preview so the relay frees the camera right away.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"tapo-go/internal/account"
+	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
@@ -18,7 +19,7 @@ import (
 
 type liveFeeds struct{ *video.Feeds }
 
-func (l liveFeeds) Get(d tapo.Device) Feed { return l.Feeds.Get(d) }
+func (l liveFeeds) Get(d tapo.Device, q relay.Quality) Feed { return l.Feeds.Get(d, q) }
 
 // TestLive_Screens runs the real app logic against the user's cameras
 // (saved keychain sign-in, real relay, real FFmpeg) and screenshots it.
@@ -56,7 +57,7 @@ func TestLive_Screens(t *testing.T) {
 		t.Fatal("no camera named Padest")
 	}
 	u.OpenCamera(padest.DeviceID)
-	f := feeds.Get(padest)
+	f := feeds.Get(padest, relay.QualityHD)
 	deadline := time.Now().Add(30 * time.Second)
 	for f.Status().State != video.Playing {
 		if time.Now().After(deadline) {

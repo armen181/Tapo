@@ -13,6 +13,7 @@ import (
 
 	"tapo-go/internal/hub"
 	"tapo-go/internal/relay"
+	"tapo-go/internal/tapo"
 )
 
 // testUp is a relay session fed from testdata/sample.ts.
@@ -256,4 +257,18 @@ func TestFeed_StallShowsConnecting(t *testing.T) {
 		t.Fatal("the last picture should stay (dimmed) while reconnecting")
 	}
 	eventually(t, 8*time.Second, "playing again after the stall", playing(f))
+}
+
+type hubsByQuality map[relay.Quality]*hub.Hub
+
+func (h hubsByQuality) HubAt(_ tapo.Device, q relay.Quality) *hub.Hub { return h[q] }
+
+func TestFeeds_PerQuality(t *testing.T) {
+	fs := NewFeeds(hubsByQuality{}, "ffmpeg", t.TempDir())
+	defer fs.Close()
+	d := tapo.Device{DeviceID: "D1"}
+	hd, sd := fs.Get(d, relay.QualityHD), fs.Get(d, relay.QualitySD)
+	if hd == sd || fs.Get(d, relay.QualityHD) != hd {
+		t.Fatalf("HD %p SD %p", hd, sd)
+	}
 }

@@ -81,10 +81,19 @@ func TestJSONPart_Extras(t *testing.T) {
 }
 
 func TestPreviewAndStopJSON(t *testing.T) {
-	if got, want := PreviewJSON(3), `{"type": "request", "seq": 3, "params": {"preview": {"streams": [0, 1], "channels": [0], "resolutions": ["VGA"], "audio": ["default"]}}}`; got != want {
+	if got, want := PreviewJSON(3, QualitySD), `{"type": "request", "seq": 3, "params": {"preview": {"streams": [0, 1], "channels": [0], "resolutions": ["VGA"], "audio": ["default"]}}}`; got != want {
 		t.Fatalf("PreviewJSON = %s", got)
 	}
 	if got, want := StopJSON(4), `{"type": "request", "seq": 4, "params": {"stop": "preview"}}`; got != want {
 		t.Fatalf("StopJSON = %s", got)
+	}
+}
+
+func TestPreviewJSON_Quality(t *testing.T) {
+	if got := PreviewJSON(0, QualityHD); !strings.Contains(got, `"resolutions": ["HD"]`) {
+		t.Fatalf("HD preview = %s", got)
+	}
+	if got := PreviewJSON(0, QualitySD); !strings.Contains(got, `"resolutions": ["VGA"]`) {
+		t.Fatalf("SD preview = %s", got)
 	}
 }

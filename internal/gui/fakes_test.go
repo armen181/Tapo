@@ -95,12 +95,13 @@ func (a *fakeAccount) Cameras() []tapo.Device {
 
 // fakeFeed is a Feed with a fixed picture and state.
 type fakeFeed struct {
-	mu       sync.Mutex
-	acquired int
-	released int
-	frame    *image.RGBA
-	thumb    image.Image
-	status   video.Status
+	mu        sync.Mutex
+	qualities []relay.Quality
+	acquired  int
+	released  int
+	frame     *image.RGBA
+	thumb     image.Image
+	status    video.Status
 }
 
 func (f *fakeFeed) Acquire() { f.mu.Lock(); f.acquired++; f.mu.Unlock() }
@@ -136,7 +137,15 @@ type fakeFeeds struct {
 
 func newFakeFeeds() *fakeFeeds { return &fakeFeeds{m: map[string]*fakeFeed{}} }
 
-func (fs *fakeFeeds) Get(d tapo.Device) Feed { return fs.feed(d.DeviceID) }
+// Get ignores the quality for counting (tests look feeds up by camera) but
+// records which qualities were asked for.
+func (fs *fakeFeeds) Get(d tapo.Device, q relay.Quality) Feed {
+	f := fs.feed(d.DeviceID)
+	f.mu.Lock()
+	f.qualities = append(f.qualities, q)
+	f.mu.Unlock()
+	return f
+}
 
 func (fs *fakeFeeds) feed(id string) *fakeFeed {
 	fs.mu.Lock()

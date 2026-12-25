@@ -27,26 +27,25 @@ type StreamInfo struct {
 	AuthToken   string // the login token (the relayToken is rejected)
 	ClientUUID  string
 	ClientModel string
+	Quality     Quality
 }
 
 // Negotiator asks the CIPC API for a relay URL.
 type Negotiator struct {
-	HTTP       *http.Client
-	BaseURL    func(region string) string
-	Calls      int           // requests per negotiation; the last answer wins
-	Pause      time.Duration // pause between requests
-	Resolution string
+	HTTP    *http.Client
+	BaseURL func(region string) string
+	Calls   int           // requests per negotiation; the last answer wins
+	Pause   time.Duration // pause between requests
 }
 
 // NewNegotiator returns a negotiator with the app's defaults: two requests
 // 2 s apart (the first one makes the camera connect to a relay node).
 func NewNegotiator(c *http.Client) *Negotiator {
 	return &Negotiator{
-		HTTP:       c,
-		BaseURL:    func(region string) string { return "https://" + region + "-cipc-api.i.tplinkcloud.com" },
-		Calls:      2,
-		Pause:      2 * time.Second,
-		Resolution: "VGA",
+		HTTP:    c,
+		BaseURL: func(region string) string { return "https://" + region + "-cipc-api.i.tplinkcloud.com" },
+		Calls:   2,
+		Pause:   2 * time.Second,
 	}
 }
 
@@ -65,8 +64,11 @@ func Region(appServerURLV2 string) string {
 
 const requestTimeout = 8 * time.Second
 
-// StreamInfo negotiates a relay pull URL for a live preview of d.
-func (n *Negotiator) StreamInfo(ctx context.Context, s *tapo.Session, d tapo.Device) (*StreamInfo, error) {
+// StreamInfo negotiates a relay pull URL for a live preview of d at quality q.
+func (n *Negotiator) StreamInfo(ctx context.Context, s *tapo.Session, d tapo.Device, q Quality) (*StreamInfo, error) {
+	if q == "" {
+		q = QualitySD
+	}
 	calls := n.Calls
 	if calls < 1 {
 		calls = 1
@@ -80,7 +82,7 @@ func (n *Negotiator) StreamInfo(ctx context.Context, s *tapo.Session, d tapo.Dev
 			case <-time.After(n.Pause):
 			}
 		}
-		u, err := n.request(ctx, s, d)
+		u, err := n.request(ctx, s, d, q)
 		if err != nil {
 			return nil, err
 		}
@@ -101,10 +103,11 @@ func (n *Negotiator) StreamInfo(ctx context.Context, s *tapo.Session, d tapo.Dev
 		AuthToken:   s.Token,
 		ClientUUID:  s.TerminalUUID,
 		ClientModel: model,
+		Quality:     q,
 	}, nil
 }
 
-func (n *Negotiator) request(ctx context.Context, s *tapo.Session, d tapo.Device) (string, error) {
+func (n *Negotiator) request(ctx context.Context, s *tapo.Session, d tapo.Device, q Quality) (string, error) {
 	body, _ := json.Marshal(map[string]any{
 		"deviceId":         d.DeviceID,
 		"deviceType":       d.DeviceType,
@@ -114,7 +117,7 @@ func (n *Negotiator) request(ctx context.Context, s *tapo.Session, d tapo.Device
 		"dataTimeoutCount": 0,
 		"streamType":       0, // preview
 		"preConnection":    0,
-		"resolution":       n.Resolution,
+		"resolution":       string(q),
 	})
 	rctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()

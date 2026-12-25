@@ -143,7 +143,7 @@ func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, err
 	s := &Session{conn: conn, opt: opt, done: make(chan struct{})}
 	s.lastVideo.Store(time.Now().UnixNano())
 	s.parser = Parser{OnStatus: s.onStatus, OnPart: s.onPart, OnVideo: s.onVideo, OnJSON: s.onJSON, OnError: s.onError}
-	first := append(RequestHead(info, opt.LineEnd), JSONPart(PreviewJSON(0))...)
+	first := append(RequestHead(info, opt.LineEnd), JSONPart(PreviewJSON(0, info.Quality))...)
 	if err := s.write(first); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("relay: send request: %w", err)

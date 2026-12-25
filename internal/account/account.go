@@ -36,7 +36,7 @@ type Account struct {
 	keeper  *store.Keeper
 	email   string // cached: Status must never wait on the keeper's renewal lock
 	devices []tapo.Device
-	m       *hub.Manager
+	ms      map[relay.Quality]*hub.Manager // one hub manager per quality
 	saved   bool
 }
 
@@ -102,25 +102,24 @@ func (a *Account) SignIn(ctx context.Context, email, pass string, remember bool)
 
 func (a *Account) set(k *store.Keeper, devices []tapo.Device, saved bool) {
 	a.mu.Lock()
-	old := a.m
+	old := a.ms
 	a.keeper, a.devices, a.saved = k, devices, saved
 	a.email = k.Session().Username
-	a.m = NewManager(k, a.o)
-	a.mu.Unlock()
-	if old != nil {
-		old.Close()
+	a.ms = map[relay.Quality]*hub.Manager{
+		relay.QualityHD: NewManager(k, a.o, relay.QualityHD),
+		relay.QualitySD: NewManager(k, a.o, relay.QualitySD),
 	}
+	a.mu.Unlock()
+	closeAll(old)
 }
 
 // SignOut stops every stream and forgets the saved session.
 func (a *Account) SignOut() error {
 	a.mu.Lock()
-	m := a.m
-	a.keeper, a.devices, a.m, a.saved, a.email = nil, nil, nil, false, ""
+	ms := a.ms
+	a.keeper, a.devices, a.ms, a.saved, a.email = nil, nil, nil, false, ""
 	a.mu.Unlock()
-	if m != nil {
-		m.Close()
-	}
+	closeAll(ms)
 	return a.st.Clear()
 }
 
@@ -159,15 +158,28 @@ func (a *Account) Keeper() *store.Keeper {
 	return a.keeper
 }
 
-// Hub returns the camera's hub (nil when signed out).
-func (a *Account) Hub(d tapo.Device) *hub.Hub {
+// HubAt returns the camera's hub at quality q (nil when signed out).
+func (a *Account) HubAt(d tapo.Device, q relay.Quality) *hub.Hub {
 	a.mu.Lock()
-	m := a.m
+	m := a.ms[q]
 	a.mu.Unlock()
 	if m == nil {
 		return nil
 	}
 	return m.Hub(d)
+}
+
+// Hub returns the camera's SD hub (the CLI's stream).
+func (a *Account) Hub(d tapo.Device) *hub.Hub { return a.HubAt(d, relay.QualitySD) }
+
+// closeAll stops every hub of every quality (waits for stop-preview).
+func closeAll(ms map[relay.Quality]*hub.Manager) {
+	var wg sync.WaitGroup
+	for _, m := range ms {
+		wg.Add(1)
+		go func() { defer wg.Done(); m.Close() }()
+	}
+	wg.Wait()
 }
 
 // StreamInfo negotiates a relay stream for d, renewing the session if the
@@ -179,7 +191,7 @@ func (a *Account) StreamInfo(ctx context.Context, d tapo.Device) (*relay.StreamI
 	}
 	neg := a.o.negotiator()
 	return renewing(k, func(ctx context.Context, s *tapo.Session) (*relay.StreamInfo, error) {
-		return neg.StreamInfo(ctx, s, d)
+		return neg.StreamInfo(ctx, s, d, relay.QualitySD)
 	})(ctx)
 }
 
@@ -189,9 +201,7 @@ func (a *Account) Options() ManagerOptions { return a.o }
 // Close stops every stream and waits until the relays were told to stop.
 func (a *Account) Close() {
 	a.mu.Lock()
-	m := a.m
+	ms := a.ms
 	a.mu.Unlock()
-	if m != nil {
-		m.Close()
-	}
+	closeAll(ms)
 }

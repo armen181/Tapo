@@ -28,17 +28,17 @@ func ids(ds []tapo.Device) []string {
 }
 
 func TestGridCells(t *testing.T) {
-	got := ids(gridCells(cams("c1", "c2", "c3", "c4", "c5", "c6"), []string{"c3", "gone", "c1"}))
+	got := ids(gridCells(cams("c1", "c2", "c3", "c4", "c5", "c6"), []string{"c3", "gone", "c1"}, 4))
 	if want := []string{"c3", "c2", "c1", "c4"}; !slices.Equal(got, want) {
 		t.Fatalf("cells = %v, want %v", got, want)
 	}
-	if got := ids(gridCells(cams("c1", "c2", "c3", "c4", "c5"), nil)); !slices.Equal(got, []string{"c1", "c2", "c3", "c4"}) {
+	if got := ids(gridCells(cams("c1", "c2", "c3", "c4", "c5"), nil, 4)); !slices.Equal(got, []string{"c1", "c2", "c3", "c4"}) {
 		t.Fatalf("defaults = %v", got)
 	}
 }
 
 func TestGridCells_FewCameras(t *testing.T) {
-	if got := gridCells(cams("c1", "c2"), nil); len(got) != 2 {
+	if got := gridCells(cams("c1", "c2"), nil, 4); len(got) != 2 {
 		t.Fatalf("cells = %v", ids(got))
 	}
 }
@@ -149,5 +149,19 @@ func TestGridCellRects_VideoBelowHeader(t *testing.T) {
 	head, vid := gridCellRects(image.Pt(600, 400), 36)
 	if head != image.Rect(0, 0, 600, 36) || vid != image.Rect(0, 36, 600, 400) {
 		t.Fatalf("header %v video %v: the header must not cover the picture (camera clock overlay)", head, vid)
+	}
+}
+
+func TestGridCells_Layouts(t *testing.T) {
+	all := cams("c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12")
+	if got := ids(gridCells(all, nil, 9)); !slices.Equal(got, []string{"c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9"}) {
+		t.Fatalf("9 cells = %v", got)
+	}
+	if got := gridCells(all, nil, 1); len(got) != 1 {
+		t.Fatalf("1 cell = %v", ids(got))
+	}
+	got := ids(gridCells(all, []string{"c12", "c11"}, 9))
+	if got[0] != "c12" || got[1] != "c11" || len(got) != 9 {
+		t.Fatalf("saved cells not kept: %v", got)
 	}
 }

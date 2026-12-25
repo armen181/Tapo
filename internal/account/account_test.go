@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
 )
@@ -263,5 +264,19 @@ func TestAccount_StatusNeverWaits(t *testing.T) {
 	st := a.Status()
 	if d := time.Since(start); d > 100*time.Millisecond || st.Email != "me@x" {
 		t.Fatalf("Status took %v (%+v): the UI would freeze during a session renewal", d, st)
+	}
+}
+
+func TestAccount_HubPerQuality(t *testing.T) {
+	a := newAccount(t, newMem())
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	hd, sd := a.HubAt(frontDoor, relay.QualityHD), a.HubAt(frontDoor, relay.QualitySD)
+	if hd == nil || sd == nil || hd == sd {
+		t.Fatalf("HD %p SD %p: want two different hubs", hd, sd)
+	}
+	if a.HubAt(frontDoor, relay.QualityHD) != hd || a.Hub(frontDoor) != sd {
+		t.Fatal("hubs must be stable; Hub(d) is the SD hub")
 	}
 }
