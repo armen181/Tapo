@@ -171,7 +171,7 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 		material.List(u.th, &g.list).Layout(gtx, len(g.cells), func(gtx layout.Context, i int) layout.Dimensions {
 			return layout.Inset{Left: 12, Right: 12, Top: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				w := gtx.Constraints.Max.X
-				gtx.Constraints = layout.Exact(image.Pt(w, w*9/16))
+				gtx.Constraints = layout.Exact(image.Pt(w, w*9/16+gtx.Dp(gridHeadDp))) // keep the video 16:9
 				return u.gridCell(gtx, i)
 			})
 		})
@@ -197,39 +197,55 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 	return dims
 }
 
-// gridCell is one live cell: video, header (name ▾, expand) and status.
+// gridCellRects splits a cell into its header strip and the video area
+// below it, so the header never covers the picture (and the camera's own
+// clock overlay in the top-left corner).
+func gridCellRects(size image.Point, headH int) (header, video image.Rectangle) {
+	return image.Rect(0, 0, size.X, headH), image.Rect(0, headH, size.X, size.Y)
+}
+
+const gridHeadDp = 36
+
+// gridCell is one live cell: header (name ▾, expand) above the video.
 func (u *UI) gridCell(gtx layout.Context, i int) layout.Dimensions {
 	g := &u.grid
 	size := gtx.Constraints.Max
 	gtx.Constraints = layout.Exact(size)
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(radius)).Push(gtx.Ops).Pop()
-	paint.FillShape(gtx.Ops, colBlack, clip.Rect{Max: size}.Op())
-	var f Feed
-	if i < len(g.feeds) {
-		f = g.feeds[i]
-	}
-	hasPicture := false
-	if f != nil {
+	headR, vidR := gridCellRects(size, gtx.Dp(gridHeadDp))
+
+	paint.FillShape(gtx.Ops, colSurface, clip.Rect(headR).Op())
+	paint.FillShape(gtx.Ops, colBlack, clip.Rect(vidR).Op())
+
+	vid := gtx
+	vid.Constraints = layout.Exact(vidR.Size())
+	layoutAt(vid, vidR.Min, func(gtx layout.Context) layout.Dimensions {
+		defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+		var f Feed
+		if i < len(g.feeds) {
+			f = g.feeds[i]
+		}
+		if f == nil {
+			return layout.Center.Layout(gtx, u.label(unit.Sp(13), colTextDim, "Starting…").Layout)
+		}
+		hasPicture := false
 		if img := f.Frame(); img != nil {
 			hasPicture = true
 			widget.Image{Src: g.videos[i].get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
 		}
 		u.videoOverlay(gtx, f.Status(), hasPicture, true)
-	} else {
-		layout.Center.Layout(gtx, u.label(unit.Sp(13), colTextDim, "Starting…").Layout)
-	}
-	// Header strip.
-	headH := gtx.Dp(40)
-	paint.FillShape(gtx.Ops, colorAlpha(colBlack, 0x99), clip.Rect{Max: image.Pt(size.X, headH)}.Op())
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	})
+
 	head := gtx
-	head.Constraints = layout.Exact(image.Pt(size.X, headH))
-	layout.Inset{Left: 8, Right: 4}.Layout(head, func(gtx layout.Context) layout.Dimensions {
+	head.Constraints = layout.Exact(headR.Size())
+	layout.Inset{Left: 6, Right: 2}.Layout(head, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return g.head[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						pointer.CursorPointer.Add(gtx.Ops)
-						return layout.Inset{Top: 6, Bottom: 6, Left: 6, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Top: 4, Bottom: 4, Left: 6, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 									l := u.label(unit.Sp(14), colText, g.cells[i].Name())
@@ -246,7 +262,7 @@ func (u *UI) gridCell(gtx layout.Context, i int) layout.Dimensions {
 				}),
 				layout.Flexed(1, layout.Spacer{}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return iconButton(gtx, &g.expand[i], icExpand, colText, 18)
+					return iconButton(gtx, &g.expand[i], icExpand, colTextDim, 16)
 				}),
 			)
 		})

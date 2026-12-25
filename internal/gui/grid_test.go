@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"image"
 	"image/color"
 	"slices"
 	"testing"
@@ -142,4 +143,11 @@ func TestScreens_Grid(t *testing.T) {
 	shoot(t, u, 400, 800, "grid-400")
 	u.grid.open = 1
 	shoot(t, u, 1280, 800, "grid-picker")
+}
+
+func TestGridCellRects_VideoBelowHeader(t *testing.T) {
+	head, vid := gridCellRects(image.Pt(600, 400), 36)
+	if head != image.Rect(0, 0, 600, 36) || vid != image.Rect(0, 36, 600, 400) {
+		t.Fatalf("header %v video %v: the header must not cover the picture (camera clock overlay)", head, vid)
+	}
 }

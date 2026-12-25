@@ -222,6 +222,23 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 	if h == nil {
 		return 0, errors.New("not signed in")
 	}
+	v := h.Subscribe()
+	defer v.Close()
+	// Start FFmpeg only once the camera sends video: an offline camera
+	// would otherwise spawn and kill a process on every retry.
+	var first []byte
+	select {
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	case chunk, ok := <-v.C:
+		if !ok {
+			if err := v.Err(); err != nil {
+				return 0, err
+			}
+			return 0, errors.New("the camera stream ended")
+		}
+		first = chunk
+	}
 	dec, err := StartDecoder(ctx, f.cfg.FFmpeg())
 	if err != nil {
 		return 0, err
@@ -231,11 +248,12 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 	f.decoder = dec
 	f.mu.Unlock()
 
-	v := h.Subscribe()
-	defer v.Close()
 	hubEnded := make(chan struct{})
 	go func() {
 		defer close(hubEnded)
+		if dec.Write(first) != nil {
+			return
+		}
 		for chunk := range v.C {
 			if dec.Write(chunk) != nil {
 				return

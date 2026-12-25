@@ -225,3 +225,15 @@ func TestFeed_CloseKillsFFmpeg(t *testing.T) {
 	f.Close()
 	eventually(t, 2*time.Second, "ffmpeg exit", d.Exited)
 }
+
+func TestFeed_OfflineStartsNoDecoder(t *testing.T) {
+	r := &testRelay{mode: "offline"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	eventually(t, 3*time.Second, "failed state", func() bool { return f.Status().State == Failed })
+	n := r.negotiations.Load()
+	eventually(t, 3*time.Second, "a retry", func() bool { return r.negotiations.Load() > n })
+	if d := f.testDecoder(); d != nil {
+		t.Fatal("an FFmpeg process was started for a camera that never sent video")
+	}
+}
