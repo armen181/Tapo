@@ -497,7 +497,7 @@ video.
 | `surface3` | `#232830` | hover, inputs, menus, dialogs |
 | `surface4` | `#2C323C` | pressed, selected |
 | `outline` | `#2F3540` | hairlines, dividers |
-| `outlineStrong` | `#5A6372` | control edges (≥ 3:1 on surfaces) |
+| `outlineStrong` | `#7A8494` | control edges (≥ 3:1 on surfaces) |
 | `text` | `#ECEEF1` | primary text |
 | `textMuted` | `#A7AFBB` | secondary text (≥ 4.5:1 on surface3) |
 | `textFaint` | `#6F7785` | disabled only, never information |
@@ -509,7 +509,7 @@ video.
 | `error` | `#FF6B6B` | errors, failures |
 | `offline` | `#8B93A0` | Offline (always with an icon) |
 | `person` | `#FF8A65` | person events |
-| `scrim` | black 0 → 72 % gradient | text over video |
+| `scrim` | black 0 → 80 % gradient | text over video (≥ 4.5:1 even over a white picture) |
 
 A test checks every text/background pair the UI uses is ≥ 4.5:1 and every
 control edge, status colour and the focus ring is ≥ 3:1 on its surfaces.
