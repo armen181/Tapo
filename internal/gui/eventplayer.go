@@ -5,15 +5,13 @@ import (
 	"time"
 
 	"gioui.org/f32"
-	"gioui.org/font"
 	"gioui.org/gesture"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
@@ -39,14 +37,17 @@ type eventView struct {
 	video    imgCache
 	play     widget.Clickable
 	back     widget.Clickable
+	live     widget.Clickable // Open live view
+	start    widget.Clickable // plays a clip that was stopped (the pane was hidden)
 	seek     gesture.Click
 	barWidth int
 }
 
-// OpenEvent shows one event: its clip, or its picture.
+// OpenEvent shows one event: beside the Events list on wide windows, else
+// on its own screen.
 func (u *UI) OpenEvent(e tapo.Event) {
 	if u.screen != ScreenEvents {
-		u.evs.stale = true // not opened from the list: reload it on the way back
+		u.evs.stale = true // not opened from the list: reload it on the way
 	}
 	if u.screen == ScreenEvent { // another event, e.g. from a notification
 		u.leaveEvent()
@@ -55,8 +56,22 @@ func (u *UI) OpenEvent(e tapo.Event) {
 		u.redraw()
 		return
 	}
+	if eventsSplit(u.winW) {
+		u.setScreen(ScreenEvents)
+		u.selectEvent(e)
+		return
+	}
 	u.ev.e = e
 	u.setScreen(ScreenEvent)
+}
+
+// selectEvent plays an event beside the list (split view).
+func (u *UI) selectEvent(e tapo.Event) {
+	u.leaveEvent()
+	u.ev.e = e
+	u.evs.sel = e.ID
+	u.enterEvent()
+	u.redraw()
 }
 
 func (u *UI) enterEvent() {
@@ -89,6 +104,43 @@ func (u *UI) toggleClip() {
 	}
 }
 
+// seekBy moves the clip by d (clamped to the clip).
+func (u *UI) seekBy(d time.Duration) {
+	c := u.ev.clip
+	if c == nil {
+		return
+	}
+	t := c.Position() + d
+	if dur := c.Duration(); dur > 0 && t > dur {
+		t = dur
+	}
+	c.Seek(max(t, 0))
+}
+
+// playerKeys: Space plays/pauses, ← / → move 5 s (read after the screen,
+// so a focused control keeps its own keys).
+func (u *UI) playerKeys(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(key.Filter{Name: key.NameSpace}, key.Filter{Name: key.NameLeftArrow}, key.Filter{Name: key.NameRightArrow})
+		if !ok {
+			return
+		}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press || u.modal() || u.typing {
+			continue
+		}
+		switch e.Name {
+		case key.NameSpace:
+			u.toggleClip()
+		case key.NameLeftArrow:
+			u.seekBy(-5 * time.Second)
+		case key.NameRightArrow:
+			u.seekBy(5 * time.Second)
+		}
+		u.redraw()
+	}
+}
+
 // seekClip jumps to a fraction of the clip.
 func (u *UI) seekClip(frac float64) {
 	if c := u.ev.clip; c != nil {
@@ -96,23 +148,46 @@ func (u *UI) seekClip(frac float64) {
 	}
 }
 
-// layoutEventBar: back and what the event is.
-func (u *UI) layoutEventBar(gtx layout.Context) layout.Dimensions {
+// layoutEventDetail is an event's header (back, what and when, Open live
+// view) above its player.
+func (u *UI) layoutEventDetail(gtx layout.Context, back bool) layout.Dimensions {
 	if u.ev.back.Clicked(gtx) {
 		u.Back()
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
+	if u.ev.live.Clicked(gtx) {
+		u.OpenCamera(u.ev.e.DeviceID)
+		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	e := u.ev.e
-	return u.bar.frame(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return iconButton(gtx, &u.ev.back, icBack, colText, 24) }),
-			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				l := u.label(unit.Sp(17), colText, e.Camera+" · "+tapo.KindLabel(e.Kinds)+" · "+e.Time.Format("Mon 2 Jan 15:04"))
-				l.Font.Weight = font.Medium
-				return l.Layout(gtx)
-			}),
-		)
-	})
+	k := eventKind(e)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Inset{Left: gap3, Right: gap3, Top: gap2, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !back {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return u.iconBtn(gtx, &u.ev.back, icBack, "Back to events", IconOpts{})
+						})
+					}),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(u.text(tsSubtitle, colText, k.Label+" at "+e.Camera).Layout),
+							layout.Rigid(u.text(tsCaption, colTextMuted, e.Time.Format("Mon 2 Jan, 15:04")).Layout),
+						)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return u.button(gtx, &u.ev.live, "Open live view", BtnOpts{Variant: Secondary, Small: true, Icon: icCamera})
+					}),
+				)
+			})
+		}),
+		layout.Flexed(1, u.layoutEvent),
+	)
 }
 
 // layoutEvent is the event player: the clip with play/pause and a
@@ -122,16 +197,23 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	c := u.ev.clip
 	if c == nil {
+		if u.ev.start.Clicked(gtx) {
+			u.enterEvent()
+		}
 		img := u.eventSnap(u.ev.e)
 		if img != nil {
 			widget.Image{Src: u.thumbCache("event:" + u.ev.e.ID).get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
 		}
+		if u.ev.e.Clip != nil && u.d.NewClip != nil { // stopped (the pane was hidden): play again
+			layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.iconBtn(gtx, &u.ev.start, icPlay, "Play the clip", IconOpts{Size: 64, OnVideo: true})
+			})
+			return layout.Dimensions{Size: size}
+		}
 		layout.S.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Bottom: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{} // as wide as the text
-				return panel(gtx, colorAlpha(colBlack, 170), 8, func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 8}.Layout(gtx, u.label(unit.Sp(14), colTextDim, "No video for this event").Layout)
-				})
+				return u.statusChip(gtx, Status{Label: "No video for this event", Icon: icInfo, Color: colTextMuted})
 			})
 		})
 		return layout.Dimensions{Size: size}
@@ -154,14 +236,9 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 	state := c.State()
 	switch state {
 	case video.ClipLoading:
-		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(36), gtx.Dp(36)))
-			l := material.Loader(u.th)
-			l.Color = colAccent
-			return l.Layout(gtx)
-		})
+		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 36) })
 	case video.ClipFailed:
-		layout.Center.Layout(gtx, u.label(unit.Sp(15), colText, "Couldn't play the clip: "+friendly(c.Err())).Layout)
+		layout.Center.Layout(gtx, u.text(tsBody, colText, "Couldn't play the clip: "+friendly(c.Err())).Layout)
 	}
 	if state == video.ClipPlaying || state == video.ClipLoading {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(250 * time.Millisecond)}) // the time moves on
@@ -190,9 +267,15 @@ func (u *UI) layoutClipBar(gtx layout.Context, c Clip, state video.ClipState) {
 	}
 	layout.Inset{Left: 12, Right: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return iconButton(gtx, &u.ev.play, ic, colText, 24) }),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				tip := "Play (Space)"
+				if ic == icPause {
+					tip = "Pause (Space)"
+				}
+				return u.iconBtn(gtx, &u.ev.play, ic, tip, IconOpts{OnVideo: true, Side: TipAbove})
+			}),
 			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(u.label(unit.Sp(13), colText, fmtDur(c.Position())+" / "+fmtDur(c.Duration())).Layout),
+			layout.Rigid(u.text(tsLabel, colText, fmtDur(c.Position())+" / "+fmtDur(c.Duration())).Layout),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				w, h := gtx.Constraints.Max.X, gtx.Dp(24)

@@ -34,6 +34,7 @@ const (
 type BtnOpts struct {
 	Variant        Variant
 	Icon           *widget.Icon
+	Trail          *widget.Icon // after the label (a dropdown's chevron)
 	Busy, Disabled bool
 	Small          bool // 32 dp instead of 40 dp
 }
@@ -70,6 +71,15 @@ func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o Btn
 						return layout.Dimensions{}
 					}),
 					layout.Rigid(u.text(tsLabel, fg, label).Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if o.Trail == nil {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Left: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
+							return o.Trail.Layout(gtx, fg)
+						})
+					}),
 				)
 			})
 		})

@@ -198,10 +198,13 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 		screen = gtx.Disabled() // a dialog is open: the screen takes no input
 	}
 	u.layoutScreen(screen)
-	if u.screen == ScreenCamera {
-		// After the screen: a focused control (tabs, slider, menu) takes
-		// its own keys first, Gio gives each key to the first who asks.
+	// After the screen: a focused control (tabs, slider, menu) takes its
+	// own keys first; Gio gives each key to the first who asks.
+	switch {
+	case u.screen == ScreenCamera:
 		u.cameraKeys(gtx)
+	case u.screen == ScreenEvent, u.screen == ScreenEvents && u.ev.clip != nil:
+		u.playerKeys(gtx)
 	}
 	u.layoutMenuCatcher(gtx)
 	u.layoutDialog(gtx)
@@ -351,14 +354,11 @@ func (u *UI) layoutMain(gtx layout.Context) {
 		return
 	}
 	u.layoutShell(gtx, func(gtx layout.Context) layout.Dimensions {
-		withBar := func(bar, body layout.Widget) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(bar), layout.Flexed(1, body))
-		}
 		switch u.screen {
 		case ScreenCamera:
 			return u.layoutCamera(gtx)
 		case ScreenEvent:
-			return withBar(u.layoutEventBar, u.layoutEvent)
+			return u.layoutEventDetail(gtx, true)
 		case ScreenGrid:
 			return u.layoutGrid(gtx)
 		case ScreenEvents:
