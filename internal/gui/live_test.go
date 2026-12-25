@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"tapo-go/internal/audio"
 	"testing"
 	"time"
 
@@ -183,4 +185,79 @@ func logResources(t *testing.T) {
 		}
 	}
 	t.Logf("resources: app %s (cpu%% rss KiB); %d ffmpeg: %.1f%% cpu, %.0f MiB", strings.TrimSpace(string(self)), n, cpu, rss/1024)
+}
+
+type recordOut struct {
+	mu sync.Mutex
+	s  *audio.Stream
+}
+
+func (o *recordOut) Play(s *audio.Stream) error { o.mu.Lock(); o.s = s; o.mu.Unlock(); return nil }
+func (o *recordOut) Stop()                      {}
+func (o *recordOut) SetVolume(float64)          {}
+
+// TestLive_ControlsAndListen reads camera status and positions and listens
+// to Padest for 5 s, all read-only (TAPO_LIVE=1).
+func TestLive_ControlsAndListen(t *testing.T) {
+	if os.Getenv("TAPO_LIVE") != "1" {
+		t.Skip("set TAPO_LIVE=1 to run against your real cameras")
+	}
+	client := tapo.NewClient()
+	acc := account.New(client, store.New(), account.ManagerOptions{HTTP: client.HTTP})
+	defer acc.Close()
+	if err := acc.Restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctl := acc.Controls()
+	find := func(name string) tapo.Device {
+		for _, d := range acc.Cameras() {
+			if strings.EqualFold(d.Name(), name) {
+				return d
+			}
+		}
+		t.Fatalf("no camera %s", name)
+		return tapo.Device{}
+	}
+	ctx := context.Background()
+	for _, name := range []string{"Padest", "mejtex"} {
+		st, err := ctl.Status(ctx, find(name))
+		if err != nil {
+			t.Fatalf("%s status: %v", name, err)
+		}
+		t.Logf("%s: LED %v privacy %v motion %v/%s night %q wifi %s %d dBm sd %s known %v",
+			name, st.LED, st.Privacy, st.Motion, st.Sensitivity, st.Night, st.WiFiSSID, st.WiFiDBm, st.SD, st.Known)
+	}
+	presets, ptz, err := ctl.PTZ(ctx, find("mejtex"))
+	t.Logf("mejtex pan/tilt %v presets %v err %v", ptz, presets, err)
+	if _, ptz, _ := ctl.PTZ(ctx, find("Padest")); ptz {
+		t.Error("Padest (C100) reported a motor")
+	}
+	out := &recordOut{}
+	l := audio.NewListener(acc.HubAt, out)
+	if err := l.Start(find("Padest"), relay.QualitySD); err != nil {
+		t.Fatal(err)
+	}
+	defer l.Stop()
+	time.Sleep(12 * time.Second) // the stream needs ~6 s to start
+	out.mu.Lock()
+	s := out.s
+	out.mu.Unlock()
+	buffered := s.Buffered()
+	pcm := make([]byte, 16000) // 0.5 s
+	s.Read(pcm)
+	peak := 0
+	for i := 0; i+1 < len(pcm); i += 2 {
+		v := int(int16(uint16(pcm[i]) | uint16(pcm[i+1])<<8))
+		if v < 0 {
+			v = -v
+		}
+		peak = max(peak, v)
+	}
+	t.Logf("Padest audio: buffered %v, peak %d of 32767", buffered, peak)
+	if buffered == 0 {
+		t.Fatal("no audio arrived")
+	}
+	if peak >= 32000 {
+		t.Error("audio at full scale: probably header bytes decoded as samples (clicks)")
+	}
 }
