@@ -33,6 +33,7 @@ type cameraView struct {
 	videoClick gesture.Click // double click → fullscreen
 	infoOpen   bool
 	infoList   widget.List
+	sheetPanel widget.Clickable // the compact info sheet swallows the pointer
 
 	drawerOpen  bool                         // compact: the camera list slid in
 	drawerBtn   widget.Clickable             // opens the drawer

@@ -62,11 +62,19 @@ func renewing[T any](k *store.Keeper, negotiate func(context.Context, *tapo.Sess
 	}
 }
 
+// hubName names a camera's hub in logs, with its quality.
+func hubName(d tapo.Device, q relay.Quality) string {
+	if q == relay.QualityHD {
+		return d.Name() + " HD"
+	}
+	return d.Name() + " SD"
+}
+
 // NewManager builds one hub per camera at quality q, wired to the relay.
 func NewManager(k *store.Keeper, o ManagerOptions, q relay.Quality) *hub.Manager {
 	neg := o.negotiator()
 	return hub.NewManager(func(d tapo.Device) *hub.Hub {
-		name := d.Name()
+		name := hubName(d, q)
 		return hub.New(hub.Config{
 			Name: name,
 			Negotiate: renewing(k, func(ctx context.Context, s *tapo.Session) (*relay.StreamInfo, error) {

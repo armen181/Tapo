@@ -32,3 +32,12 @@ func TestSettings_RoundTrip(t *testing.T) {
 		t.Fatalf("broken file gave %+v, want defaults", got)
 	}
 }
+
+func TestSettings_InvalidQuality(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	_ = os.WriteFile(path, []byte(`{"quality": {"D1": "4K", "D2": "VGA", "D3": "HD"}}`), 0o600)
+	s := LoadSettings(path)
+	if _, ok := s.Quality["D1"]; ok || s.Quality["D2"] != "VGA" || s.Quality["D3"] != "HD" {
+		t.Fatalf("quality %v: unknown values must be dropped (HD is used), known kept", s.Quality)
+	}
+}

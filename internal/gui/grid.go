@@ -455,7 +455,9 @@ func (u *UI) handleGridDrags(gtx layout.Context) {
 			pos := g.rects[i].Min.Add(image.Pt(int(e.Position.X), int(e.Position.Y)))
 			switch e.Kind {
 			case pointer.Drag:
-				g.drag, g.dragPos = i, pos
+				if e.Priority == pointer.Grabbed { // past the touch slop: a real drag, not a tremor
+					g.drag, g.dragPos = i, pos
+				}
 			case pointer.Release:
 				if g.drag == i {
 					if t := cellAt(g.rects, pos); t >= 0 && t != i {

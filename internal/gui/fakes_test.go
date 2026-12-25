@@ -224,3 +224,5 @@ func testPicture(w, h int, tint color.RGBA) *image.RGBA {
 }
 
 var errOffline = &relay.StatusError{Code: 500, ErrorCode: -1007, Reason: "device offline"}
+
+func colorRGBA(r, g, b uint8) color.RGBA { return color.RGBA{r, g, b, 255} }

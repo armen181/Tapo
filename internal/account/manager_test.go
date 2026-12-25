@@ -44,3 +44,10 @@ func TestRenewing_RetriesWithFreshToken(t *testing.T) {
 		t.Fatalf("tokens used = %v", tokens)
 	}
 }
+
+func TestHubName(t *testing.T) {
+	d := tapo.Device{Alias: "Padest"}
+	if hd, sd := hubName(d, relay.QualityHD), hubName(d, relay.QualitySD); hd != "Padest HD" || sd != "Padest SD" {
+		t.Fatalf("hub names %q / %q: logs can't tell the qualities apart", hd, sd)
+	}
+}

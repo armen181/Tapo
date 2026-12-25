@@ -5,6 +5,7 @@ import (
 	"image"
 
 	"gioui.org/font"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -15,6 +16,7 @@ import (
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
 )
 
 const infoWidth unit.Dp = 300
@@ -41,7 +43,7 @@ func infoRows(d tapo.Device, f Feed, q relay.Quality) []infoRow {
 		rows = append(rows, infoRow{"IP", d.IP})
 	}
 	stream := "—"
-	if f != nil {
+	if f != nil && f.Status().State == video.Playing { // an old frame would mislead
 		if img := f.Frame(); img != nil {
 			b := img.Bounds()
 			stream = fmt.Sprintf("%d×%d", b.Dx(), b.Dy())
@@ -88,8 +90,15 @@ func (u *UI) layoutInfoSheet(gtx layout.Context) {
 	h := dims.Size.Y
 	defer op.Offset(image.Pt(0, full.Y-h)).Push(gtx.Ops).Pop()
 	r := gtx.Dp(16)
-	paint.FillShape(gtx.Ops, colSurface, clip.RRect{Rect: image.Rect(0, 0, full.X, h+r), NW: r, NE: r}.Op(gtx.Ops))
-	call.Add(gtx.Ops)
+	sheet := gtx
+	sheet.Constraints = layout.Exact(image.Pt(full.X, h))
+	// The sheet takes the pointer: clicks and the cursor never reach the video.
+	u.cam.sheetPanel.Layout(sheet, func(gtx layout.Context) layout.Dimensions {
+		pointer.CursorDefault.Add(gtx.Ops)
+		paint.FillShape(gtx.Ops, colSurface, clip.RRect{Rect: image.Rect(0, 0, full.X, h+r), NW: r, NE: r}.Op(gtx.Ops))
+		call.Add(gtx.Ops)
+		return layout.Dimensions{Size: image.Pt(full.X, h)}
+	})
 }
 
 // infoContent: header with a close button, then label / value rows.

@@ -111,6 +111,12 @@ func (u *UI) sidebarRow(gtx layout.Context, d tapo.Device) layout.Dimensions {
 		layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if current && u.camFeed != nil {
+						if img := u.camFeed.Frame(); img != nil {
+							// The live frame is already on the GPU for the video.
+							return u.rowImage(gtx, u.cam.video.get(img))
+						}
+					}
 					return u.rowPicture(gtx, d, feed)
 				}),
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
@@ -151,8 +157,16 @@ func (u *UI) rowPicture(gtx layout.Context, d tapo.Device, feed Feed) layout.Dim
 		})
 		return layout.Dimensions{Size: size}
 	}
+	return u.rowImage(gtx, u.thumbCache(d.DeviceID).get(img))
+}
+
+// rowImage draws a 72x40 rounded picture.
+func (u *UI) rowImage(gtx layout.Context, src paint.ImageOp) layout.Dimensions {
+	size := image.Pt(gtx.Dp(72), gtx.Dp(40))
+	gtx.Constraints = layout.Exact(size)
+	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(6)).Push(gtx.Ops).Pop()
 	paint.FillShape(gtx.Ops, colBlack, clip.Rect{Max: size}.Op())
-	widget.Image{Src: u.thumbCache(d.DeviceID).get(img), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
+	widget.Image{Src: src, Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 	return layout.Dimensions{Size: size}
 }
 

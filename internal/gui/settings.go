@@ -29,6 +29,11 @@ func LoadSettings(path string) *Settings {
 	if s.Quality == nil {
 		s.Quality = map[string]string{}
 	}
+	for id, q := range s.Quality {
+		if q != "HD" && q != "VGA" {
+			delete(s.Quality, id) // unknown (hand-edited): the default HD applies
+		}
+	}
 	return s
 }
 

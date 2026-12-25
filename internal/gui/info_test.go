@@ -13,7 +13,7 @@ import (
 
 func TestInfoRows(t *testing.T) {
 	d := tapo.Device{DeviceID: "8021", Alias: "Padest", Model: "C100", FwVersion: "1.6.4", HwVersion: "4.0", MAC: "AA-BB"}
-	f := &fakeFeed{frame: testPicture(1280, 720, color.RGBA{1, 2, 3, 255}), fps: 15}
+	f := &fakeFeed{frame: testPicture(1280, 720, color.RGBA{1, 2, 3, 255}), fps: 15, status: video.Status{State: video.Playing}}
 	rows := infoRows(d, f, relay.QualityHD)
 	got := map[string]string{}
 	for _, r := range rows {
@@ -68,4 +68,12 @@ func TestScreens_InfoMedium(t *testing.T) {
 	f.frame, f.status, f.fps = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}, 15
 	u.cam.infoOpen = true
 	shoot(t, u, 800, 600, "camera-info-800")
+}
+
+func TestInfoRows_NotPlaying(t *testing.T) {
+	f := &fakeFeed{frame: testPicture(1280, 720, color.RGBA{1, 2, 3, 255}), fps: 15, status: video.Status{State: video.Connecting}}
+	rows := infoRows(tapo.Device{DeviceID: "D1"}, f, relay.QualitySD)
+	if got := rows[len(rows)-1].Value; got != "—" {
+		t.Fatalf("Stream = %q while connecting (an old frame's size), want —", got)
+	}
 }

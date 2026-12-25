@@ -82,3 +82,29 @@ func TestScreens_Sidebar(t *testing.T) {
 	u.cam.drawerOpen = true
 	shoot(t, u, 400, 700, "camera-drawer-400")
 }
+
+func TestSidebar_CurrentRowUsesVideoCache(t *testing.T) {
+	u, a, feeds := signedInUI(t, 4)
+	id := a.cams[0].DeviceID
+	f := feeds.feed(id)
+	u.OpenCamera(id)
+	f.frame, f.status = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}
+	frame(u, 1280, 800)
+	if c := u.thumbs[id]; c != nil && c.src != nil {
+		t.Fatal("the current camera's row uploaded the live frame a second time (own picture cache)")
+	}
+}
+
+func TestFullscreen_ClosesDrawer(t *testing.T) {
+	u, a, _ := signedInUI(t, 4)
+	u.OpenCamera(a.cams[0].DeviceID)
+	u.cam.drawerOpen = true
+	u.setFullscreen(true)
+	if u.cam.drawerOpen {
+		t.Fatal("the drawer stays open (hidden) in fullscreen")
+	}
+	u.escape()
+	if u.fullscreen {
+		t.Fatal("the first Esc didn't leave fullscreen")
+	}
+}

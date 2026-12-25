@@ -199,6 +199,9 @@ func (u *UI) escape() {
 
 func (u *UI) setFullscreen(on bool) {
 	u.fullscreen = on
+	if on {
+		u.cam.drawerOpen = false // it would be hidden and eat the next Esc
+	}
 	if u.d.Fullscreen != nil {
 		u.d.Fullscreen(on)
 	}
