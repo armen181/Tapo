@@ -37,6 +37,7 @@ type BtnOpts struct {
 	Trail          *widget.Icon // after the label (a dropdown's chevron)
 	Busy, Disabled bool
 	Small          bool // 32 dp instead of 40 dp
+	Wide           bool // as wide as the space it gets
 }
 
 // button is a text button with an optional leading icon.
@@ -52,10 +53,16 @@ func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o Btn
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(label).Add(gtx.Ops)
 		bg, fg, border := u.buttonColors(o, b, gtx.Enabled())
-		gtx.Constraints.Min = image.Pt(gtx.Dp(h), gtx.Dp(h))
+		minW := gtx.Dp(h)
+		if o.Wide {
+			minW = gtx.Constraints.Max.X
+		}
+		gtx.Constraints.Min = image.Pt(minW, gtx.Dp(h))
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = 0
+			if !o.Wide {
+				gtx.Constraints.Min.X = 0
+			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {

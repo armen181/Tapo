@@ -486,12 +486,12 @@ func (u *UI) handleGridDrags(gtx layout.Context) {
 func (u *UI) layoutDragGhost(gtx layout.Context) {
 	g := &u.grid
 	if t := cellAt(g.rects, g.dragPos); t >= 0 && t != g.drag {
-		rr := clip.UniformRRect(g.rects[t], gtx.Dp(radius))
+		rr := clip.UniformRRect(g.rects[t], gtx.Dp(rCard))
 		paint.FillShape(gtx.Ops, colAccent, clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(gtx.Dp(3))}.Op())
 	}
 	gtx.Constraints.Min = image.Point{}
 	m := op.Record(gtx.Ops)
-	dims := panel(gtx, colorAlpha(colSurfaceHover, 225), 8, func(gtx layout.Context) layout.Dimensions {
+	dims := u.ghostPill(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -499,7 +499,7 @@ func (u *UI) layoutDragGhost(gtx layout.Context) {
 					return icCamera.Layout(gtx, colAccent)
 				}),
 				layout.Rigid(layout.Spacer{Width: 8}.Layout),
-				layout.Rigid(u.label(unit.Sp(14), colText, g.cells[g.drag].Name()).Layout),
+				layout.Rigid(u.text(tsLabel, colText, g.cells[g.drag].Name()).Layout),
 			)
 		})
 	})

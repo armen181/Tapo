@@ -103,7 +103,6 @@ type UI struct {
 	onLeave    map[Screen]func()
 
 	signin        signinForm
-	bar           topBar
 	shell         shellState
 	navRects      []image.Rectangle // destination targets in window coordinates, last frame (tests)
 	contentOrigin image.Point       // where the screen's content starts in the window, last frame
@@ -338,14 +337,11 @@ func (u *UI) setFullscreen(on bool) {
 func (u *UI) layoutStarting(gtx layout.Context) {
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Dp(40)))
-				l := material.Loader(u.th)
-				l.Color = colAccent
-				return l.Layout(gtx)
-			}),
-			layout.Rigid(layout.Spacer{Height: 16}.Layout),
-			layout.Rigid(u.label(unit.Sp(15), colTextDim, "Connecting to Tapo…").Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 48) }),
+			layout.Rigid(layout.Spacer{Height: gap6}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 32) }),
+			layout.Rigid(layout.Spacer{Height: gap4}.Layout),
+			layout.Rigid(u.text(tsBody, colTextMuted, "Connecting to Tapo…").Layout),
 		)
 	})
 }

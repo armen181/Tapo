@@ -5,27 +5,6 @@ import (
 	"gioui.org/unit"
 )
 
-// SizeClass is the window's width class (spec "Responsive rules").
-type SizeClass int
-
-const (
-	Compact SizeClass = iota // < 600 dp
-	Medium                   // 600–999 dp
-	Wide                     // ≥ 1000 dp
-)
-
-func (s SizeClass) String() string { return [...]string{"compact", "medium", "wide"}[s] }
-
-func sizeClass(w unit.Dp) SizeClass {
-	switch {
-	case w < 600:
-		return Compact
-	case w < 1000:
-		return Medium
-	}
-	return Wide
-}
-
 // WidthClass is the window's width class (spec "Responsive rules", rev 5).
 type WidthClass int
 
@@ -61,11 +40,6 @@ const heightCompactDp = 480
 // tileColumns is clamp(width / 280 dp, 1, 6) camera tiles per row.
 func tileColumns(w unit.Dp) int {
 	return min(max(int(w/280), 1), 6)
-}
-
-// cardColumns is clamp(width / 260 dp, 1, 5).
-func cardColumns(w unit.Dp) int {
-	return min(max(int(w/260), 1), 5)
 }
 
 // widthDp is the available width in dp.

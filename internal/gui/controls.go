@@ -5,9 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -337,22 +335,5 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 }
 
 func (u *UI) panelNote(gtx layout.Context, msg string) layout.Dimensions {
-	return layout.Inset{Left: 20, Right: 20, Top: 12, Bottom: 12}.Layout(gtx, u.label(unit.Sp(14), colTextDim, msg).Layout)
-}
-
-// smallButton is an outlined (or, warn, reddish) text button.
-func (u *UI) smallButton(gtx layout.Context, btn *widget.Clickable, label string, warn bool) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		bg, fg := rgb(0x23272E), colText
-		if warn {
-			fg = rgb(0xFF8A80)
-		}
-		if btn.Hovered() {
-			bg = colBorder
-		}
-		return panel(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 8}.Layout(gtx, u.label(unit.Sp(14), fg, label).Layout)
-		})
-	})
+	return layout.Inset{Left: gap4, Right: gap4, Top: gap3, Bottom: gap3}.Layout(gtx, u.text(tsBody, colTextMuted, msg).Layout)
 }

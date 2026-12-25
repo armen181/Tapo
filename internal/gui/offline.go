@@ -2,15 +2,11 @@ package gui
 
 import (
 	"fmt"
-	"image"
 	"math"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/text"
-	"gioui.org/unit"
 	"gioui.org/widget"
 )
 
@@ -35,34 +31,5 @@ func (u *UI) layoutOffline(gtx layout.Context) {
 	}
 	gtx.Execute(op.InvalidateCmd{At: now.Add(time.Second)})
 	wait := int(math.Ceil(u.offline.retryAt.Sub(now).Seconds()))
-	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		w := min(gtx.Dp(420), gtx.Constraints.Max.X-gtx.Dp(32))
-		gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
-		return panel(gtx, colSurface, 16, func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(32).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(44), gtx.Dp(44)))
-						return icWarning.Layout(gtx, rgb(0xF2C14E))
-					}),
-					layout.Rigid(layout.Spacer{Height: 14}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						l := u.wrapLabel(unit.Sp(20), colText, "Can't reach Tapo", text.Middle)
-						l.Font.Weight = font.Bold
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(layout.Spacer{Height: 8}.Layout),
-					layout.Rigid(u.wrapLabel(unit.Sp(14), colTextDim,
-						"Check your internet connection. Your sign-in is kept.", text.Middle).Layout),
-					layout.Rigid(layout.Spacer{Height: 6}.Layout),
-					layout.Rigid(u.wrapLabel(unit.Sp(13), colTextDim, fmt.Sprintf("Retrying in %d s", wait), text.Middle).Layout),
-					layout.Rigid(layout.Spacer{Height: 22}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.accentButton(gtx, &u.offline.retry, icRefresh, "Retry now", false)
-					}),
-				)
-			})
-		})
-	})
+	u.emptyState(gtx, icOffline, "Can't reach Tapo", fmt.Sprintf("Check your internet connection. Your sign-in is kept.\nRetrying in %d s", wait), &u.offline.retry, "Retry now")
 }

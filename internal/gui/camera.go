@@ -333,12 +333,16 @@ func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(spin), gtx.Dp(spin)))
-					return icWarning.Layout(gtx, rgb(0xF2C14E))
+					return icWarning.Layout(gtx, colWarn)
 				}),
 				layout.Rigid(layout.Spacer{Height: 10}.Layout),
-				layout.Rigid(u.wrapLabel(textSize, colText, msg, text.Middle).Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					l := u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colText, msg)
+					l.Alignment, l.MaxLines = text.Middle, 3
+					return l.Layout(gtx)
+				}),
 				layout.Rigid(layout.Spacer{Height: 6}.Layout),
-				layout.Rigid(u.label(textSize-1, colTextDim, retry).Layout),
+				layout.Rigid(u.text(TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}, colTextMuted, retry).Layout),
 			)
 		default:
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
@@ -349,7 +353,7 @@ func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small
 					return l.Layout(gtx)
 				}),
 				layout.Rigid(layout.Spacer{Height: 12}.Layout),
-				layout.Rigid(u.label(textSize, colTextDim, "Connecting…").Layout),
+				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colTextMuted, "Connecting…").Layout),
 			)
 		}
 	})
