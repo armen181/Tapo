@@ -1,10 +1,14 @@
 package gui
 
 import (
+	"context"
 	"image"
+	"time"
 
 	"gioui.org/layout"
 	"gioui.org/widget"
+
+	"tapo-go/internal/tapo"
 )
 
 // panelTabs are the panel's tabs for this camera (Pan & tilt only when it
@@ -72,13 +76,114 @@ func (u *UI) layoutPanel(gtx layout.Context) layout.Dimensions {
 	)
 }
 
-// layoutPTZTab and layoutCamEventsTab are filled in by stage 7 Task 8.
-func (u *UI) layoutPTZTab(gtx layout.Context) layout.Dimensions {
-	return u.emptyState(gtx, icTune, "Pan & tilt", "Use the arrows on the video.", nil, "")
+// camEvents is the panel's Events tab: this camera's newest events.
+type camEvents struct {
+	id      string
+	items   []tapo.Event
+	gen     int
+	loading bool
+	err     error
+	rows    map[string]*widget.Clickable
+	list    widget.List
+	retry   widget.Clickable
 }
 
+// loadCamEvents fetches camera id's newest events for the Events tab.
+func (u *UI) loadCamEvents(id string) {
+	src := u.events()
+	v := &u.cam.ev
+	v.gen++
+	v.id, v.items, v.err = id, nil, nil
+	if src == nil {
+		return
+	}
+	gen := v.gen
+	v.loading = true
+	u.run(func() func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		got, _, err := src.List(ctx, []string{id}, time.Time{}, 10)
+		return func() {
+			if gen != v.gen {
+				return
+			}
+			v.loading, v.items, v.err = false, got, err
+		}
+	})
+}
+
+// openCamEvent plays an event from the tab (in Events).
+func (u *UI) openCamEvent(e tapo.Event) { u.OpenEvent(e) }
+
+func (u *UI) camEventRow(id string) *widget.Clickable {
+	v := &u.cam.ev
+	if v.rows == nil {
+		v.rows = map[string]*widget.Clickable{}
+	}
+	b, ok := v.rows[id]
+	if !ok {
+		b = new(widget.Clickable)
+		v.rows[id] = b
+	}
+	return b
+}
+
+// layoutCamEventsTab lists the camera's newest events; a click plays one.
 func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
-	return u.emptyState(gtx, icBell, "Events", "", nil, "")
+	v := &u.cam.ev
+	if v.id != u.cameraID {
+		u.loadCamEvents(u.cameraID)
+	}
+	if v.retry.Clicked(gtx) {
+		u.loadCamEvents(u.cameraID)
+	}
+	for _, e := range v.items {
+		if u.camEventRow(e.ID).Clicked(gtx) {
+			u.openCamEvent(e)
+			return layout.Dimensions{}
+		}
+	}
+	switch {
+	case u.events() == nil:
+		return u.panelNote(gtx, "Events aren't available.")
+	case v.loading && len(v.items) == 0:
+		return layout.Inset{Top: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 28) })
+		})
+	case v.err != nil:
+		return u.emptyState(gtx, icWarning, "Couldn't load events", friendly(v.err), &v.retry, "Try again")
+	case len(v.items) == 0:
+		return u.emptyState(gtx, icBell, "No events", "Nothing in the last 7 days.", nil, "")
+	}
+	v.list.Axis = layout.Vertical
+	return v.list.Layout(gtx, len(v.items), func(gtx layout.Context, i int) layout.Dimensions {
+		e := v.items[i]
+		return layout.Inset{Left: gap2, Right: gap2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return u.listRow(gtx, u.camEventRow(e.ID), false, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: gap2, Right: gap2, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.snapBox(gtx, e, 96, 54) }),
+						layout.Rigid(layout.Spacer{Width: gap3}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							k := eventKind(e)
+							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+											gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(14), gtx.Dp(14)))
+											return k.Icon.Layout(gtx, k.Color)
+										}),
+										layout.Rigid(layout.Spacer{Width: gap1}.Layout),
+										layout.Rigid(u.text(tsLabel, colText, k.Label).Layout),
+									)
+								}),
+								layout.Rigid(u.text(tsCaption, colTextMuted, eventWhen(e.Time, u.d.Now())).Layout),
+							)
+						}),
+					)
+				})
+			})
+		})
+	})
 }
-
-var _ widget.Clickable

@@ -79,12 +79,12 @@ func TestPTZ_GotoAndSavePreset(t *testing.T) {
 	u.gotoPreset("2")
 	u.openSavePreset()
 	u.cam.presetName.SetText("door")
-	u.savePreset()
+	u.confirmDialog()
 	u.Drain()
 	if got := ctl.log(); !slices.Equal(got, []string{"goto 2", "save door"}) {
 		t.Fatalf("calls %v", got)
 	}
-	if u.cam.saveOpen {
+	if u.dlg.d != nil {
 		t.Fatal("the save dialog stayed open")
 	}
 }

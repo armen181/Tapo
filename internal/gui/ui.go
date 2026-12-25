@@ -305,10 +305,6 @@ func (u *UI) escape() {
 	case u.dismissTip():
 	case u.closeMenu():
 	case u.closeDialog():
-	case u.cam.confirmRestart:
-		u.cam.confirmRestart = false
-	case u.cam.saveOpen:
-		u.cam.saveOpen = false
 	case u.screen == ScreenCamera && u.cam.listOpen:
 		u.cam.listOpen = false
 		u.cam.listFade.set(false, u.d.Now())

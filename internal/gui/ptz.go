@@ -6,15 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/font"
-	"gioui.org/io/pointer"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/tapo"
 )
@@ -39,8 +35,11 @@ type ptzState struct {
 	next    [4]time.Time
 	presets []widget.Clickable
 	add     widget.Clickable
-	tail    chan struct{} // pan/tilt commands run in order
-	moving  bool          // a move is on its way: the next waits (no backlog)
+	pad     [4]widget.Clickable // the Pan & tilt tab's pad
+	stop    widget.Clickable
+	heldBy  [4]*widget.Clickable // the button holding each direction
+	tail    chan struct{}        // pan/tilt commands run in order
+	moving  bool                 // a move is on its way: the next waits (no backlog)
 }
 
 func dirStep(dir int) (dx, dy int) {
@@ -131,9 +130,31 @@ func (u *UI) gotoPreset(id string) {
 }
 
 func (u *UI) openSavePreset() {
-	u.cam.saveOpen = true
-	u.cam.presetName.SetText("")
-	u.redraw()
+	c := &u.cam
+	c.presetName.SetText("")
+	c.presetName.SingleLine, c.presetName.Submit = true, true
+	c.presetFocus = true
+	u.openDialog(Dialog{Title: "Save this position", Text: "Name the camera's current position to come back to it later.", Confirm: "Save", OnConfirm: u.savePreset, Body: u.presetNameField})
+}
+
+// presetNameField is the save dialog's name field; Enter saves.
+func (u *UI) presetNameField(gtx layout.Context) layout.Dimensions {
+	c := &u.cam
+	if c.presetFocus {
+		c.presetFocus = false
+		gtx.Execute(key.FocusCmd{Tag: &c.presetName})
+	}
+	for {
+		ev, ok := c.presetName.Update(gtx)
+		if !ok {
+			break
+		}
+		if _, ok := ev.(widget.SubmitEvent); ok {
+			u.confirmDialog()
+			return layout.Dimensions{}
+		}
+	}
+	return u.field(gtx, &c.presetName, "Name, e.g. Gate", nil)
 }
 
 // savePreset saves the current position under the typed name and reloads
@@ -141,9 +162,9 @@ func (u *UI) openSavePreset() {
 func (u *UI) savePreset() {
 	name := strings.TrimSpace(u.cam.presetName.Text())
 	if name == "" {
+		u.toastErr("Give the position a name to save it")
 		return
 	}
-	u.cam.saveOpen = false
 	ctl := u.controls()
 	d, ok := u.device(u.cameraID)
 	if ctl == nil || !ok {
@@ -171,53 +192,59 @@ func (u *UI) savePreset() {
 func (u *UI) layoutPTZ(gtx layout.Context) {
 	p := &u.cam.ptz
 	size := gtx.Constraints.Max
-	s := gtx.Dp(44)
+	s := gtx.Dp(48)
 	m := gtx.Dp(16)
 	at := [4]image.Point{
 		dirLeft:  {m, (size.Y - s) / 2},
 		dirRight: {size.X - m - s, (size.Y - s) / 2},
-		dirUp:    {(size.X - s) / 2, m},
-		dirDown:  {(size.X - s) / 2, size.Y - gtx.Dp(150) - s},
+		dirUp:    {(size.X - s) / 2, gtx.Dp(72)},
+		dirDown:  {(size.X - s) / 2, size.Y - gtx.Dp(72) - s},
 	}
-	icons := [4]*widget.Icon{icChevronLeft, icChevronRight, icChevronUp, icChevronDown}
 	for dir := range p.arrows {
-		btn := &p.arrows[dir]
-		clicked := false
-		for { // this frame's presses and releases first
-			if _, ok := btn.Update(gtx); !ok {
-				break
-			}
-			clicked = true
-		}
-		pressed := btn.Pressed() && btn.Hovered()
-		if clicked && !pressed && !p.held[dir] { // pressed and let go within one frame (a tap)
-			u.ptzMove(dir)
-			u.ptzStop()
-		} else {
-			u.ptzUpdate(dir, pressed)
-		}
-		if p.held[dir] {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
-		}
 		u.cam.arrowRects[dir] = image.Rectangle{Min: at[dir], Max: at[dir].Add(image.Pt(s, s))}
 		c := gtx
 		c.Constraints = layout.Exact(image.Pt(s, s))
 		layoutAt(c, at[dir], func(gtx layout.Context) layout.Dimensions {
-			return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				pointer.CursorPointer.Add(gtx.Ops)
-				bg := colorAlpha(colBlack, 140)
-				if btn.Hovered() {
-					bg = colorAlpha(colBlack, 200)
-				}
-				paint.FillShape(gtx.Ops, bg, clip.Ellipse{Max: image.Pt(s, s)}.Op(gtx.Ops))
-				in := gtx.Dp(10)
-				defer op.Offset(image.Pt(in, in)).Push(gtx.Ops).Pop()
-				gtx.Constraints = layout.Exact(image.Pt(s-2*in, s-2*in))
-				icons[dir].Layout(gtx, colText)
-				return layout.Dimensions{Size: image.Pt(s, s)}
-			})
+			return u.ptzButton(gtx, &p.arrows[dir], dir, 48, true)
 		})
 	}
+}
+
+var ptzIcons = [4]*widget.Icon{icChevronLeft, icChevronRight, icChevronUp, icChevronDown}
+var ptzTips = [4]string{"Turn left (←)", "Turn right (→)", "Tilt up (↑)", "Tilt down (↓)"}
+
+// ptzButton is a press-and-hold pan/tilt button: held, the camera keeps
+// turning; a quick tap moves one step.
+func (u *UI) ptzButton(gtx layout.Context, btn *widget.Clickable, dir int, size unit.Dp, onVideo bool) layout.Dimensions {
+	p := &u.cam.ptz
+	clicked := false
+	for { // this frame's presses and releases first
+		if _, ok := btn.Update(gtx); !ok {
+			break
+		}
+		clicked = true
+	}
+	pressed := btn.Pressed() && btn.Hovered()
+	if clicked && !pressed && !p.held[dir] { // pressed and let go within one frame (a tap)
+		u.ptzMove(dir)
+		u.ptzStop()
+	} else if pressed || p.heldBy[dir] == btn {
+		u.ptzUpdate(dir, pressed)
+		if pressed {
+			p.heldBy[dir] = btn
+		} else {
+			p.heldBy[dir] = nil
+		}
+	}
+	if p.held[dir] {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
+	}
+	return u.iconBtn(gtx, btn, ptzIcons[dir], ptzTips[dir], IconOpts{Size: size, OnVideo: onVideo})
+}
+
+// layoutPTZTab is the Pan & tilt tab: a pad, the saved positions and Save.
+func (u *UI) layoutPTZTab(gtx layout.Context) layout.Dimensions {
+	p := &u.cam.ptz
 	presets := u.cam.ctl.presets
 	if len(p.presets) < len(presets) {
 		p.presets = make([]widget.Clickable, len(presets))
@@ -230,84 +257,86 @@ func (u *UI) layoutPTZ(gtx layout.Context) {
 	if p.add.Clicked(gtx) {
 		u.openSavePreset()
 	}
-	row := gtx
-	row.Constraints = layout.Constraints{Max: image.Pt(size.X-2*m, gtx.Dp(32))}
-	layoutAt(row, image.Pt(m, size.Y-gtx.Dp(100)), func(gtx layout.Context) layout.Dimensions {
-		children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: 8}.Layout(gtx, u.label(unit.Sp(13), colTextDim, "Positions").Layout)
-		})}
-		for i, pr := range presets {
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return u.chip(gtx, &p.presets[i], pr.Name, false)
+	if p.stop.Clicked(gtx) {
+		u.ptzStop()
+	}
+	pad := func(dir int) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions { return u.ptzButton(gtx, &p.pad[dir], dir, 48, false) }
+	}
+	cell := func(w layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(56), gtx.Dp(56)))
+			if w == nil {
+				return layout.Dimensions{Size: gtx.Constraints.Min}
+			}
+			return layout.Center.Layout(gtx, w)
+		})
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: gap4, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{}.Layout(gtx, cell(nil), cell(pad(dirUp)), cell(nil))
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{}.Layout(gtx, cell(pad(dirLeft)), cell(func(gtx layout.Context) layout.Dimensions {
+								return u.iconBtn(gtx, &p.stop, icStop, "Stop", IconOpts{})
+							}), cell(pad(dirRight)))
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{}.Layout(gtx, cell(nil), cell(pad(dirDown)), cell(nil))
+						}),
+					)
 				})
-			}))
-		}
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.chip(gtx, &p.add, "+ Save", false)
-		}))
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
-	})
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap2, Bottom: gap2}.Layout(gtx, u.text(tsLabel, colTextMuted, "Saved positions").Layout)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if len(presets) == 0 {
+				return layout.Inset{Left: gap4, Right: gap4, Bottom: gap2}.Layout(gtx, u.text(tsBody, colTextMuted, "None yet").Layout)
+			}
+			return layout.Inset{Left: gap4, Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return flowLayout(gtx, gtx.Dp(gap2), len(presets), func(gtx layout.Context, i int) layout.Dimensions {
+					label := presets[i].Name
+					if i < 9 {
+						label = itoa(i+1) + " · " + label
+					}
+					return u.chip(gtx, &p.presets[i], label, false)
+				})
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.button(gtx, &p.add, "Save position", BtnOpts{Variant: Secondary, Icon: icCheck})
+			})
+		}),
+	)
 }
 
-// layoutSavePreset asks for the new position's name.
-func (u *UI) layoutSavePreset(gtx layout.Context) {
-	c := &u.cam
-	if c.saveNo.Clicked(gtx) || c.saveScrim.Clicked(gtx) {
-		c.saveOpen = false
-		return
-	}
-	if c.saveYes.Clicked(gtx) {
-		u.savePreset()
-		return
-	}
-	for {
-		if gtx.Focused(&c.presetName) {
-			u.typingNext = true
+// flowLayout lays n items left to right, wrapping to new rows.
+func flowLayout(gtx layout.Context, gap, n int, item func(gtx layout.Context, i int) layout.Dimensions) layout.Dimensions {
+	maxW := gtx.Constraints.Max.X
+	x, y, rowH, width := 0, 0, 0, 0
+	for i := 0; i < n; i++ {
+		m := op.Record(gtx.Ops)
+		g := gtx
+		g.Constraints.Min = image.Point{}
+		d := item(g, i)
+		c := m.Stop()
+		if x > 0 && x+d.Size.X > maxW {
+			x, y, rowH = 0, y+rowH+gap, 0
 		}
-		ev, ok := c.presetName.Update(gtx)
-		if !ok {
-			break
-		}
-		if _, ok := ev.(widget.SubmitEvent); ok {
-			u.savePreset()
-			return
-		}
+		off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+		c.Add(gtx.Ops)
+		off.Pop()
+		x += d.Size.X + gap
+		rowH = max(rowH, d.Size.Y)
+		width = max(width, x-gap)
 	}
-	modalBackdrop(gtx, &c.saveScrim)
-	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		w := min(gtx.Dp(360), gtx.Constraints.Max.X-gtx.Dp(32))
-		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
-		return modalPanel(gtx, &c.saveBody, func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						l := u.label(unit.Sp(17), colText, "Save this position")
-						l.Font.Weight = font.Medium
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(layout.Spacer{Height: 12}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return panel(gtx, rgb(0x23272E), 8, func(gtx layout.Context) layout.Dimensions {
-							return layout.UniformInset(10).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								gtx.Constraints.Min.X = gtx.Constraints.Max.X
-								e := material.Editor(u.th, &c.presetName, "Name, e.g. Door")
-								e.Color, e.HintColor, e.TextSize = colText, colTextDim, unit.Sp(15)
-								return e.Layout(gtx)
-							})
-						})
-					}),
-					layout.Rigid(layout.Spacer{Height: 16}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.smallButton(gtx, &c.saveNo, "Cancel", false) }),
-							layout.Rigid(layout.Spacer{Width: 10}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.smallButton(gtx, &c.saveYes, "Save", false) }),
-						)
-					}),
-				)
-			})
-		})
-	})
+	return layout.Dimensions{Size: image.Pt(width, y+rowH)}
 }

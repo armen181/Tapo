@@ -54,15 +54,11 @@ type cameraView struct {
 	sideList  widget.List
 
 	ctl            ctlState
-	confirmRestart bool
 	ptz            ptzState
 	arrowRects     [4]image.Rectangle // pan/tilt arrows, relative to the video area
-	saveOpen       bool               // the "save position" dialog
-	presetName     widget.Editor
-	saveYes        widget.Clickable
-	saveNo         widget.Clickable
-	saveScrim      widget.Clickable // the dialog's backdrop and body take the pointer
-	saveBody       widget.Clickable
+	presetName     widget.Editor      // the save-position dialog's name
+	presetFocus    bool               // focus the name on the next frame
+	ev             camEvents          // the Events tab
 	listening      bool
 	listenStarting bool          // Start is on its way
 	listenTail     chan struct{} // Start/Stop run in order
@@ -87,7 +83,7 @@ func (u *UI) initCamera() {
 	u.onLeave[ScreenCamera] = func() {
 		u.releaseCamFeed()
 		u.stopListening()
-		u.cam.listOpen, u.cam.confirmRestart, u.cam.saveOpen, u.cam.panelInit = false, false, false, false
+		u.cam.listOpen, u.cam.panelInit = false, false
 		u.cam.ctl.id = "" // reload when the camera view opens again
 		if u.fullscreen {
 			u.setFullscreen(false)
@@ -177,6 +173,9 @@ func (u *UI) togglePanel() {
 // setPanelTab picks a panel tab and remembers it.
 func (u *UI) setPanelTab(t int) {
 	u.cam.panelTab = t
+	if t == tabEvents && u.cam.ev.id != u.cameraID {
+		u.loadCamEvents(u.cameraID)
+	}
 	u.savePanel()
 	u.redraw()
 }
@@ -264,12 +263,6 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		u.sheet(gtx, SheetLeft, &u.cam.listFade, &u.cam.listScrim, &u.cam.listTag, u.layoutCamList)
 	}
 	u.followListener()
-	if u.cam.confirmRestart {
-		u.layoutRestartDialog(gtx)
-	}
-	if u.cam.saveOpen {
-		u.layoutSavePreset(gtx)
-	}
 	return layout.Dimensions{Size: size}
 }
 

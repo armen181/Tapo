@@ -311,7 +311,7 @@ func (u *UI) updateTitle() {
 // singleKeysOn reports whether single-key shortcuts may act now: not
 // turned off, nothing typed into, no dialog or menu open.
 func (u *UI) singleKeysOn() bool {
-	return !u.d.Settings.NoSingleKeys && !u.typing && !u.modal() && u.menu.owner == nil && !u.cam.saveOpen && !u.cam.confirmRestart
+	return !u.d.Settings.NoSingleKeys && !u.typing && !u.modal() && u.menu.owner == nil
 }
 
 // shellKeys are the shortcuts that work on every signed-in screen.

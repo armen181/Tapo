@@ -59,25 +59,45 @@ func qualityLabel(q relay.Quality) string {
 // infoBeside: the info panel sits beside the video on wide windows; below
 // that it is a bottom sheet, so the video keeps its room.
 
-// infoBody is the Info tab: label / value rows.
+// infoBody is the Info tab: the camera, its connection and the stream,
+// as label / value rows.
 func (u *UI) infoBody(gtx layout.Context) layout.Dimensions {
 	d, _ := u.device(u.cameraID)
-	rows := infoRows(d, u.camFeed, u.cameraQuality(d.DeviceID))
-	if u.cam.ctl.id == d.DeviceID {
-		rows = append(rows, statusRows(u.cam.ctl.st)...)
+	all := infoRows(d, u.camFeed, u.cameraQuality(d.DeviceID))
+	type item struct {
+		header string
+		row    infoRow
 	}
+	var items []item
+	items = append(items, item{header: "Camera"})
+	for _, r := range all[:len(all)-1] {
+		items = append(items, item{row: r})
+	}
+	if u.cam.ctl.id == d.DeviceID {
+		if rows := statusRows(u.cam.ctl.st); len(rows) > 0 {
+			items = append(items, item{header: "Connection"})
+			for _, r := range rows {
+				items = append(items, item{row: r})
+			}
+		}
+	}
+	items = append(items, item{header: "Stream"}, item{row: all[len(all)-1]})
 	u.cam.infoList.Axis = layout.Vertical
 	list := material.List(u.th, &u.cam.infoList)
 	list.AnchorStrategy = material.Overlay
-	return list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
-		return layout.Inset{Left: gap4, Right: gap4, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return list.Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
+		it := items[i]
+		if it.header != "" {
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsLabel, colTextMuted, it.header).Layout)
+		}
+		return layout.Inset{Left: gap4, Right: gap4, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(96), gtx.Dp(20)))
-					return u.text(tsCaption, colTextMuted, rows[i].Label).Layout(gtx)
+					return u.text(tsCaption, colTextMuted, it.row.Label).Layout(gtx)
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					l := u.text(tsBody, colText, rows[i].Value)
+					l := u.text(tsBody, colText, it.row.Value)
 					l.MaxLines, l.Alignment = 3, text.Start
 					return l.Layout(gtx)
 				}),

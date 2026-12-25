@@ -80,19 +80,19 @@ func TestControls_RestartConfirms(t *testing.T) {
 	u.OpenCamera(a.cams[0].DeviceID)
 	u.Drain()
 	u.askRestart()
-	if !u.cam.confirmRestart {
+	if u.dlg.d == nil {
 		t.Fatal("no confirmation")
 	}
 	u.escape() // Esc cancels the dialog first
-	if u.cam.confirmRestart || u.Screen() != ScreenCamera {
-		t.Fatalf("Esc: dialog %v screen %v", u.cam.confirmRestart, u.Screen())
+	if u.dlg.d != nil || u.Screen() != ScreenCamera {
+		t.Fatalf("Esc: dialog %v screen %v", u.dlg.d != nil, u.Screen())
 	}
 	u.Drain()
 	if len(ctl.log()) != 0 {
 		t.Fatal("restarted without confirmation")
 	}
 	u.askRestart()
-	u.confirmRestart()
+	u.confirmDialog()
 	u.Drain()
 	if got := ctl.log(); len(got) != 1 || got[0] != "reboot "+a.cams[0].DeviceID {
 		t.Fatalf("calls %v", got)
@@ -125,7 +125,7 @@ func TestScreens_ControlsTab(t *testing.T) {
 	shoot(t, u, 400, 700, "camera-controls-400")
 	u.askRestart()
 	shoot(t, u, 1280, 800, "camera-restart-confirm")
-	u.cam.confirmRestart = false
+	u.closeDialog()
 	u.cam.panelTab = tabInfo
 	shoot(t, u, 1280, 800, "camera-info-status")
 }

@@ -265,6 +265,18 @@ func (u *UI) openDialog(d Dialog) {
 	u.redraw()
 }
 
+// confirmDialog confirms the open dialog, as its confirm button does.
+func (u *UI) confirmDialog() {
+	if u.dlg.d == nil {
+		return
+	}
+	f := u.dlg.d.OnConfirm
+	u.closeDialog()
+	if f != nil {
+		f()
+	}
+}
+
 // closeDialog cancels an open dialog.
 func (u *UI) closeDialog() bool {
 	if u.dlg.d == nil {
@@ -285,11 +297,7 @@ func (u *UI) layoutDialog(gtx layout.Context) {
 		return
 	}
 	if s.ok.Clicked(gtx) {
-		f := d.OnConfirm
-		u.closeDialog()
-		if f != nil {
-			f()
-		}
+		u.confirmDialog()
 		return
 	}
 	if s.cancel.Clicked(gtx) || s.scrim.tapped(gtx) {
