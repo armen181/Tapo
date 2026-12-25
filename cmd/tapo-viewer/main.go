@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/app"
@@ -39,6 +40,7 @@ func main() {
 	}
 	client := tapo.NewClient()
 	acc := account.New(client, store.New(), account.ManagerOptions{HTTP: client.HTTP, Logf: logf})
+	var invalidate atomic.Pointer[func()] // the window's redraw, once it exists
 	feeds := video.NewFeeds(acc, ffmpeg, filepath.Join(userDir(os.UserCacheDir), "tapo-go", "thumbs"))
 	refresher := video.NewRefresher(func(d tapo.Device) video.RefreshFeed { return feeds.Get(d, relay.QualitySD) },
 		10*time.Minute, 20*time.Second, time.Now)
@@ -54,9 +56,30 @@ func main() {
 			}
 			return err
 		},
-		SetInvalidate: feeds.SetInvalidate,
-		Refresher:     refresher,
-		Listen:        audio.NewListener(acc.HubAt, audio.NewPlayer()),
+		SetInvalidate: func(f func()) {
+			feeds.SetInvalidate(f)
+			invalidate.Store(&f)
+		},
+		Refresher: refresher,
+		Listen:    audio.NewListener(acc.HubAt, audio.NewPlayer()),
+		Events: func() gui.Events {
+			if e := acc.Events(); e != nil {
+				return e
+			}
+			return nil // not a typed nil
+		},
+		NewClip: func(e tapo.Event) gui.Clip {
+			k := acc.Keeper()
+			if k == nil || e.Clip == nil {
+				return nil
+			}
+			// The clip URL carries the session token: it goes to FFmpeg only.
+			return video.NewClip(feeds.FFmpegPath(), tapo.ClipURL(e.Clip, k.Session()), e.Clip.Duration, func() {
+				if f := invalidate.Load(); f != nil {
+					(*f)()
+				}
+			})
+		},
 		Controls: func() gui.Controls {
 			if c := acc.Controls(); c != nil {
 				return c

@@ -23,10 +23,12 @@ const (
 	ScreenGrid
 	ScreenNoFFmpeg
 	ScreenOffline
+	ScreenEvents
+	ScreenEvent
 )
 
 func (s Screen) String() string {
-	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline"}[s]
+	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline", "events", "event"}[s]
 }
 
 const savedNotice = "Couldn't save your sign-in to the system keychain; you'll sign in again next time."
@@ -140,8 +142,10 @@ func (u *UI) Back() {
 		} else {
 			u.setScreen(ScreenCameras)
 		}
-	case ScreenGrid:
+	case ScreenGrid, ScreenEvents:
 		u.setScreen(ScreenCameras)
+	case ScreenEvent:
+		u.setScreen(ScreenEvents)
 	}
 }
 
@@ -150,7 +154,7 @@ func (u *UI) setScreen(s Screen) {
 		return
 	}
 	u.leave(u.screen)
-	u.screen = s
+	u.lastScreen, u.screen = u.screen, s
 	u.enter(s)
 	u.redraw()
 }
