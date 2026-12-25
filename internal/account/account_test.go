@@ -398,3 +398,21 @@ func TestAccount_LastEmail(t *testing.T) {
 		t.Fatalf("LastEmail %q, want the saved account's", got)
 	}
 }
+
+func TestAccount_Controls(t *testing.T) {
+	cc := newControlledCloud(t)
+	a := cc.account(t, newMem())
+	if a.Controls() != nil {
+		t.Fatal("controls while signed out")
+	}
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	if a.Controls() == nil {
+		t.Fatal("no controls after signing in")
+	}
+	_ = a.SignOut()
+	if a.Controls() != nil {
+		t.Fatal("controls after signing out")
+	}
+}
