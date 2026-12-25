@@ -192,7 +192,7 @@ func TestPassthrough_RejectsNonHTTPSAppServer(t *testing.T) {
 }
 
 func TestIsAuthError(t *testing.T) {
-	for code, want := range map[int]bool{-20651: true, -20675: true, -20676: true, -20677: true, -23003: true, -20571: false, -40401: false, -1: false} {
+	for code, want := range map[int]bool{-20651: true, -20675: true, -20676: true, -20677: true, -23003: true, -5001: true, -20571: false, -40401: false, -1: false} {
 		if got := IsAuthError(code); got != want {
 			t.Errorf("IsAuthError(%d) = %v, want %v", code, got, want)
 		}
