@@ -453,6 +453,24 @@ the research notes), two-way talk (not requested).
    in Info, pan/tilt with saved positions, Listen.
 5. **Events and alerts** *(rev 3)*: Events tab with snapshots and cloud
    clips, desktop alerts. (SD-card playback deferred: no card.)
+6. **Camera settings, clips, talk and easy install** *(rev 4, queued)*: the
+   user chose all four parts. 6a: motion zones, siren/alarm light,
+   recording schedule, the camera's notification settings, save a clip as
+   MP4, cloud recordings by day. 6b: talk through the camera (microphone
+   recorded through FFmpeg — the user's choice; no new library). 6c: app
+   icon, start with the computer, tray icon, installers (Windows with an
+   official FFmpeg build included — download approved by the user; Linux
+   AppImage and .deb; a macOS build script).
+7. **A complete GUI redesign** *(rev 4, queued)*: modern, responsive, easy to
+   use, functional and accessible, from a deep investigation (camera apps,
+   design guidance, WCAG 2.2) and an audit of today's GUI; one shared design
+   system, then every screen. The user opted out of design questions ("I
+   will ask fixes if needed").
+8. **Release** *(rev 4, queued)*: production readiness, publishing on GitHub,
+   CI builds and tests, versioning and tags, release artifacts.
+
+Order *(rev 4)*: 7 before 6 (stage 6's new screens are built once, on the
+new design — the executor's call; the user may reverse it), then 6, then 8.
 
 ## Testing
 
