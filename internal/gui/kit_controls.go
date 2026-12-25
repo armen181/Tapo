@@ -257,17 +257,7 @@ func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc stri
 		dims := layout.Inset{Left: gap4, Right: gap4, Top: gap2, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(u.text(tsBody, tc, title).Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if desc == "" {
-								return layout.Dimensions{}
-							}
-							l := u.text(tsCaption, dc, desc)
-							l.MaxLines = 2
-							return l.Layout(gtx)
-						}),
-					)
+					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.switchText(gtx, title, desc, tc, dc) })
 				}),
 				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.drawSwitch(gtx, on, gtx.Enabled()) }),
@@ -281,6 +271,21 @@ func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc stri
 		u.focusRing(gtx, b, dims.Size, rButton)
 		return dims
 	})
+}
+
+// switchText is a switch row's title and description.
+func (u *UI) switchText(gtx layout.Context, title, desc string, tc, dc color.NRGBA) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(u.text(tsBody, tc, title).Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if desc == "" {
+				return layout.Dimensions{}
+			}
+			l := u.text(tsCaption, dc, desc)
+			l.MaxLines = 2
+			return l.Layout(gtx)
+		}),
+	)
 }
 
 // drawSwitch is the switch itself: 40×22 dp.

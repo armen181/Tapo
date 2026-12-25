@@ -57,6 +57,18 @@ func (u *UI) openMenu(owner *widget.Clickable, items []MenuItem, pick func(i int
 	u.redraw()
 }
 
+// chooseMenu picks item i of the open menu, as a click on it does.
+func (u *UI) chooseMenu(i int) {
+	pick := u.menu.pick
+	if u.menu.owner == nil || i < 0 || i >= len(u.menu.items) || u.menu.items[i].Disabled {
+		return
+	}
+	u.closeMenu()
+	if pick != nil {
+		pick(i)
+	}
+}
+
 // closeMenu closes an open menu and gives the focus back to its owner.
 func (u *UI) closeMenu() bool {
 	if u.menu.owner == nil {
@@ -77,11 +89,7 @@ func (u *UI) menuAnchor(gtx layout.Context, owner *widget.Clickable, size image.
 	}
 	for i := range m.btns {
 		if m.btns[i].Clicked(gtx) && !m.items[i].Disabled {
-			pick := m.pick
-			u.closeMenu()
-			if pick != nil {
-				pick(i)
-			}
+			u.chooseMenu(i)
 			return
 		}
 	}
@@ -155,7 +163,9 @@ func (u *UI) menuRow(gtx layout.Context, i int) layout.Dimensions {
 					return ic.Layout(gtx, c)
 				}),
 				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
-				layout.Flexed(1, u.text(tsBody, fg, it.Label).Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.W.Layout(gtx, u.text(tsBody, fg, it.Label).Layout) // centred in the row
+				}),
 			)
 		})
 		rc := rm.Stop()

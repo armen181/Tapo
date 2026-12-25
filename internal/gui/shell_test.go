@@ -141,7 +141,7 @@ func TestShell_AccountMenuSignsOut(t *testing.T) {
 	if u.menu.owner != &u.shell.account || len(u.menu.items) != 2 || !u.menu.items[0].Disabled || u.menu.items[1].Label != "Sign out" {
 		t.Fatalf("menu %+v", u.menu.items)
 	}
-	u.menu.pick(1)
+	u.chooseMenu(1)
 	if u.Screen() != ScreenSignIn {
 		t.Fatalf("screen %v", u.Screen())
 	}

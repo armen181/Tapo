@@ -3,17 +3,15 @@ package gui
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/gesture"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -26,21 +24,19 @@ const gridMax = 9 // the largest layout, 3x3
 
 type gridView struct {
 	cells   []tapo.Device
-	feeds   []Feed      // acquired feed per cell; nil until its start is due
-	starts  []time.Time // when each cell's feed is due to start
-	open    int         // cell whose camera picker is open, -1 when closed
-	head    [gridMax]widget.Clickable
+	feeds   []Feed                    // acquired feed per cell; nil until its start is due
+	starts  []time.Time               // when each cell's feed is due to start
+	head    [gridMax]widget.Clickable // the name: opens the camera picker
+	more    [gridMax]widget.Clickable // the cell menu (open, swap with …)
 	expand  [gridMax]widget.Clickable
 	videos  [gridMax]imgCache
 	drags   [gridMax]gesture.Drag // drag a cell's name bar to swap cells
-	layouts [3]widget.Clickable   // the 1 / 4 / 9 switch
+	layouts Segmented             // the 1 / 4 / 9 switch
 	drag    int                   // cell being dragged, -1 when none
 	dragPos image.Point           // the pointer while dragging (grid-area coordinates)
 	rects   []image.Rectangle     // cell rectangles (grid-area coordinates)
-	scrim   widget.Clickable
-	picks   map[string]*widget.Clickable
 	list    widget.List
-	pickL   widget.List
+	origin  image.Point // the grid area's top left in the window, last frame (tests)
 }
 
 var gridLayouts = [3]int{1, 4, 9}
@@ -126,7 +122,7 @@ func (u *UI) gridLayout() int {
 }
 
 func (u *UI) initGrid() {
-	u.grid.open, u.grid.drag = -1, -1
+	u.grid.drag = -1
 	u.onEnter[ScreenGrid] = func() {
 		g := &u.grid
 		g.cells = gridCells(u.d.Account.Cameras(), u.d.Settings.Grid, u.gridLayout())
@@ -136,7 +132,7 @@ func (u *UI) initGrid() {
 		for i := range g.starts {
 			g.starts[i] = now.Add(gridStartDelay(i))
 		}
-		g.open, g.drag = -1, -1
+		g.drag = -1
 		u.gridTick()
 	}
 	u.onLeave[ScreenGrid] = func() {
@@ -147,7 +143,7 @@ func (u *UI) initGrid() {
 				g.feeds[i] = nil
 			}
 		}
-		g.feeds, g.open, g.drag = nil, -1, -1
+		g.feeds, g.drag = nil, -1
 	}
 }
 
@@ -223,7 +219,7 @@ func (u *UI) setGridLayout(n int) {
 			f.Release()
 		}
 	}
-	g.cells, g.feeds, g.starts, g.open, g.drag = cells, feeds, starts, -1, -1
+	g.cells, g.feeds, g.starts, g.drag = cells, feeds, starts, -1
 	u.gridTick()
 	u.redraw()
 }
@@ -251,7 +247,6 @@ func (u *UI) pickGridCamera(i int, id string) {
 	if !ok || i < 0 || i >= len(g.cells) {
 		return
 	}
-	g.open = -1
 	for j, c := range g.cells {
 		if c.DeviceID == id {
 			u.swapCells(i, j)
@@ -268,154 +263,168 @@ func (u *UI) pickGridCamera(i int, id string) {
 	u.saveSettings()
 }
 
-func (u *UI) pickButton(id string) *widget.Clickable {
-	if u.grid.picks == nil {
-		u.grid.picks = map[string]*widget.Clickable{}
+// openGridPicker opens cell i's camera picker (a menu under its name).
+func (u *UI) openGridPicker(i int) {
+	g := &u.grid
+	if i < 0 || i >= len(g.cells) {
+		return
 	}
-	b, ok := u.grid.picks[id]
-	if !ok {
-		b = new(widget.Clickable)
-		u.grid.picks[id] = b
+	cams := u.d.Account.Cameras()
+	items := make([]MenuItem, len(cams))
+	for k, d := range cams {
+		items[k] = MenuItem{Label: d.Name(), Icon: icCamera, Selected: d.DeviceID == g.cells[i].DeviceID}
 	}
-	return b
+	u.openMenu(&g.head[i], items, func(k int) {
+		if k < len(cams) {
+			u.pickGridCamera(i, cams[k].DeviceID)
+		}
+	}, TipBelow)
 }
 
-// layoutGrid: the layout switch, then the cells (one scrolling column on
-// compact windows), then the camera picker when open.
-func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
-	g := &u.grid
-	for k, n := range gridLayouts {
-		if g.layouts[k].Clicked(gtx) {
-			u.setGridLayout(n)
+// gridPickerOpen is the cell whose picker is open, or -1.
+func (u *UI) gridPickerOpen() int {
+	for i := range u.grid.cells {
+		if u.menu.owner == &u.grid.head[i] {
+			return i
 		}
 	}
+	return -1
+}
+
+// cellMenuItems is cell i's menu: Open camera, then Swap with each other
+// cell (the single-pointer alternative to dragging, WCAG 2.5.7).
+func (u *UI) cellMenuItems(i int) []MenuItem {
+	items := []MenuItem{{Label: "Open camera", Icon: icExpand}}
+	for j, d := range u.grid.cells {
+		if j != i {
+			items = append(items, MenuItem{Label: "Swap with " + d.Name(), Icon: icSwap})
+		}
+	}
+	return items
+}
+
+// pickCellMenu runs item k of cell i's menu.
+func (u *UI) pickCellMenu(i, k int) {
+	g := &u.grid
+	if i < 0 || i >= len(g.cells) {
+		return
+	}
+	if k == 0 {
+		u.OpenCamera(g.cells[i].DeviceID)
+		return
+	}
+	j := k - 1 // the other cells in order, skipping i
+	if j >= i {
+		j++
+	}
+	u.swapCells(i, j)
+}
+
+// layoutGrid is the Live screen's grid view: the header with the layout
+// switch, then the live cells.
+func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
+	g := &u.grid
 	if next := u.gridTick(); !next.IsZero() {
 		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 	for i := range g.cells {
 		if g.head[i].Clicked(gtx) {
-			g.open = i
+			u.openGridPicker(i)
+		}
+		if g.more[i].Clicked(gtx) {
+			i := i
+			u.openMenu(&g.more[i], u.cellMenuItems(i), func(k int) { u.pickCellMenu(i, k) }, TipBelow)
 		}
 		if g.expand[i].Clicked(gtx) {
 			u.OpenCamera(g.cells[i].DeviceID)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}
 	}
-	if len(g.cells) == 0 {
-		return layout.Center.Layout(gtx, u.label(unit.Sp(15), colTextDim, "No cameras on this account").Layout)
+	u.gridKeys(gtx)
+	header := func(gtx layout.Context) layout.Dimensions {
+		return u.liveHeader(gtx, func(gtx layout.Context) layout.Dimensions {
+			sel := map[int]int{1: 0, 4: 1, 9: 2}[u.gridLayout()]
+			d, p := u.segmented(gtx, &g.layouts, []string{"1", "4", "9"}, nil, sel)
+			if p >= 0 && p != sel {
+				u.setGridLayout(gridLayouts[p])
+			}
+			return d
+		})
 	}
-	dims := layout.Dimensions{Size: gtx.Constraints.Max}
-	compact := sizeClass(widthDp(gtx)) == Compact
-	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+	if len(g.cells) == 0 {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(header),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return u.emptyState(gtx, icGrid, "No cameras on this account", "", nil, "")
+			}),
+		)
+	}
+	w := widthDp(gtx)
+	compact := widthClass(w) == WCompact
+	pad := screenPad(w)
+	headH := 0
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.gridToolbar(gtx, compact)
+			d := header(gtx)
+			headH = d.Size.Y
+			return d
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			g.origin = u.contentOrigin.Add(image.Pt(gtx.Dp(pad), headH))
 			if compact {
 				g.drag = -1
 				g.list.Axis = layout.Vertical
 				return material.List(u.th, &g.list).Layout(gtx, len(g.cells), func(gtx layout.Context, i int) layout.Dimensions {
-					return layout.Inset{Left: 12, Right: 12, Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: pad, Right: pad, Bottom: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						w := gtx.Constraints.Max.X
 						gtx.Constraints = layout.Exact(image.Pt(w, w*9/16+gtx.Dp(gridHeadDp))) // keep the video 16:9
 						return u.gridCell(gtx, i, false)
 					})
 				})
 			}
-			return u.layoutGridCells(gtx)
+			return u.layoutGridCells(gtx, pad)
 		}),
 	)
-	u.layoutPicker(gtx)
-	return dims
 }
 
-// gridToolbar: the 1 / 4 / 9 layout switch and, on wide windows, a hint.
-func (u *UI) gridToolbar(gtx layout.Context, compact bool) layout.Dimensions {
-	n := u.gridLayout()
-	return layout.Inset{Left: 12, Right: 12, Top: 12, Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return panel(gtx, rgb(0x23272E), 18, func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(3).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutButton(gtx, 0, n == 1, compact) }),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutButton(gtx, 1, n == 4, compact) }),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.layoutButton(gtx, 2, n == 9, compact) }),
-						)
-					})
-				})
-			}),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				if compact || len(u.grid.cells) < 2 {
-					return layout.Dimensions{}
-				}
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return u.wrapLabel(unit.Sp(13), colTextDim, "Drag a camera's name onto another cell to swap them", text.End).Layout(gtx)
-			}),
-		)
-	})
-}
-
-// layoutButton is one choice of the layout switch: a glyph of the grid
-// and, when there's room, the number of cells.
-func (u *UI) layoutButton(gtx layout.Context, k int, selected, compact bool) layout.Dimensions {
-	btn := &u.grid.layouts[k]
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		bg, fg := color.NRGBA{}, colTextDim
-		switch {
-		case selected:
-			bg, fg = colAccent, colOnAccent
-		case btn.Hovered():
-			bg = colSurfaceHover
-		}
-		return panel(gtx, bg, 15, func(gtx layout.Context) layout.Dimensions {
-			in := layout.Inset{Top: 7, Bottom: 7, Left: 12, Right: 14}
-			if compact {
-				in = layout.Inset{Top: 7, Bottom: 7, Left: 12, Right: 12}
+// gridKeys swaps the focused cell with its neighbour on Ctrl+arrow; the
+// focus follows the camera.
+func (u *UI) gridKeys(gtx layout.Context) {
+	g := &u.grid
+	cols := gridColumns(u.gridLayout(), widthClass(widthDp(gtx)) == WCompact)
+	for i := range g.cells {
+		b := &g.head[i]
+		for {
+			ev, ok := gtx.Event(
+				key.Filter{Focus: b, Name: key.NameLeftArrow, Required: key.ModShortcut}, key.Filter{Focus: b, Name: key.NameRightArrow, Required: key.ModShortcut},
+				key.Filter{Focus: b, Name: key.NameUpArrow, Required: key.ModShortcut}, key.Filter{Focus: b, Name: key.NameDownArrow, Required: key.ModShortcut},
+			)
+			if !ok {
+				break
 			}
-			return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return gridGlyph(gtx, k+1, 16, fg)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if compact {
-							return layout.Dimensions{}
-						}
-						l := u.label(unit.Sp(14), fg, itoa(gridLayouts[k]))
-						l.Font.Weight = font.Medium
-						return layout.Inset{Left: 8}.Layout(gtx, l.Layout)
-					}),
-				)
-			})
-		})
-	})
-}
-
-// gridGlyph draws side x side little squares in a size x size box.
-func gridGlyph(gtx layout.Context, side int, size unit.Dp, c color.NRGBA) layout.Dimensions {
-	s := gtx.Dp(size)
-	gap := max(1, gtx.Dp(2))
-	cell := (s - (side-1)*gap) / side
-	for r := 0; r < side; r++ {
-		for k := 0; k < side; k++ {
-			min := image.Pt(k*(cell+gap), r*(cell+gap))
-			rect := image.Rectangle{Min: min, Max: min.Add(image.Pt(cell, cell))}
-			paint.FillShape(gtx.Ops, c, clip.UniformRRect(rect, max(1, gtx.Dp(2))).Op(gtx.Ops))
+			e, ok := ev.(key.Event)
+			if !ok || e.State != key.Press {
+				continue
+			}
+			j := map[key.Name]int{key.NameLeftArrow: i - 1, key.NameRightArrow: i + 1, key.NameUpArrow: i - cols, key.NameDownArrow: i + cols}[e.Name]
+			if j < 0 || j >= len(g.cells) {
+				continue
+			}
+			u.swapCells(i, j)
+			u.kbd = true
+			gtx.Execute(key.FocusCmd{Tag: &g.head[j]})
 		}
 	}
-	return layout.Dimensions{Size: image.Pt(s, s)}
 }
 
 func itoa(n int) string { return fmt.Sprint(n) }
 
 // layoutGridCells lays the cells out in the layout's columns and handles
 // dragging a cell's name bar onto another cell.
-func (u *UI) layoutGridCells(gtx layout.Context) layout.Dimensions {
+func (u *UI) layoutGridCells(gtx layout.Context, padDp unit.Dp) layout.Dimensions {
 	g := &u.grid
 	size := gtx.Constraints.Max
-	pad, gap := gtx.Dp(12), gtx.Dp(12)
+	pad, gap := gtx.Dp(padDp), gtx.Dp(gap3)
 	if u.gridLayout() == 9 {
 		gap = gtx.Dp(8)
 	}
@@ -506,30 +515,28 @@ func gridCellRects(size image.Point, headH int) (header, video image.Rectangle) 
 	return image.Rect(0, 0, size.X, headH), image.Rect(0, headH, size.X, size.Y)
 }
 
-const gridHeadDp = 36
+const gridHeadDp = 40
 
-// gridCell is one live cell: header (name ▾, expand) above the video. A
-// draggable cell's header can be dragged onto another cell.
+// gridCell is one live cell: header (name ▾, status, menu, open) above the
+// video. A draggable cell's header can be dragged onto another cell.
 func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensions {
 	g := &u.grid
 	size := gtx.Constraints.Max
 	gtx.Constraints = layout.Exact(size)
-	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(radius)).Push(gtx.Ops).Pop()
+	cl := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(rCard)).Push(gtx.Ops)
 	headR, vidR := gridCellRects(size, gtx.Dp(gridHeadDp))
-
-	paint.FillShape(gtx.Ops, colSurface, clip.Rect(headR).Op())
+	paint.FillShape(gtx.Ops, colSurface2, clip.Rect(headR).Op())
 	paint.FillShape(gtx.Ops, colBlack, clip.Rect(vidR).Op())
-
+	var f Feed
+	if i < len(g.feeds) {
+		f = g.feeds[i]
+	}
 	vid := gtx
 	vid.Constraints = layout.Exact(vidR.Size())
 	layoutAt(vid, vidR.Min, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
-		var f Feed
-		if i < len(g.feeds) {
-			f = g.feeds[i]
-		}
 		if f == nil {
-			return layout.Center.Layout(gtx, u.label(unit.Sp(13), colTextDim, "Starting…").Layout)
+			return layout.Center.Layout(gtx, u.text(tsCaption, colTextMuted, "Starting…").Layout)
 		}
 		hasPicture := false
 		if img := f.Frame(); img != nil {
@@ -539,7 +546,6 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		u.videoOverlay(gtx, f.Status(), hasPicture, true)
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	})
-
 	head := gtx
 	head.Constraints = layout.Exact(headR.Size())
 	hdr := clip.Rect(headR).Push(gtx.Ops)
@@ -547,112 +553,67 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		g.drags[i].Add(gtx.Ops)
 		pointer.CursorGrab.Add(gtx.Ops)
 	}
-	defer hdr.Pop()
-	layout.Inset{Left: 6, Right: 2}.Layout(head, func(gtx layout.Context) layout.Dimensions {
+	layout.Inset{Left: gap1, Right: gap1}.Layout(head, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return g.head[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						pointer.CursorPointer.Add(gtx.Ops)
-						return layout.Inset{Top: 4, Bottom: 4, Left: 6, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									l := u.label(unit.Sp(14), colText, g.cells[i].Name())
-									l.Font.Weight = font.Medium
-									return l.Layout(gtx)
-								}),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
-									return icDropDown.Layout(gtx, colTextDim)
-								}),
-							)
-						})
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						d := u.cellName(gtx, i)
+						u.menuAnchor(gtx, &g.head[i], d.Size)
+						return d
 					})
 				}),
-				layout.Flexed(1, layout.Spacer{}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return iconButton(gtx, &g.expand[i], icExpand, colTextDim, 16)
+					if f == nil || size.X < gtx.Dp(260) {
+						return layout.Dimensions{}
+					}
+					st, ok := camStatus(f, u.d.Now())
+					if !ok {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.statusChip(gtx, st) })
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					d := u.iconBtn(gtx, &g.more[i], icMore, "More", IconOpts{Size: 32})
+					u.menuAnchor(gtx, &g.more[i], d.Size)
+					return d
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return u.iconBtn(gtx, &g.expand[i], icExpand, "Open camera", IconOpts{Size: 32})
 				}),
 			)
 		})
 	})
+	hdr.Pop()
+	cl.Pop()
 	return layout.Dimensions{Size: size}
 }
 
-// layoutPicker is the modal list for choosing a cell's camera.
-func (u *UI) layoutPicker(gtx layout.Context) {
+// cellName is the camera name with a chevron: it opens the picker.
+func (u *UI) cellName(gtx layout.Context, i int) layout.Dimensions {
 	g := &u.grid
-	if g.open < 0 || g.open >= len(g.cells) {
-		return
-	}
-	cams := u.d.Account.Cameras()
-	for _, d := range cams {
-		if u.pickButton(d.DeviceID).Clicked(gtx) {
-			u.pickGridCamera(g.open, d.DeviceID)
-			return
-		}
-	}
-	if g.scrim.Clicked(gtx) {
-		g.open = -1
-		return
-	}
-	g.scrim.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: gtx.Constraints.Max}.Op())
-		return layout.Dimensions{Size: gtx.Constraints.Max}
-	})
-	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		w := min(gtx.Dp(340), gtx.Constraints.Max.X-gtx.Dp(32))
-		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y*7/10)}
-		return panel(gtx, colSurface, 14, func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Top: 10, Bottom: 10, Left: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							l := u.label(unit.Sp(16), colText, fmt.Sprintf("Show in cell %d", g.open+1))
-							l.Font.Weight = font.Medium
-							return l.Layout(gtx)
-						})
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { // as tall as the list, capped by the panel
-						g.pickL.Axis = layout.Vertical
-						return material.List(u.th, &g.pickL).Layout(gtx, len(cams), func(gtx layout.Context, k int) layout.Dimensions {
-							return u.pickRow(gtx, cams[k], cams[k].DeviceID == g.cells[g.open].DeviceID)
-						})
-					}),
-				)
-			})
-		})
-	})
-}
-
-func (u *UI) pickRow(gtx layout.Context, d tapo.Device, current bool) layout.Dimensions {
-	btn := u.pickButton(d.DeviceID)
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			if btn.Hovered() {
-				rrect(gtx, colSurfaceHover, 8, gtx.Constraints.Min)
-			}
-			return layout.Dimensions{Size: gtx.Constraints.Min}
-		}, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	b := &g.head[i]
+	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		semanticButton(gtx, "Camera in cell "+itoa(i+1)+": "+g.cells[i].Name())
+		gtx.Constraints.Min = image.Pt(0, gtx.Dp(32))
+		m := op.Record(gtx.Ops)
+		d := layout.Inset{Left: gap2, Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-							layout.Rigid(u.label(unit.Sp(15), colText, d.Name()).Layout),
-							layout.Rigid(layout.Spacer{Width: 8}.Layout),
-							layout.Rigid(u.label(unit.Sp(12), colTextDim, d.Model).Layout),
-						)
-					}),
+					layout.Rigid(u.text(tsLabel, colText, g.cells[i].Name()).Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !current {
-							return layout.Dimensions{}
-						}
 						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
-						return icCheck.Layout(gtx, colAccent)
+						return icDropDown.Layout(gtx, colTextMuted)
 					}),
 				)
 			})
 		})
+		c := m.Stop()
+		if b.Hovered() {
+			paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(rControl)).Op(gtx.Ops))
+		}
+		c.Add(gtx.Ops)
+		u.focusRing(gtx, b, d.Size, rControl)
+		return d
 	})
 }

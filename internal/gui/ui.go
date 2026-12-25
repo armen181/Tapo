@@ -255,8 +255,6 @@ func (u *UI) escape() {
 		u.cam.drawerOpen = false
 	case u.cam.infoOpen:
 		u.cam.infoOpen = false
-	case u.screen == ScreenGrid && u.grid.open >= 0:
-		u.grid.open = -1
 	case u.fullscreen:
 		u.setFullscreen(false)
 	default:
