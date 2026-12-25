@@ -92,6 +92,18 @@ func (a *app) play(args []string) error {
 		_ = cmd.Process.Kill()
 		<-done
 	}
+	if err := streamOutcome(d.Name(), hold); err != nil {
+		return err // e.g. the camera went offline mid-stream
+	}
 	fmt.Fprintln(a.out, "Stopped.")
+	return nil
+}
+
+// streamOutcome reports why the hub ended the stream, or nil if it didn't
+// (the user quit the player or pressed Ctrl+C).
+func streamOutcome(name string, hold *hub.Viewer) error {
+	if err := hold.Err(); err != nil {
+		return fmt.Errorf("%s: stream ended: %w", name, err)
+	}
 	return nil
 }

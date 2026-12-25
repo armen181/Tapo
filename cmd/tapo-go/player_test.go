@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"tapo-go/internal/hub"
+	"tapo-go/internal/relay"
 )
 
 func TestFindPlayer(t *testing.T) {
@@ -73,5 +75,30 @@ func TestPlayerArgs(t *testing.T) {
 	vlc := playerArgs("vlc", url, "Front Door", hub.FormatH264)
 	if !slices.Contains(vlc, "--demux=h264") || vlc[len(vlc)-1] != url {
 		t.Fatalf("vlc raw args = %v", vlc)
+	}
+}
+
+func TestStreamOutcome(t *testing.T) {
+	h := hub.New(hub.Config{
+		Negotiate:   func(context.Context) (*relay.StreamInfo, error) { return nil, errors.New("device offline") },
+		Dial:        func(context.Context, *relay.StreamInfo, func([]byte, bool)) (hub.Upstream, error) { return nil, nil },
+		MaxFailures: 1,
+	})
+	defer h.Close()
+	v := h.Subscribe()
+	for range v.C { // wait until the hub gives up
+	}
+	err := streamOutcome("Padest", v)
+	if err == nil || !strings.Contains(err.Error(), "Padest") || !strings.Contains(err.Error(), "device offline") {
+		t.Fatalf("streamOutcome = %v", err)
+	}
+	// Still streaming (negotiation never ends here): the user simply quit the player.
+	running := hub.New(hub.Config{
+		Negotiate: func(ctx context.Context) (*relay.StreamInfo, error) { <-ctx.Done(); return nil, ctx.Err() },
+		Dial:      func(context.Context, *relay.StreamInfo, func([]byte, bool)) (hub.Upstream, error) { return nil, nil },
+	})
+	defer running.Close()
+	if err := streamOutcome("Padest", running.Subscribe()); err != nil {
+		t.Fatalf("streamOutcome(open viewer) = %v", err)
 	}
 }
