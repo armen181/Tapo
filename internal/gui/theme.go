@@ -67,3 +67,8 @@ var (
 	icCheck          = mustIcon(icons.NavigationCheck)
 	icRefresh        = mustIcon(icons.NavigationRefresh)
 )
+
+func colorAlpha(c color.NRGBA, a uint8) color.NRGBA {
+	c.A = a
+	return c
+}

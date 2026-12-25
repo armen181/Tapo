@@ -75,6 +75,7 @@ type UI struct {
 	signin     signinForm
 	bar        topBar
 	cam        cameraView
+	grid       gridView
 	camFeed    Feed
 	camList    widget.List
 	cards      map[string]*widget.Clickable
