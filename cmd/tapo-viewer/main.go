@@ -8,17 +8,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
-	"tapo-go/internal/events"
-	"tapo-go/internal/notify"
 	"time"
 
 	"gioui.org/app"
 
 	"tapo-go/internal/account"
 	"tapo-go/internal/audio"
+	"tapo-go/internal/events"
 	"tapo-go/internal/gui"
+	"tapo-go/internal/notify"
 	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
 	"tapo-go/internal/tapo"
@@ -76,6 +77,9 @@ func main() {
 		Notify: func(title, body string, onClick func()) error {
 			return notifier.Show(title, body, onClick)
 		},
+		CanNotify:  notifier.Available,
+		FFmpegPath: feeds.FFmpegPath,
+		Version:    version(),
 		NewClip: func(e tapo.Event) gui.Clip {
 			k := acc.Keeper()
 			if k == nil || e.Clip == nil {
@@ -166,4 +170,13 @@ func (a *alerts) Stop() {
 	if p != nil {
 		p.Stop()
 	}
+}
+
+// version is the module version the app was built from ("" for a
+// development build).
+func version() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "(devel)" {
+		return bi.Main.Version
+	}
+	return ""
 }

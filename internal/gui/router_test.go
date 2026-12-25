@@ -70,7 +70,8 @@ func TestGridDrag_IgnoresJitter(t *testing.T) {
 	u.ShowGrid()
 	var x routed
 	x.frame(u, 1280, 800)
-	name := f32.Pt(45, 135) // the first cell's camera name
+	o := u.contentOrigin
+	name := f32.Pt(45+float32(o.X), 79) // the first cell's camera name (no top bar since stage 7)
 	x.send(pointer.Press, name, pointer.ButtonPrimary)
 	x.frame(u, 1280, 800)
 	x.send(pointer.Move, name.Add(f32.Pt(1, 0)), pointer.ButtonPrimary) // a hand's tremor
@@ -91,8 +92,9 @@ func TestGridDrag_RealDragSwaps(t *testing.T) {
 	u.ShowGrid()
 	var x routed
 	x.frame(u, 1280, 800)
-	from := f32.Pt(45, 135)
-	to := f32.Pt(900, 500) // over the last cell
+	o := u.contentOrigin
+	from := f32.Pt(45+float32(o.X), 79)
+	to := f32.Pt(900+float32(o.X), 444) // over the last cell
 	x.send(pointer.Press, from, pointer.ButtonPrimary)
 	x.frame(u, 1280, 800)
 	for _, p := range []f32.Point{from.Add(f32.Pt(40, 20)), from.Add(f32.Pt(300, 150)), to} {

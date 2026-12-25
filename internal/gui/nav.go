@@ -25,10 +25,11 @@ const (
 	ScreenOffline
 	ScreenEvents
 	ScreenEvent
+	ScreenSettings
 )
 
 func (s Screen) String() string {
-	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline", "events", "event"}[s]
+	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline", "events", "event", "settings"}[s]
 }
 
 const savedNotice = "Couldn't save your sign-in to the system keychain; you'll sign in again next time."
@@ -103,7 +104,8 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 
 // SignOut returns to the sign-in screen at once and signs out behind it.
 func (u *UI) SignOut() {
-	u.bar.menuOpen = false
+	u.closeMenu()
+	u.closeDialog()
 	u.stopAlerts()
 	u.signGen++
 	u.newEvents = 0
@@ -130,8 +132,9 @@ func (u *UI) OpenCamera(id string) {
 	}
 	u.leave(u.screen)
 	u.cameraID = id
-	u.screen = ScreenCamera
+	u.lastScreen, u.screen = u.screen, ScreenCamera
 	u.enter(ScreenCamera)
+	u.updateTitle()
 }
 
 // ShowGrid shows the 2x2 grid; ShowCameras the camera list.
@@ -151,6 +154,12 @@ func (u *UI) Back() {
 		u.setScreen(ScreenCameras)
 	case ScreenEvent:
 		u.setScreen(ScreenEvents)
+	case ScreenSettings:
+		if d := destOf(u.lastScreen); d != DestSettings && u.lastScreen >= ScreenCameras {
+			u.goDest(d)
+		} else {
+			u.setScreen(ScreenCameras)
+		}
 	}
 }
 
@@ -160,7 +169,9 @@ func (u *UI) setScreen(s Screen) {
 	}
 	u.leave(u.screen)
 	u.lastScreen, u.screen = u.screen, s
+	u.rememberLiveView(s)
 	u.enter(s)
+	u.updateTitle()
 	u.redraw()
 }
 

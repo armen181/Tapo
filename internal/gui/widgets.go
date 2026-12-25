@@ -4,7 +4,6 @@ import (
 	"image"
 	"image/color"
 
-	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -74,66 +73,9 @@ func appMark(gtx layout.Context, size unit.Dp) layout.Dimensions {
 	return layout.Dimensions{Size: image.Pt(d, d)}
 }
 
-// topBar holds the shell's top bar widgets.
-type topBar struct {
-	cams, grid, events, account, signOut, scrim widget.Clickable
-	menuOpen                                    bool
-}
-
-func (u *UI) layoutTopBar(gtx layout.Context) layout.Dimensions {
-	if u.screen == ScreenCamera {
-		return u.layoutCameraBar(gtx)
-	}
-	if u.screen == ScreenEvent {
-		return u.layoutEventBar(gtx)
-	}
-	if u.bar.events.Clicked(gtx) {
-		u.ShowEvents()
-	}
-	if u.bar.cams.Clicked(gtx) {
-		u.ShowCameras()
-	}
-	if u.bar.grid.Clicked(gtx) {
-		u.ShowGrid()
-	}
-	if u.bar.account.Clicked(gtx) {
-		u.bar.menuOpen = !u.bar.menuOpen
-	}
-	compact := sizeClass(widthDp(gtx)) == Compact
-	return u.bar.frame(gtx, func(gtx layout.Context) layout.Dimensions {
-		title := "Tapo Viewer"
-		if compact {
-			title = "Tapo"
-		}
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 32) }),
-			layout.Rigid(layout.Spacer{Width: 10}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := u.label(unit.Sp(18), colText, title)
-				l.Font.Weight = font.Medium
-				return l.Layout(gtx)
-			}),
-			layout.Flexed(1, layout.Spacer{}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.segment(gtx, &u.bar.cams, icList, "Cameras", u.screen == ScreenCameras, compact)
-			}),
-			layout.Rigid(layout.Spacer{Width: 4}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.segment(gtx, &u.bar.grid, icGrid, "Grid", u.screen == ScreenGrid, compact)
-			}),
-			layout.Rigid(layout.Spacer{Width: 4}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.withBadge(gtx, u.newEvents, func(gtx layout.Context) layout.Dimensions {
-					return u.segment(gtx, &u.bar.events, icBell, "Events", u.screen == ScreenEvents, compact)
-				})
-			}),
-			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return iconButton(gtx, &u.bar.account, icAccount, colTextDim, 24)
-			}),
-		)
-	})
-}
+// topBar draws the camera and event screens' own bars (until stage 7
+// Tasks 7 and 9 move them onto the video).
+type topBar struct{}
 
 // frame draws the 56 dp bar background with its bottom border.
 func (b *topBar) frame(gtx layout.Context, w layout.Widget) layout.Dimensions {
@@ -176,59 +118,6 @@ func (u *UI) segment(gtx layout.Context, btn *widget.Clickable, ic *widget.Icon,
 					}),
 				)
 			})
-		})
-	})
-}
-
-func (u *UI) layoutAccountMenu(gtx layout.Context) {
-	if !u.bar.menuOpen {
-		return
-	}
-	if u.bar.scrim.Clicked(gtx) {
-		u.bar.menuOpen = false
-		return
-	}
-	if u.bar.signOut.Clicked(gtx) {
-		u.SignOut()
-		return
-	}
-	u.bar.scrim.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Dimensions{Size: gtx.Constraints.Max}
-	})
-	w := gtx.Dp(240)
-	off := op.Offset(image.Pt(gtx.Constraints.Max.X-w-gtx.Dp(12), gtx.Dp(60))).Push(gtx.Ops)
-	defer off.Pop()
-	gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Dp(300))}
-	panel(gtx, colSurfaceHover, 12, func(gtx layout.Context) layout.Dimensions {
-		return layout.UniformInset(6).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 12}.Layout(gtx,
-						u.label(unit.Sp(13), colTextDim, "Signed in as "+u.d.Account.Status().Email).Layout)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return u.bar.signOut.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							if u.bar.signOut.Hovered() {
-								rrect(gtx, colBorder, 8, gtx.Constraints.Min)
-							}
-							return layout.Dimensions{Size: gtx.Constraints.Min}
-						}, func(gtx layout.Context) layout.Dimensions {
-							gtx.Constraints.Min.X = gtx.Constraints.Max.X
-							return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
-										return icLogout.Layout(gtx, colText)
-									}),
-									layout.Rigid(layout.Spacer{Width: 12}.Layout),
-									layout.Rigid(u.label(unit.Sp(15), colText, "Sign out").Layout),
-								)
-							})
-						})
-					})
-				}),
-			)
 		})
 	})
 }

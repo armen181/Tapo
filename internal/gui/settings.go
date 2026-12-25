@@ -15,6 +15,12 @@ type Settings struct {
 	Alerts       map[string]bool   `json:"alerts,omitempty"`    // device id → false when alerts are off
 	TextScale    float64           `json:"textScale,omitempty"` // one of textScales; 0 = 100 %
 	ReduceMotion bool              `json:"reduceMotion,omitempty"`
+	DefQuality   string            `json:"defaultQuality,omitempty"` // quality for cameras opened the first time: "" (HD) or "VGA"
+	KeepControls bool              `json:"keepControls,omitempty"`   // video controls never auto-hide
+	NoSingleKeys bool              `json:"noSingleKeys,omitempty"`   // single-key shortcuts turned off
+	Panel        string            `json:"panel,omitempty"`          // camera panel: "" never set, "none" closed, else its tab
+	HideCamList  bool              `json:"hideCameraList,omitempty"` // the camera list beside the video is hidden
+	LiveView     string            `json:"liveView,omitempty"`       // "" / "cameras" or "grid"
 
 	path string
 }
@@ -32,6 +38,17 @@ func LoadSettings(path string) *Settings {
 	}
 	if s.TextScale != 0 && !validTextScale(s.TextScale) {
 		s.TextScale = 0
+	}
+	if s.DefQuality != "VGA" {
+		s.DefQuality = ""
+	}
+	switch s.Panel {
+	case "", "none", "controls", "ptz", "events", "info":
+	default:
+		s.Panel = ""
+	}
+	if s.LiveView != "cameras" && s.LiveView != "grid" {
+		s.LiveView = ""
 	}
 	if s.Quality == nil {
 		s.Quality = map[string]string{}

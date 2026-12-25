@@ -70,6 +70,10 @@ type Deps struct {
 	Alerts        Alerts                                         // new events while signed in; may be nil
 	Notify        func(title, body string, onClick func()) error // a desktop notification; may be nil
 	Raise         func()                                         // brings the window to the front; may be nil
+	SetTitle      func(string)                                   // sets the window title; may be nil
+	CanNotify     func() bool                                    // the system can show notifications; may be nil
+	FFmpegPath    func() string                                  // where FFmpeg was found; may be nil
+	Version       string                                         // the app's version ("" for a development build)
 }
 
 // Refresher refreshes stale camera pictures in the background
@@ -98,32 +102,37 @@ type UI struct {
 	onEnter    map[Screen]func()
 	onLeave    map[Screen]func()
 
-	signin     signinForm
-	bar        topBar
-	cam        cameraView
-	grid       gridView
-	ff         noFFmpegView
-	offline    offlineState
-	evs        eventsView
-	ev         eventView
-	newEvents  int  // events since the Events screen was last opened
-	alertsOn   bool // the alert poller runs
-	signGen    int  // bumped on sign-out: old polls and notification clicks are ignored
-	camFeed    Feed
-	camList    widget.List
-	cards      map[string]*widget.Clickable
-	thumbs     map[string]*imgCache
-	fullscreen bool
-	saveGen    uint64        // settings changes (UI goroutine)
-	saveMu     sync.Mutex    // serialises background saves
-	savedGen   uint64        // newest change written (under saveMu)
-	lastList   time.Time     // when the device list was last fetched
-	lastDraw   atomic.Int64  // when a frame was last drawn (unix ns), read by the refresher
-	acctTail   chan struct{} // the last queued account operation (UI goroutine)
-	listing    bool          // a device list refresh is running
-	notice     string
-	toast      string
-	toastUntil time.Time
+	signin        signinForm
+	bar           topBar
+	shell         shellState
+	navRects      []image.Rectangle // destination targets in window coordinates, last frame (tests)
+	contentOrigin image.Point       // where the screen's content starts in the window, last frame
+	title         string            // the window title set last
+	typing        bool              // an editor has the focus: single-key shortcuts are off
+	cam           cameraView
+	grid          gridView
+	ff            noFFmpegView
+	offline       offlineState
+	evs           eventsView
+	ev            eventView
+	newEvents     int  // events since the Events screen was last opened
+	alertsOn      bool // the alert poller runs
+	signGen       int  // bumped on sign-out: old polls and notification clicks are ignored
+	camFeed       Feed
+	camList       widget.List
+	cards         map[string]*widget.Clickable
+	thumbs        map[string]*imgCache
+	fullscreen    bool
+	saveGen       uint64        // settings changes (UI goroutine)
+	saveMu        sync.Mutex    // serialises background saves
+	savedGen      uint64        // newest change written (under saveMu)
+	lastList      time.Time     // when the device list was last fetched
+	lastDraw      atomic.Int64  // when a frame was last drawn (unix ns), read by the refresher
+	acctTail      chan struct{} // the last queued account operation (UI goroutine)
+	listing       bool          // a device list refresh is running
+	notice        string
+	toast         string
+	toastUntil    time.Time
 
 	// The kit's interaction state.
 	kbd              bool      // focus came from the keyboard: rings show
@@ -173,6 +182,7 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.lastDraw.Store(u.d.Now().UnixNano())
 	u.applyPending()
 	u.beginInput(gtx)
+	u.shellKeys(gtx)
 	u.handleKeys(gtx)
 	fill(gtx, colBg)
 	screen := gtx
@@ -232,8 +242,6 @@ func (u *UI) escape() {
 	case u.dismissTip():
 	case u.closeMenu():
 	case u.closeDialog():
-	case u.bar.menuOpen:
-		u.bar.menuOpen = false
 	case u.cam.confirmRestart:
 		u.cam.confirmRestart = false
 	case u.cam.saveOpen:
@@ -284,23 +292,24 @@ func (u *UI) layoutMain(gtx layout.Context) {
 		u.layoutCamera(gtx)
 		return
 	}
-	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(u.layoutTopBar),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			switch u.screen {
-			case ScreenCamera:
-				return u.layoutCamera(gtx)
-			case ScreenGrid:
-				return u.layoutGrid(gtx)
-			case ScreenEvents:
-				return u.layoutEvents(gtx)
-			case ScreenEvent:
-				return u.layoutEvent(gtx)
-			}
-			return u.layoutCameras(gtx)
-		}),
-	)
-	u.layoutAccountMenu(gtx)
+	u.layoutShell(gtx, func(gtx layout.Context) layout.Dimensions {
+		withBar := func(bar, body layout.Widget) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(bar), layout.Flexed(1, body))
+		}
+		switch u.screen {
+		case ScreenCamera:
+			return withBar(u.layoutCameraBar, u.layoutCamera)
+		case ScreenEvent:
+			return withBar(u.layoutEventBar, u.layoutEvent)
+		case ScreenGrid:
+			return u.layoutGrid(gtx)
+		case ScreenEvents:
+			return u.layoutEvents(gtx)
+		case ScreenSettings:
+			return u.layoutSettings(gtx)
+		}
+		return u.layoutCameras(gtx)
+	})
 }
 
 // connectRefresher lets the refresher pause while the window isn't drawn

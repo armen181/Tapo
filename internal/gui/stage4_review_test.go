@@ -25,7 +25,7 @@ func arrowAt(t *testing.T) (*UI, *fakeControls, *routed, f32.Point, *clock) {
 	x := &routed{}
 	x.frame(u, 1280, 800)
 	r := u.cam.arrowRects[dirRight]
-	p := r.Min.Add(r.Size().Div(2)).Add(image.Pt(260, 56))
+	p := r.Min.Add(r.Size().Div(2)).Add(image.Pt(260, 56)).Add(u.contentOrigin)
 	return u, ctl, x, f32.Pt(float32(p.X), float32(p.Y)), c
 }
 

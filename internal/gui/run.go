@@ -21,6 +21,9 @@ func Run(d Deps) error {
 			}
 		}
 	}
+	if d.SetTitle == nil {
+		d.SetTitle = func(s string) { w.Option(app.Title(s)) }
+	}
 	if d.Raise == nil {
 		d.Raise = func() { w.Perform(system.ActionRaise) }
 	}
