@@ -224,8 +224,9 @@ func TestFeed_ThumbnailPersists(t *testing.T) {
 	f.Release()
 	eventually(t, 2*time.Second, "thumbnail file", func() bool { _, err := os.Stat(path); return err == nil })
 	g, _ := newTestFeed(t, nil, func(c *FeedConfig) { c.ThumbPath = path })
-	if img := g.Thumbnail(); img == nil || img.Bounds().Dx() != 160 {
-		t.Fatalf("thumbnail from disk = %v", img)
+	eventually(t, 2*time.Second, "thumbnail from disk", func() bool { return g.Thumbnail() != nil })
+	if img := g.Thumbnail(); img.Bounds().Dx() != 160 {
+		t.Fatalf("thumbnail from disk = %v", img.Bounds())
 	}
 }
 
@@ -324,6 +325,7 @@ func TestFeed_ThumbTimeFromDisk(t *testing.T) {
 	if got := f.ThumbTime(); !got.Equal(at) {
 		t.Fatalf("ThumbTime = %v, want %v", got, at)
 	}
+	eventually(t, 2*time.Second, "picture loaded", func() bool { return f.Thumbnail() != nil })
 }
 
 func TestFeeds_ShareThumbnailAcrossQualities(t *testing.T) {
@@ -361,4 +363,55 @@ func TestFeed_ReleaseNowStopsAtOnce(t *testing.T) {
 	f.ReleaseNow()
 	eventually(t, 2*time.Second, "relay stopped without waiting for idle stop and grace", func() bool { return !h.Running() })
 	eventually(t, 2*time.Second, "idle", func() bool { return f.Status().State == Idle })
+}
+
+func tapoDevice(id string) tapo.Device { return tapo.Device{DeviceID: id} }
+
+func TestFeeds_OfflineSharedAcrossQualities(t *testing.T) {
+	off := hub.New(hub.Config{
+		Name:      "offline",
+		Negotiate: func(context.Context) (*relay.StreamInfo, error) { return &relay.StreamInfo{}, nil },
+		Dial: func(context.Context, *relay.StreamInfo, func([]byte, bool)) (hub.Upstream, error) {
+			return nil, permanentErr{}
+		},
+		Grace: 50 * time.Millisecond,
+	})
+	t.Cleanup(off.Close)
+	fs := NewFeeds(hubsByQuality{relay.QualityHD: off}, "ffmpeg", t.TempDir())
+	defer fs.Close()
+	d := tapoDevice("D1")
+	fs.Get(d, relay.QualityHD).Acquire()
+	eventually(t, 3*time.Second, "the SD feed (cards) learns the camera is offline", func() bool {
+		a, _ := fs.Get(d, relay.QualitySD).Availability()
+		return a == Offline
+	})
+}
+
+func TestFeed_RestartKeepsNewStatus(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.Acquire()
+	f.mu.Lock()
+	old := f.runDone
+	f.mu.Unlock()
+	f.ReleaseNow()
+	f.Acquire() // a new run starts before the old one noticed
+	f.setStatusFor(old, Status{State: Failed, Err: errors.New("late")})
+	if st := f.Status(); st.State == Failed {
+		t.Fatalf("the old run overwrote the new run's status: %+v", st)
+	}
+}
+
+func TestFeed_DecoderCrashMessage(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), func(c *FeedConfig) {
+		c.Backoff = []time.Duration{10 * time.Second} // stay Failed while we look
+	})
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	_ = f.testDecoder().cmd.Process.Kill() // FFmpeg dies mid-stream
+	eventually(t, 5*time.Second, "failed", func() bool { return f.Status().State == Failed })
+	if err := f.Status().Err; err == nil || !strings.Contains(err.Error(), "decoder") {
+		t.Fatalf("error %v, want it to name the video decoder", err)
+	}
 }

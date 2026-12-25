@@ -100,8 +100,8 @@ func TestDecoder_DropsWhenNotRead(t *testing.T) {
 		t.Fatalf("decoder exited: %v", d.Err())
 	default:
 	}
-	if n := len(d.Frames()); n > 4 {
-		t.Fatalf("%d frames waiting, want ≤ 4", n)
+	if d.Dropped() == 0 {
+		t.Fatal("no frame was dropped although nobody read them")
 	}
 }
 

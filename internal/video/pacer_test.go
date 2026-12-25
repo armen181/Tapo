@@ -32,3 +32,13 @@ func TestPacer_DropsWhenBehind(t *testing.T) {
 		t.Fatalf("second tick = %v, %v; want frame 9", f.FPS, ok)
 	}
 }
+
+func TestPacer_Bounded(t *testing.T) {
+	var p pacer
+	for i := 0; i < 100; i++ {
+		p.push(Frame{})
+	}
+	if n := len(p.q); n > pacerMax+1 { // one more than pacerMax: enough to know it's behind
+		t.Fatalf("%d frames queued between ticks, want ≤ %d", n, pacerMax+1)
+	}
+}

@@ -66,8 +66,6 @@ type Feed struct {
 	stopGen int
 	frame   *image.RGBA
 	fps     float64
-	avail   Availability
-	availAt time.Time
 	status  Status
 	decoder *Decoder
 	closed  bool
@@ -93,7 +91,7 @@ func NewFeed(cfg FeedConfig) *Feed {
 		cfg.Logf = func(string, ...any) {}
 	}
 	if cfg.thumbs == nil {
-		cfg.thumbs = newThumbStore(cfg.ThumbPath)
+		cfg.thumbs = newThumbStore(cfg.ThumbPath, cfg.Invalidate)
 	}
 	return &Feed{cfg: cfg, status: Status{State: Idle}}
 }
@@ -166,9 +164,7 @@ func (f *Feed) ThumbTime() time.Time {
 
 // Availability says whether the camera was seen streaming or offline, and when.
 func (f *Feed) Availability() (Availability, time.Time) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.avail, f.availAt
+	return f.cfg.thumbs.availability() // shared by the camera's qualities
 }
 
 // FrameRate is the decoded stream's frame rate (0 before the first frame).
@@ -227,11 +223,18 @@ func (f *Feed) stopLocked(cause error) {
 	f.running = false
 }
 
-func (f *Feed) setStatus(s Status) {
+// setStatusFor sets the status if run (its done channel) is still the
+// current run: a stopped run finishing late never overwrites a newer one.
+func (f *Feed) setStatusFor(run chan struct{}, s Status) {
 	f.mu.Lock()
-	f.status = s
+	cur := f.runDone == run
+	if cur {
+		f.status = s
+	}
 	f.mu.Unlock()
-	f.cfg.Invalidate()
+	if cur {
+		f.cfg.Invalidate()
+	}
 }
 
 func (f *Feed) run(ctx context.Context, done chan struct{}) {
@@ -248,7 +251,7 @@ func (f *Feed) run(ctx context.Context, done chan struct{}) {
 	}()
 	failures := 0
 	for {
-		played, err := f.session(ctx)
+		played, err := f.session(ctx, done)
 		if ctx.Err() != nil {
 			return
 		}
@@ -256,26 +259,24 @@ func (f *Feed) run(ctx context.Context, done chan struct{}) {
 			failures = 0
 		}
 		if isPermanent(err) {
-			f.mu.Lock()
-			f.avail, f.availAt = Offline, time.Now()
-			f.mu.Unlock()
+			f.cfg.thumbs.setAvailability(Offline, time.Now())
 		}
 		delay := f.cfg.Backoff[min(failures, len(f.cfg.Backoff)-1)]
 		failures++
 		f.cfg.Logf("feed: %v (retry in %v)", err, delay)
-		f.setStatus(Status{State: Failed, Err: err, RetryAt: time.Now().Add(delay)})
+		f.setStatusFor(done, Status{State: Failed, Err: err, RetryAt: time.Now().Add(delay)})
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(delay):
 		}
-		f.setStatus(Status{State: Connecting})
+		f.setStatusFor(done, Status{State: Connecting})
 	}
 }
 
 // session runs one hub subscription + decoder until one of them ends. It
 // returns how long it was playing and why it ended.
-func (f *Feed) session(ctx context.Context) (time.Duration, error) {
+func (f *Feed) session(ctx context.Context, run chan struct{}) (time.Duration, error) {
 	h := f.cfg.Hub()
 	if h == nil {
 		return 0, errors.New("not signed in")
@@ -366,17 +367,21 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 				// live; the UI dims the last frame and says "Connecting…".
 				gap := max(stallAfter, 3*time.Duration(float64(time.Second)/fps))
 				if !lastShown.IsZero() && time.Since(lastShown) > gap && f.Status().State == Playing {
-					f.setStatus(Status{State: Connecting})
+					f.setStatusFor(run, Status{State: Connecting})
 				}
 				continue
 			}
 			lastShown = time.Now()
 			f.mu.Lock()
+			if f.runDone != run { // stopped and restarted: the new run owns the picture
+				f.mu.Unlock()
+				continue
+			}
 			f.frame, f.fps = fr.Img, fps
 			first := f.status.State != Playing
 			f.status = Status{State: Playing}
-			f.avail, f.availAt = Online, lastShown
 			f.mu.Unlock()
+			f.cfg.thumbs.setAvailability(Online, lastShown)
 			f.cfg.thumbs.set(fr.Img, lastShown)
 			if first {
 				playStart = time.Now()

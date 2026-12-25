@@ -9,7 +9,14 @@ const (
 	pacerKeep = 2 // …then keep only the newest 2
 )
 
-func (p *pacer) push(f Frame) { p.q = append(p.q, f) }
+// push queues a frame; it never holds more than pacerMax+1 (enough for tick
+// to see it is behind), so a stalled ticker can't pile up frames.
+func (p *pacer) push(f Frame) {
+	p.q = append(p.q, f)
+	if len(p.q) > pacerMax+1 {
+		p.q = append(p.q[:0], p.q[len(p.q)-pacerMax-1:]...)
+	}
+}
 
 func (p *pacer) tick() (Frame, bool) {
 	if len(p.q) > pacerMax {

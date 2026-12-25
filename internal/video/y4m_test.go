@@ -58,3 +58,12 @@ func TestReadY4MFrame(t *testing.T) {
 		t.Fatalf("no more frames: err = %v, want io.EOF", err)
 	}
 }
+
+func TestY4M_FrameRateClamped(t *testing.T) {
+	for in, want := range map[string]float64{"F30:1": 30, "F1000:1": 15, "F1:10": 15, "F15:1": 15} {
+		h, err := ReadY4MHeader(bufio.NewReader(strings.NewReader("YUV4MPEG2 W4 H2 " + in + " C420jpeg\n")))
+		if err != nil || h.FPS != want {
+			t.Errorf("%s: fps %v (%v), want %v", in, h.FPS, err, want)
+		}
+	}
+}

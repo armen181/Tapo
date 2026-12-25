@@ -96,6 +96,9 @@ func (u *UI) SignOut() {
 	u.setScreen(ScreenSignIn)
 	u.run(func() func() {
 		_ = u.d.Account.SignOut()
+		if c, ok := u.d.Feeds.(interface{ ClearThumbs() }); ok {
+			c.ClearThumbs() // the next account starts without these pictures
+		}
 		return nil
 	})
 }

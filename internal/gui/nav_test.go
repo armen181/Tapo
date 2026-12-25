@@ -179,3 +179,19 @@ func TestNav_SignInNotRememberedNoNotice(t *testing.T) {
 		t.Fatalf("screen %v notice %q", u.Screen(), u.notice)
 	}
 }
+
+func TestNav_SignOutClearsPictures(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	u, feeds := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	u.SignOut()
+	u.Drain()
+	feeds.mu.Lock()
+	n := feeds.cleared
+	feeds.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("pictures cleared %d times on sign-out, want 1", n)
+	}
+}

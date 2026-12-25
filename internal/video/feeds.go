@@ -1,6 +1,7 @@
 package video
 
 import (
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -59,7 +60,7 @@ func (fs *Feeds) Get(d tapo.Device, q relay.Quality) *Feed {
 		if fs.thumbDir != "" {
 			path = filepath.Join(fs.thumbDir, d.DeviceID+".jpg")
 		}
-		store = newThumbStore(path)
+		store = newThumbStore(path, fs.redraw)
 		fs.thumbs[d.DeviceID] = store
 	}
 	f := NewFeed(FeedConfig{
@@ -69,18 +70,42 @@ func (fs *Feeds) Get(d tapo.Device, q relay.Quality) *Feed {
 			defer fs.mu.Unlock()
 			return fs.ffmpeg
 		},
-		Invalidate: func() {
-			fs.mu.Lock()
-			inv := fs.invalidate
-			fs.mu.Unlock()
-			if inv != nil {
-				inv()
-			}
-		},
-		thumbs: store,
+		Invalidate: fs.redraw,
+		thumbs:     store,
 	})
 	fs.feeds[key] = f
 	return f
+}
+
+// ClearThumbs forgets every camera's picture and availability and deletes
+// the saved pictures (signing out: the next account starts clean).
+func (fs *Feeds) ClearThumbs() {
+	fs.mu.Lock()
+	stores := make([]*thumbStore, 0, len(fs.thumbs))
+	for _, s := range fs.thumbs {
+		stores = append(stores, s)
+	}
+	dir := fs.thumbDir
+	fs.mu.Unlock()
+	for _, s := range stores {
+		s.clear()
+	}
+	if dir != "" {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.jpg"))
+		for _, f := range files {
+			_ = os.Remove(f)
+		}
+	}
+}
+
+// redraw asks the window for a new frame.
+func (fs *Feeds) redraw() {
+	fs.mu.Lock()
+	inv := fs.invalidate
+	fs.mu.Unlock()
+	if inv != nil {
+		inv()
+	}
 }
 
 // Close stops every feed and waits for their FFmpeg processes.

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,11 +24,12 @@ type Frame struct {
 
 // Decoder runs one FFmpeg process: MPEG-TS in, frames out.
 type Decoder struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	frames chan Frame
-	done   chan struct{}
-	stderr tail
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	frames  chan Frame
+	dropped atomic.Int64
+	done    chan struct{}
+	stderr  tail
 
 	mu        sync.Mutex
 	err       error
@@ -68,6 +70,9 @@ func (d *Decoder) Write(ts []byte) error {
 // Frames delivers decoded frames. When nobody reads, new frames are dropped.
 // The channel is closed when the decoder ends.
 func (d *Decoder) Frames() <-chan Frame { return d.frames }
+
+// Dropped counts frames dropped because nobody read them in time.
+func (d *Decoder) Dropped() int64 { return d.dropped.Load() }
 
 // Done is closed when FFmpeg has exited.
 func (d *Decoder) Done() <-chan struct{} { return d.done }
@@ -141,11 +146,16 @@ func (d *Decoder) decode(r *bufio.Reader) error {
 		if err := ReadY4MFrame(r, h, yuv); err != nil {
 			return err
 		}
+		if len(d.frames) == cap(d.frames) { // nobody keeps up: drop before converting
+			d.dropped.Add(1)
+			continue
+		}
 		rgba := image.NewRGBA(rect)
 		draw.Draw(rgba, rect, yuv, image.Point{}, draw.Src)
 		select {
 		case d.frames <- Frame{Img: rgba, FPS: h.FPS}:
-		default: // nobody keeps up: drop, never block FFmpeg
+		default: // never block FFmpeg
+			d.dropped.Add(1)
 		}
 	}
 }

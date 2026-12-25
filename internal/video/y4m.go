@@ -40,7 +40,9 @@ func ReadY4MHeader(r *bufio.Reader) (Y4MHeader, error) {
 			num, err1 := strconv.ParseFloat(n, 64)
 			den, err2 := strconv.ParseFloat(d, 64)
 			if ok && err1 == nil && err2 == nil && num > 0 && den > 0 {
-				h.FPS = num / den
+				if fps := num / den; fps >= 1 && fps <= 60 {
+					h.FPS = fps // anything else is nonsense: keep 15
+				}
 			}
 		case 'C':
 			if !strings.HasPrefix(v, "420") {

@@ -169,9 +169,17 @@ type fakeFeeds struct {
 	mu         sync.Mutex
 	m          map[string]*fakeFeed
 	perQuality bool // one feed per camera and quality (feedQ); else per camera
+	cleared    int  // ClearThumbs calls
 }
 
 func newFakeFeeds() *fakeFeeds { return &fakeFeeds{m: map[string]*fakeFeed{}} }
+
+// ClearThumbs records that the pictures were cleared (signing out).
+func (fs *fakeFeeds) ClearThumbs() {
+	fs.mu.Lock()
+	fs.cleared++
+	fs.mu.Unlock()
+}
 
 // Get ignores the quality for counting (tests look feeds up by camera) but
 // records which qualities were asked for.
