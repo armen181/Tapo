@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"tapo-go/internal/camctl"
+	"tapo-go/internal/events"
 	"tapo-go/internal/hub"
 	"tapo-go/internal/relay"
 	"tapo-go/internal/store"
@@ -39,6 +41,7 @@ type Account struct {
 	devices []tapo.Device
 	ms      map[relay.Quality]*hub.Manager // one hub manager per quality
 	ctl     *camctl.Controls
+	ev      *events.Service
 	saved   bool
 }
 
@@ -110,6 +113,7 @@ func (a *Account) set(k *store.Keeper, devices []tapo.Device, saved bool) {
 	a.keeper, a.devices, a.saved = k, devices, saved
 	a.email = k.Session().Username
 	a.ctl = camctl.New(a.c, k)
+	a.ev = events.New(a.c, k, time.Now)
 	a.ms = map[relay.Quality]*hub.Manager{
 		relay.QualityHD: NewManager(k, a.o, relay.QualityHD),
 		relay.QualitySD: NewManager(k, a.o, relay.QualitySD),
@@ -123,6 +127,13 @@ func (a *Account) Controls() *camctl.Controls {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.ctl
+}
+
+// Events is the cloud event service (nil when signed out).
+func (a *Account) Events() *events.Service {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ev
 }
 
 // Refresh re-fetches the device list (renamed or added cameras). On error
@@ -158,7 +169,7 @@ func (a *Account) LastEmail() string {
 func (a *Account) SignOut() error {
 	a.mu.Lock()
 	ms := a.ms
-	a.keeper, a.devices, a.ms, a.saved, a.email, a.ctl = nil, nil, nil, false, "", nil
+	a.keeper, a.devices, a.ms, a.saved, a.email, a.ctl, a.ev = nil, nil, nil, false, "", nil, nil
 	a.mu.Unlock()
 	closeAll(ms)
 	return a.st.Clear()
