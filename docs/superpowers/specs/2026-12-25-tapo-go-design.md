@@ -9,6 +9,16 @@ and picked a native Gio window with FFmpeg decoding the video, asking for a
 "nice, modern and functional GUI" that is "responsive". Sections marked
 *(rev 1)* replace the browser-UI design; stage 1 (core + CLI) is unchanged.
 
+**Revision 2 (2026-12-25, after stage 2):** the user asked for a more
+user-oriented UI and more features, and picked every option offered: camera
+sidebar, better camera cards, video overlay controls, more grid layouts;
+pan/tilt, camera switches, quality & info, listening; later motion events,
+cloud recordings, SD card playback, desktop alerts. Probing their cameras
+showed the cloud passthrough answers "Device is offline" for cameras that
+stream fine, and the audio track is not plain G.711, so controls and audio
+need research in the Tapo app first. New "Stage 3" section and the stage
+list are marked *(rev 2)*.
+
 Source of truth for protocol behaviour: the Flutter app in `~/tapo_cam_viewer`
 (`lib/src/api/*`, `lib/src/players/relay_stream_proxy.dart`,
 `lib/src/crypto/tapo_crypto.dart`). This doc records what to carry over, what
@@ -196,12 +206,14 @@ new session onto the same viewers. Viewers never see the gap.
 
 - One `video.Feed` per camera on screen, shared by every view showing it. It
   subscribes to the camera's hub and pipes the filtered TS into FFmpeg:
-  `ffmpeg -hide_banner -loglevel error -fflags nobuffer -flags low_delay
-  -probesize 1000000 -analyzeduration 1000000 -f mpegts -i pipe:0 -an -sn
-  -vf scale='min(1920,iw)':-2 -pix_fmt yuv420p -f yuv4mpegpipe pipe:1`.
-  The y4m header gives the size and frame rate; each frame is converted to
-  RGBA off the UI goroutine (Go's `image/draw` fast path) into a small ring
-  of reused buffers.
+  `ffmpeg -hide_banner -loglevel error -flags low_delay -probesize 1000000
+  -analyzeduration 1000000 -f mpegts -i pipe:0 -an -sn
+  -vf scale='min(1920,iw)':-2:out_range=full -pix_fmt yuv420p
+  -f yuv4mpegpipe pipe:1` (no `-fflags nobuffer`: with piped input it drops
+  half the frames; `out_range=full` matches Go's YCbCr conversion). FFmpeg
+  starts only when the camera's first video arrives. The y4m header gives
+  the size and frame rate; each frame is converted to a new RGBA image off
+  the UI goroutine (frames are immutable; the UI and pacer may hold them).
 - A pacer releases frames at the camera's frame rate with a jitter buffer of
   about 2 frames (relay data arrives in bursts) and drops old frames instead of
   falling behind live.
@@ -282,6 +294,49 @@ CLI stays `tapo-go`. Settings (grid cells) live in
 `<UserConfigDir>/tapo-go/settings.json`; thumbnails in
 `<UserCacheDir>/tapo-go/thumbs/`.
 
+## Stage 3: a more user-oriented app *(rev 2)*
+
+**Camera cards:** each card shows a status badge — **Live** (playing now),
+**Offline** (the relay said the camera is offline), nothing while unknown —
+and "Updated N min ago" under the name. While the cameras screen is open, a
+background refresher visits cameras whose picture is missing or older than
+10 minutes, one at a time: it opens the stream until the first frame (or an
+offline answer, or 20 s), saves the picture and closes it. The device list is
+refreshed in the background every 5 minutes.
+
+**Camera view:**
+- A sidebar (260 dp, medium/wide) lists every camera with a small picture,
+  name and badge; clicking one switches the live view. On compact windows a
+  "cameras" button in the bar opens the same list as a drawer.
+- The controls sit over the bottom of the video on a dark gradient: quality
+  (HD/SD), Snapshot, Info, Fullscreen. They hide after 3 s without mouse
+  movement while playing and come back on movement; they stay while
+  connecting or failed. Double-click the video for fullscreen.
+- Fullscreen is immersive: no top bar, no sidebar. `Esc` or the window
+  manager leaves it (the app follows the window's real mode).
+- Info opens a panel (right side on wide windows, bottom sheet on compact)
+  with name, model, firmware, hardware version, MAC, device id, IP when known,
+  and the live stream's resolution, frame rate and quality.
+- Snapshot only saves a live picture, never overwrites (adds -2, -3 …), goes
+  to the system Pictures folder (XDG on Linux) under `Tapo/`, and the toast
+  shows the full path.
+
+**Quality:** HD and SD are separate relay streams (`resolution` "HD" or
+"VGA" in negotiation and in the preview request), so a camera's feed and hub
+are per quality. The camera view remembers each camera's choice (default HD);
+grid cells use SD.
+
+**Grid:** a 1 / 4 / 9 layout switch above the grid (1×1, 2×2, 3×3; compact is
+always one column); drag a cell's name bar onto another cell to swap them;
+picking a camera that is already shown swaps the two cells; `Esc` closes the
+picker first. Layout and cells persist.
+
+**Moved to stage 4 (research first):** listening (the audio track uses a
+private stream type that no standard codec decodes — possibly encrypted per
+`getMediaEncrypt`), pan/tilt, the LED/night vision/privacy/motion switches,
+Wi-Fi signal and restart (the cloud passthrough path doesn't reach these
+cameras). Stage 4 starts by decompiling the Tapo Android app.
+
 ## Security & platform
 
 - Server listens on `127.0.0.1:8080` by default. `--listen 0.0.0.0:8080` is
@@ -299,13 +354,14 @@ CLI stays `tapo-go`. Settings (grid cells) live in
    `login/logout/list/play/serve/capture`. Verified against live cameras.
 2. **Native GUI with live video** *(rev 1)*: account, FFmpeg decoder, feeds,
    sign-in, cameras, camera view, 2x2 grid, responsive layouts, snapshot.
-3. **Camera controls in the GUI**: pan/tilt (`motorMove`, fallback
-   `startMovingDevice`), LED, quality (`getVideoQualities`/`setResolution`),
-   reboot, info.
-4. **Camera settings page**: detection, night vision, privacy zones, SD card,
-   record plan (method names in the old `IMPLEMENTATION_PLAN.md` §4).
-5. **Events & cloud clips**: activities list, clip list, encrypted HLS play +
-   download (old `IMPLEMENTATION_PLAN.md` §5).
+3. **A more user-oriented app** *(rev 2)*: camera cards with status and fresh
+   pictures, camera sidebar, overlay controls, immersive fullscreen, info
+   panel, HD/SD quality, grid layouts 1/4/9 with drag to swap.
+4. **Camera controls and audio** *(rev 2)*: decompile the Tapo app to find
+   the control path and audio format; then pan/tilt, LED, night vision,
+   privacy, motion detection, Wi-Fi signal, restart, listening.
+5. **Events and recordings** *(rev 2)*: motion events, cloud recordings,
+   SD card playback, desktop alerts (old `IMPLEMENTATION_PLAN.md` §4–5).
 
 ## Testing
 
