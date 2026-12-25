@@ -40,6 +40,13 @@ func (fs *Feeds) SetInvalidate(f func()) {
 	fs.mu.Unlock()
 }
 
+// FFmpegPath is the FFmpeg in use.
+func (fs *Feeds) FFmpegPath() string {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return fs.ffmpeg
+}
+
 // SetFFmpeg sets the FFmpeg path used from the next (re)start of any feed.
 func (fs *Feeds) SetFFmpeg(path string) {
 	fs.mu.Lock()

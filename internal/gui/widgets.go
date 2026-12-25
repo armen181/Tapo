@@ -76,13 +76,19 @@ func appMark(gtx layout.Context, size unit.Dp) layout.Dimensions {
 
 // topBar holds the shell's top bar widgets.
 type topBar struct {
-	cams, grid, account, signOut, scrim widget.Clickable
-	menuOpen                            bool
+	cams, grid, events, account, signOut, scrim widget.Clickable
+	menuOpen                                    bool
 }
 
 func (u *UI) layoutTopBar(gtx layout.Context) layout.Dimensions {
 	if u.screen == ScreenCamera {
 		return u.layoutCameraBar(gtx)
+	}
+	if u.screen == ScreenEvent {
+		return u.layoutEventBar(gtx)
+	}
+	if u.bar.events.Clicked(gtx) {
+		u.ShowEvents()
 	}
 	if u.bar.cams.Clicked(gtx) {
 		u.ShowCameras()
@@ -114,6 +120,12 @@ func (u *UI) layoutTopBar(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(layout.Spacer{Width: 4}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return u.segment(gtx, &u.bar.grid, icGrid, "Grid", u.screen == ScreenGrid, compact)
+			}),
+			layout.Rigid(layout.Spacer{Width: 4}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.withBadge(gtx, u.newEvents, func(gtx layout.Context) layout.Dimensions {
+					return u.segment(gtx, &u.bar.events, icBell, "Events", u.screen == ScreenEvents, compact)
+				})
 			}),
 			layout.Rigid(layout.Spacer{Width: 8}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -225,4 +237,25 @@ func (u *UI) layoutAccountMenu(gtx layout.Context) {
 func layoutAt(gtx layout.Context, pt image.Point, w layout.Widget) layout.Dimensions {
 	defer op.Offset(pt).Push(gtx.Ops).Pop()
 	return w(gtx)
+}
+
+// withBadge draws w with a small count in its top-right corner (n > 0).
+func (u *UI) withBadge(gtx layout.Context, n int, w layout.Widget) layout.Dimensions {
+	dims := w(gtx)
+	if n <= 0 {
+		return dims
+	}
+	label := itoa(n)
+	if n > 99 {
+		label = "99+"
+	}
+	m := op.Record(gtx.Ops)
+	gtx.Constraints.Min = image.Point{}
+	bd := panel(gtx, rgb(0xE5484D), 9, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: 5, Right: 5, Top: 1, Bottom: 1}.Layout(gtx, u.label(unit.Sp(11), colText, label).Layout)
+	})
+	call := m.Stop()
+	defer op.Offset(image.Pt(dims.Size.X-bd.Size.X+gtx.Dp(4), -gtx.Dp(4))).Push(gtx.Ops).Pop()
+	call.Add(gtx.Ops)
+	return dims
 }

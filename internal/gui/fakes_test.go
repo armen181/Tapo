@@ -337,3 +337,74 @@ func (c *fakeControls) GotoPreset(_ context.Context, d tapo.Device, id string) e
 func (c *fakeControls) SavePreset(_ context.Context, d tapo.Device, name string) error {
 	return c.set("save " + name)
 }
+
+// fakeEvents serves events (newest first) and pictures.
+type fakeEvents struct {
+	mu        sync.Mutex
+	events    []tapo.Event
+	lists     [][]string // cameras asked for
+	befores   []time.Time
+	snaps     []string
+	snapGate  chan struct{}
+	inflight  int
+	maxFlight int
+}
+
+func (f *fakeEvents) List(_ context.Context, cams []string, before time.Time, n int) ([]tapo.Event, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lists = append(f.lists, cams)
+	f.befores = append(f.befores, before)
+	var out []tapo.Event
+	for _, e := range f.events {
+		if (before.IsZero() || e.Time.Before(before)) && (len(cams) == 0 || cams[0] == e.DeviceID) {
+			out = append(out, e)
+		}
+		if len(out) == n {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil, time.Time{}, nil
+	}
+	return out, out[len(out)-1].Time, nil
+}
+
+func (f *fakeEvents) Snapshot(_ context.Context, e tapo.Event) (image.Image, error) {
+	f.mu.Lock()
+	f.snaps = append(f.snaps, e.ID)
+	f.inflight++
+	f.maxFlight = max(f.maxFlight, f.inflight)
+	gate := f.snapGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	f.mu.Lock()
+	f.inflight--
+	f.mu.Unlock()
+	return testPicture(320, 180, color.RGBA{200, 120, 60, 255}), nil
+}
+
+// fakeClip is a clip player that records what it was told.
+type fakeClip struct {
+	mu            sync.Mutex
+	plays, closes int
+	state         video.ClipState
+	frame         *image.RGBA
+	pos, dur      time.Duration
+}
+
+func (c *fakeClip) Play()  { c.mu.Lock(); c.plays++; c.state = video.ClipPlaying; c.mu.Unlock() }
+func (c *fakeClip) Pause() { c.mu.Lock(); c.state = video.ClipPaused; c.mu.Unlock() }
+func (c *fakeClip) Seek(t time.Duration) {
+	c.mu.Lock()
+	c.pos = t
+	c.mu.Unlock()
+}
+func (c *fakeClip) Close()                  { c.mu.Lock(); c.closes++; c.mu.Unlock() }
+func (c *fakeClip) Frame() *image.RGBA      { c.mu.Lock(); defer c.mu.Unlock(); return c.frame }
+func (c *fakeClip) State() video.ClipState  { c.mu.Lock(); defer c.mu.Unlock(); return c.state }
+func (c *fakeClip) Err() error              { return nil }
+func (c *fakeClip) Duration() time.Duration { return c.dur }
+func (c *fakeClip) Position() time.Duration { c.mu.Lock(); defer c.mu.Unlock(); return c.pos }

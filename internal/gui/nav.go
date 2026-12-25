@@ -23,10 +23,12 @@ const (
 	ScreenGrid
 	ScreenNoFFmpeg
 	ScreenOffline
+	ScreenEvents
+	ScreenEvent
 )
 
 func (s Screen) String() string {
-	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline"}[s]
+	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline", "events", "event"}[s]
 }
 
 const savedNotice = "Couldn't save your sign-in to the system keychain; you'll sign in again next time."
@@ -57,6 +59,7 @@ func (u *UI) restore() {
 				u.offline = offlineState{}
 				u.lastList = u.d.Now()
 				u.setScreen(ScreenCameras)
+				u.startAlerts()
 			case errors.Is(err, account.ErrOffline):
 				u.offline.attempt++
 				u.offline.err = err
@@ -93,6 +96,7 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 			}
 			u.lastList = u.d.Now()
 			u.setScreen(ScreenCameras)
+			u.startAlerts()
 		}
 	})
 }
@@ -100,6 +104,9 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 // SignOut returns to the sign-in screen at once and signs out behind it.
 func (u *UI) SignOut() {
 	u.bar.menuOpen = false
+	u.stopAlerts()
+	u.signGen++
+	u.newEvents = 0
 	if email := u.d.Account.Status().Email; email != "" {
 		u.signin.email.SetText(email) // most likely the account signing in again
 	}
@@ -140,8 +147,10 @@ func (u *UI) Back() {
 		} else {
 			u.setScreen(ScreenCameras)
 		}
-	case ScreenGrid:
+	case ScreenGrid, ScreenEvents:
 		u.setScreen(ScreenCameras)
+	case ScreenEvent:
+		u.setScreen(ScreenEvents)
 	}
 }
 
@@ -150,7 +159,7 @@ func (u *UI) setScreen(s Screen) {
 		return
 	}
 	u.leave(u.screen)
-	u.screen = s
+	u.lastScreen, u.screen = u.screen, s
 	u.enter(s)
 	u.redraw()
 }

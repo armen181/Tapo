@@ -9,6 +9,8 @@ import (
 	"image/draw"
 	"io"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,14 +41,39 @@ type Decoder struct {
 
 const frameQueue = 4
 
-// StartDecoder starts FFmpeg. Cancelling ctx kills it.
+var urlRE = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://\S+`)
+
+// StartDecoder starts FFmpeg reading MPEG-TS from Write. Cancelling ctx
+// kills it.
 func StartDecoder(ctx context.Context, ffmpeg string) (*Decoder, error) {
-	cmd := exec.CommandContext(ctx, ffmpeg, DecoderArgs()...)
+	return start(ctx, ffmpeg, DecoderArgs(), true)
+}
+
+// StartDecoderInput starts FFmpeg reading input itself (a URL), at the
+// media's own speed, from offset. Write is not used.
+func StartDecoderInput(ctx context.Context, ffmpeg, input string, offset time.Duration) (*Decoder, error) {
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if offset > 0 {
+		args = append(args, "-ss", strconv.FormatFloat(offset.Seconds(), 'f', 3, 64))
+	}
+	args = append(args, "-re", "-i", input,
+		"-an", "-sn",
+		"-vf", "scale='min(1920,iw)':-2:out_range=full",
+		"-pix_fmt", "yuv420p",
+		"-f", "yuv4mpegpipe", "pipe:1")
+	return start(ctx, ffmpeg, args, false)
+}
+
+func start(ctx context.Context, ffmpeg string, args []string, pipeIn bool) (*Decoder, error) {
+	cmd := exec.CommandContext(ctx, ffmpeg, args...)
 	hideWindow(cmd)
 	d := &Decoder{cmd: cmd, frames: make(chan Frame, frameQueue), done: make(chan struct{})}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
+	var stdin io.WriteCloser
+	if pipeIn {
+		var err error
+		if stdin, err = cmd.StdinPipe(); err != nil {
+			return nil, err
+		}
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -56,13 +83,18 @@ func StartDecoder(ctx context.Context, ffmpeg string) (*Decoder, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("starting ffmpeg: %w", err)
 	}
-	d.stdin = stdin
+	if stdin != nil {
+		d.stdin = stdin
+	}
 	go d.read(stdout)
 	return d, nil
 }
 
 // Write sends MPEG-TS bytes to FFmpeg.
 func (d *Decoder) Write(ts []byte) error {
+	if d.stdin == nil {
+		return errors.New("video: this decoder reads its input itself")
+	}
 	_, err := d.stdin.Write(ts)
 	return err
 }
@@ -97,7 +129,11 @@ func (d *Decoder) Exited() bool {
 // CloseInput closes FFmpeg's stdin: it decodes what it has, then exits.
 func (d *Decoder) CloseInput() error {
 	var err error
-	d.inOnce.Do(func() { err = d.stdin.Close() })
+	d.inOnce.Do(func() {
+		if d.stdin != nil { // a decoder reading a URL has no input pipe
+			err = d.stdin.Close()
+		}
+	})
 	return err
 }
 
@@ -125,7 +161,7 @@ func (d *Decoder) read(stdout io.Reader) {
 	defer d.mu.Unlock()
 	switch {
 	case werr != nil:
-		msg := strings.TrimSpace(d.stderr.String())
+		msg := urlRE.ReplaceAllString(strings.TrimSpace(d.stderr.String()), "<url>") // URLs may carry a token
 		if msg == "" {
 			msg = werr.Error()
 		}

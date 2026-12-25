@@ -48,3 +48,11 @@ func (u *UI) redraw() {
 		u.invalidate()
 	}
 }
+
+// post applies f on the UI goroutine at the next frame (from any goroutine).
+func (u *UI) post(f func()) {
+	u.mu.Lock()
+	u.results = append(u.results, f)
+	u.mu.Unlock()
+	u.redraw()
+}

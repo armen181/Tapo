@@ -62,9 +62,14 @@ type Deps struct {
 	Fullscreen    func(on bool)
 	SetInvalidate func(func())
 	Now           func() time.Time
-	Refresher     Refresher       // keeps camera pictures fresh; may be nil
-	Controls      func() Controls // the camera control client (nil when signed out); may be nil
-	Listen        Listen          // plays a camera\'s audio; may be nil
+	Refresher     Refresher                                      // keeps camera pictures fresh; may be nil
+	Controls      func() Controls                                // the camera control client (nil when signed out); may be nil
+	Listen        Listen                                         // plays a camera's audio; may be nil
+	Events        func() Events                                  // cloud events (nil when signed out); may be nil
+	NewClip       func(e tapo.Event) Clip                        // a player for an event's clip; may be nil
+	Alerts        Alerts                                         // new events while signed in; may be nil
+	Notify        func(title, body string, onClick func()) error // a desktop notification; may be nil
+	Raise         func()                                         // brings the window to the front; may be nil
 }
 
 // Refresher refreshes stale camera pictures in the background
@@ -86,11 +91,12 @@ type UI struct {
 
 	invalidate func()
 
-	screen   Screen
-	back     Screen
-	cameraID string
-	onEnter  map[Screen]func()
-	onLeave  map[Screen]func()
+	screen     Screen
+	lastScreen Screen // the screen before this one
+	back       Screen
+	cameraID   string
+	onEnter    map[Screen]func()
+	onLeave    map[Screen]func()
 
 	signin     signinForm
 	bar        topBar
@@ -98,6 +104,11 @@ type UI struct {
 	grid       gridView
 	ff         noFFmpegView
 	offline    offlineState
+	evs        eventsView
+	ev         eventView
+	newEvents  int  // events since the Events screen was last opened
+	alertsOn   bool // the alert poller runs
+	signGen    int  // bumped on sign-out: old polls and notification clicks are ignored
 	camFeed    Feed
 	camList    widget.List
 	cards      map[string]*widget.Clickable
@@ -134,6 +145,7 @@ func NewUI(d Deps) *UI {
 	u.initCameras()
 	u.initCamera()
 	u.initGrid()
+	u.initEvents()
 	return u
 }
 
@@ -245,6 +257,10 @@ func (u *UI) layoutMain(gtx layout.Context) {
 				return u.layoutCamera(gtx)
 			case ScreenGrid:
 				return u.layoutGrid(gtx)
+			case ScreenEvents:
+				return u.layoutEvents(gtx)
+			case ScreenEvent:
+				return u.layoutEvent(gtx)
 			}
 			return u.layoutCameras(gtx)
 		}),

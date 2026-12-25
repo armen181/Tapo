@@ -416,3 +416,21 @@ func TestAccount_Controls(t *testing.T) {
 		t.Fatal("controls after signing out")
 	}
 }
+
+func TestAccount_Events(t *testing.T) {
+	cc := newControlledCloud(t)
+	a := cc.account(t, newMem())
+	if a.Events() != nil {
+		t.Fatal("events while signed out")
+	}
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	if a.Events() == nil {
+		t.Fatal("no events after signing in")
+	}
+	_ = a.SignOut()
+	if a.Events() != nil {
+		t.Fatal("events after signing out")
+	}
+}
