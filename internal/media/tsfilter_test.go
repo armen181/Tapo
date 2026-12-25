@@ -18,6 +18,12 @@ func tables() []byte {
 	return cat(mt.PAT(pmtPID), mt.PMT(pmtPID, mt.Stream{Type: 0x1B, PID: videoPID}, mt.Stream{Type: 0x90, PID: dataPID}))
 }
 
+// filteredTables is what the filter emits for tables(): the PMT rewritten
+// to list only the video stream.
+func filteredTables() []byte {
+	return cat(mt.PAT(pmtPID), mt.PMT(pmtPID, mt.Stream{Type: 0x1B, PID: videoPID}))
+}
+
 func video(n byte) []byte { return mt.Packet(videoPID, false, []byte{n, n, n}) }
 func data(n byte) []byte  { return mt.Packet(dataPID, false, []byte{n}) }
 
@@ -27,7 +33,7 @@ func TestTSFilter_KeepsTablesAndVideo(t *testing.T) {
 	f := NewTSFilter()
 	in := cat(tables(), video(1), data(1), video(2), data(2), data(3), video(3))
 	got := f.Write(in)
-	want := cat(tables(), video(1), video(2), video(3))
+	want := cat(filteredTables(), video(1), video(2), video(3))
 	if !bytes.Equal(got, want) {
 		t.Fatalf("got %d bytes, want %d", len(got), len(want))
 	}
@@ -52,7 +58,7 @@ func TestTSFilter_SplitWrites(t *testing.T) {
 func TestTSFilter_Realign(t *testing.T) {
 	junk := bytes.Repeat([]byte{0x12}, 50)
 	got := NewTSFilter().Write(cat(junk, tables(), video(1)))
-	if !bytes.Equal(got, cat(tables(), video(1))) {
+	if !bytes.Equal(got, cat(filteredTables(), video(1))) {
 		t.Fatalf("got %d bytes", len(got))
 	}
 }
@@ -73,7 +79,7 @@ func TestTSFilter_NonTSDropped(t *testing.T) {
 
 func TestTSFilter_DropsBeforePMT(t *testing.T) {
 	got := NewTSFilter().Write(cat(video(9), tables(), video(1)))
-	if !bytes.Equal(got, cat(tables(), video(1))) {
+	if !bytes.Equal(got, cat(filteredTables(), video(1))) {
 		t.Fatalf("got %d bytes", len(got))
 	}
 }
@@ -127,5 +133,44 @@ func TestContainsSPS(t *testing.T) {
 		if got := ContainsSPS(c.b); got != c.want {
 			t.Errorf("ContainsSPS(% x) = %v", c.b, got)
 		}
+	}
+}
+
+func TestTSFilter_RewritesPMTToVideoOnly(t *testing.T) {
+	// The real PMT from a Tapo C100: H.264 on 0x44 plus G.711 audio as
+	// private stream type 0x91 on 0x45, which ffmpeg can't identify.
+	real := []byte{0x02, 0xB0, 0x17, 0x00, 0x01, 0xF1, 0x00, 0x00, 0xE0, 0x44, 0xF0, 0x00,
+		0x1B, 0xE0, 0x44, 0xF0, 0x00, 0x91, 0xE0, 0x45, 0x80, 0x00, 0x18, 0xAD, 0xC0, 0xBE}
+	if mt.CRC32MPEG2(real) != 0 {
+		t.Fatal("fixture CRC is wrong")
+	}
+	f := NewTSFilter()
+	got := f.Write(cat(mt.PAT(0x12), mt.Packet(0x12, true, append([]byte{0}, real...))))
+	if len(got) != 2*188 {
+		t.Fatalf("got %d bytes", len(got))
+	}
+	pmt := got[188:]
+	section := pmt[5 : 5+3+int(pmt[6]&0x0F)<<8|int(pmt[7])]
+	wantHead := []byte{0x02, 0xB0, 0x12, 0x00, 0x01, 0xF1, 0x00, 0x00, 0xE0, 0x44, 0xF0, 0x00, 0x1B, 0xE0, 0x44, 0xF0, 0x00}
+	if !bytes.Equal(section[:len(section)-4], wantHead) {
+		t.Fatalf("rewritten section % x", section)
+	}
+	if mt.CRC32MPEG2(section) != 0 {
+		t.Fatalf("rewritten section has a bad CRC: % x", section)
+	}
+	if pmt[0] != 0x47 || pmt[1] != 0x40 || pmt[2] != 0x12 || pmt[4] != 0 {
+		t.Fatalf("packet header or pointer_field changed: % x", pmt[:5])
+	}
+	if f.VideoPID() != 0x44 {
+		t.Fatalf("VideoPID = %#x", f.VideoPID())
+	}
+}
+
+func TestTSFilter_RewritesEveryPMTRepeat(t *testing.T) {
+	f := NewTSFilter()
+	got := f.Write(cat(tables(), video(1), tables()))
+	want := cat(filteredTables(), video(1), filteredTables())
+	if !bytes.Equal(got, want) {
+		t.Fatalf("got %d bytes, want %d", len(got), len(want))
 	}
 }

@@ -59,8 +59,10 @@ func (f *TSFilter) Write(b []byte) []byte {
 			return nil
 		}
 		f.carry = append(f.carry, b[:need]...)
-		if f.carry[0] == 0x47 && f.keep(f.carry) {
-			out = append(out, f.carry...)
+		if f.carry[0] == 0x47 {
+			if kept, ok := f.keep(f.carry); ok {
+				out = append(out, kept...)
+			}
 		}
 		f.carry = f.carry[:0]
 		b = b[need:]
@@ -68,15 +70,20 @@ func (f *TSFilter) Write(b []byte) []byte {
 	whole := len(b) - len(b)%PacketSize
 	for o := 0; o < whole; o += PacketSize {
 		pkt := b[o : o+PacketSize]
-		if pkt[0] == 0x47 && f.keep(pkt) {
-			out = append(out, pkt...)
+		if pkt[0] != 0x47 {
+			continue
+		}
+		if kept, ok := f.keep(pkt); ok {
+			out = append(out, kept...)
 		}
 	}
 	f.carry = append(f.carry, b[whole:]...)
 	return out
 }
 
-func (f *TSFilter) keep(pkt []byte) bool {
+// keep reports whether pkt is forwarded, and returns the packet to forward
+// (a PMT is rewritten to list only the video stream).
+func (f *TSFilter) keep(pkt []byte) ([]byte, bool) {
 	pid := int(pkt[1]&0x1F)<<8 | int(pkt[2])
 	if pid == 0 || f.pmtPIDs[pid] {
 		if pkt[1]&0x40 != 0 { // payload unit start: a section begins here
@@ -85,23 +92,30 @@ func (f *TSFilter) keep(pkt []byte) bool {
 				p += 1 + int(pkt[4])
 			}
 			if pkt[3]&0x10 != 0 && p < len(pkt) {
+				ptr := p
 				p += 1 + int(pkt[p]) // pointer_field
-				f.parseTable(pkt, p)
+				if rewritten := f.parseTable(pkt, ptr, p); rewritten != nil {
+					return rewritten, true
+				}
 			}
 		}
-		return true
+		return pkt, true
 	}
 	if f.videoPID != -1 {
-		return pid == f.videoPID
+		return pkt, pid == f.videoPID
 	}
 	f.droppedNoPMT++
-	return f.droppedNoPMT > noPMTFallback
+	return pkt, f.droppedNoPMT > noPMTFallback
 }
 
-// parseTable reads a PAT or PMT section starting at b[o].
-func (f *TSFilter) parseTable(b []byte, o int) {
+// parseTable reads a PAT or PMT section starting at b[o] (b[ptr] is its
+// pointer_field). For a PMT that lists more than the video stream it
+// returns a rewritten packet listing only the video: players otherwise
+// wait during probing for streams whose packets were filtered out (Tapo's
+// G.711 audio is private stream type 0x91, which ffmpeg can't identify).
+func (f *TSFilter) parseTable(b []byte, ptr, o int) []byte {
 	if o+12 > len(b) {
-		return
+		return nil
 	}
 	sectionLen := int(b[o+1]&0x0F)<<8 | int(b[o+2])
 	end := min(o+3+sectionLen-4, len(b)) // exclude CRC
@@ -113,17 +127,57 @@ func (f *TSFilter) parseTable(b []byte, o int) {
 			}
 		}
 	case 0x02: // PMT: first video elementary stream
-		progInfoLen := int(b[o+10]&0x0F)<<8 | int(b[o+11])
-		for i := o + 12 + progInfoLen; i+5 <= end; {
+		esStart := o + 12 + (int(b[o+10]&0x0F)<<8 | int(b[o+11]))
+		var videoES []byte
+		entries := 0
+		for i := esStart; i+5 <= end; {
 			typ := b[i]
 			esPID := int(b[i+1]&0x1F)<<8 | int(b[i+2])
+			next := i + 5 + (int(b[i+3]&0x0F)<<8 | int(b[i+4]))
 			if videoStreamTypes[typ] && f.videoPID == -1 {
 				f.videoPID = esPID
-				return
 			}
-			i += 5 + (int(b[i+3]&0x0F)<<8 | int(b[i+4]))
+			if esPID == f.videoPID && videoES == nil {
+				videoES = b[i:min(next, end)]
+			}
+			entries++
+			i = next
+		}
+		if videoES == nil || entries == 1 || o+3+sectionLen > len(b) || esStart > end {
+			return nil // nothing to drop, or the section spans packets
+		}
+		sec := append(append(make([]byte, 0, PacketSize), b[o:esStart]...), videoES...)
+		n := len(sec) - 3 + 4 // section_length counts the CRC
+		sec[1] = sec[1]&0xF0 | byte(n>>8)&0x0F
+		sec[2] = byte(n)
+		c := crc32MPEG2(sec)
+		sec = append(sec, byte(c>>24), byte(c>>16), byte(c>>8), byte(c))
+		out := make([]byte, PacketSize)
+		copy(out, b[:ptr]) // TS header and adaptation field
+		out[ptr] = 0       // pointer_field: the section starts right away
+		k := ptr + 1 + copy(out[ptr+1:], sec)
+		for ; k < PacketSize; k++ {
+			out[k] = 0xFF
+		}
+		return out
+	}
+	return nil
+}
+
+// crc32MPEG2 is the CRC used by MPEG-2 PSI sections.
+func crc32MPEG2(b []byte) uint32 {
+	crc := uint32(0xFFFFFFFF)
+	for _, v := range b {
+		crc ^= uint32(v) << 24
+		for i := 0; i < 8; i++ {
+			if crc&0x80000000 != 0 {
+				crc = crc<<1 ^ 0x04C11DB7
+			} else {
+				crc <<= 1
+			}
 		}
 	}
+	return crc
 }
 
 // ContainsSPS reports whether b holds an H.264 SPS NAL (start code 00 00 01

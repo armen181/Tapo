@@ -63,12 +63,13 @@ func PMT(pmtPID int, streams ...Stream) []byte {
 
 // psi prefixes pointer_field 0 and appends the MPEG-2 CRC32.
 func psi(section []byte) []byte {
-	c := crc32MPEG2(section)
+	c := CRC32MPEG2(section)
 	out := append([]byte{0x00}, section...)
 	return append(out, byte(c>>24), byte(c>>16), byte(c>>8), byte(c))
 }
 
-func crc32MPEG2(b []byte) uint32 {
+// CRC32MPEG2 is the MPEG-2 section CRC; over a section including its CRC it is 0.
+func CRC32MPEG2(b []byte) uint32 {
 	crc := uint32(0xFFFFFFFF)
 	for _, v := range b {
 		crc ^= uint32(v) << 24
