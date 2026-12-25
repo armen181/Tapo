@@ -167,6 +167,8 @@ func (u *UI) escape() {
 	switch {
 	case u.bar.menuOpen:
 		u.bar.menuOpen = false
+	case u.cam.drawerOpen:
+		u.cam.drawerOpen = false
 	case u.fullscreen:
 		u.setFullscreen(false)
 	default:

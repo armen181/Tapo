@@ -23,23 +23,38 @@ import (
 type cameraView struct {
 	back, snap, full widget.Clickable
 	video            imgCache
+
+	drawerOpen  bool                         // compact: the camera list slid in
+	drawerBtn   widget.Clickable             // opens the drawer
+	scrim       widget.Clickable             // closes it
+	drawerPanel widget.Clickable             // swallows clicks on the drawer itself
+	rows        map[string]*widget.Clickable // sidebar rows by camera id
+	sideList    widget.List
 }
 
 func (u *UI) initCamera() {
-	u.onEnter[ScreenCamera] = func() {
-		if d, ok := u.device(u.cameraID); ok {
-			u.camFeed = u.d.Feeds.Get(d, u.cameraQuality(d.DeviceID))
-			u.camFeed.Acquire()
-		}
-	}
+	u.onEnter[ScreenCamera] = u.acquireCamFeed
 	u.onLeave[ScreenCamera] = func() {
-		if u.camFeed != nil {
-			u.camFeed.Release()
-			u.camFeed = nil
-		}
+		u.releaseCamFeed()
+		u.cam.drawerOpen = false
 		if u.fullscreen {
 			u.setFullscreen(false)
 		}
+	}
+}
+
+// acquireCamFeed starts the current camera's feed at its quality.
+func (u *UI) acquireCamFeed() {
+	if d, ok := u.device(u.cameraID); ok {
+		u.camFeed = u.d.Feeds.Get(d, u.cameraQuality(d.DeviceID))
+		u.camFeed.Acquire()
+	}
+}
+
+func (u *UI) releaseCamFeed() {
+	if u.camFeed != nil {
+		u.camFeed.Release()
+		u.camFeed = nil
 	}
 }
 
@@ -54,6 +69,9 @@ func (u *UI) layoutCameraBar(gtx layout.Context) layout.Dimensions {
 	if u.cam.full.Clicked(gtx) {
 		u.setFullscreen(!u.fullscreen)
 	}
+	if u.cam.drawerBtn.Clicked(gtx) {
+		u.cam.drawerOpen = !u.cam.drawerOpen
+	}
 	d, _ := u.device(u.cameraID)
 	compact := sizeClass(widthDp(gtx)) == Compact
 	return u.bar.frame(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -64,6 +82,14 @@ func (u *UI) layoutCameraBar(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return iconButton(gtx, &u.cam.back, icBack, colText, 24)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !compact {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Left: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return iconButton(gtx, &u.cam.drawerBtn, icList, colText, 24)
+				})
 			}),
 			layout.Rigid(layout.Spacer{Width: 8}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -118,8 +144,26 @@ func (u *UI) toolButton(gtx layout.Context, btn *widget.Clickable, ic *widget.Ic
 	})
 }
 
-// layoutCamera is the live video, letterboxed, with its status overlay.
+// layoutCamera is the camera sidebar (or drawer) and the live video.
 func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
+	if sidebarVisible(widthDp(gtx), u.fullscreen) {
+		u.cam.drawerOpen = false
+		return layout.Flex{}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.layoutSidebar(gtx, sidebarWidth)
+			}),
+			layout.Flexed(1, u.layoutVideo),
+		)
+	}
+	dims := u.layoutVideo(gtx)
+	if u.cam.drawerOpen && !u.fullscreen {
+		u.layoutDrawer(gtx)
+	}
+	return dims
+}
+
+// layoutVideo is the live video, letterboxed, with its status overlay.
+func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	fill(gtx, colBlack)
 	if u.camFeed == nil {
 		return layout.Center.Layout(gtx, u.label(unit.Sp(15), colTextDim, "Camera not found").Layout)
