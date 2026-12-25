@@ -23,6 +23,10 @@ type DialOptions struct {
 	LineEnd   string        // request head line ending, default "\r\n"
 	Heartbeat time.Duration // default 15 s
 	AckEvery  int           // stream_sequence ack interval in parts, default 25
+	// IdleTimeout ends the session when no video arrives for this long
+	// (default 20 s), so a stalled connection is renegotiated instead of
+	// freezing viewers until TCP gives up.
+	IdleTimeout time.Duration
 	// Dial replaces the default verified-TLS dial (tests).
 	Dial func(ctx context.Context, addr string) (net.Conn, error)
 	// Raw, if set, receives every byte read from the relay.
@@ -72,10 +76,11 @@ const (
 // Session is one relay pull: an endless POST whose response carries video.
 // The relay ends it after about a minute; the caller then negotiates again.
 type Session struct {
-	conn   net.Conn
-	opt    DialOptions
-	parser Parser
-	bytes  atomic.Int64
+	conn      net.Conn
+	opt       DialOptions
+	parser    Parser
+	bytes     atomic.Int64
+	lastVideo atomic.Int64 // unix nanos of the last video bytes
 
 	wmu sync.Mutex // serializes writes
 
@@ -108,6 +113,9 @@ func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, err
 	if opt.AckEvery <= 0 {
 		opt.AckEvery = 25
 	}
+	if opt.IdleTimeout <= 0 {
+		opt.IdleTimeout = 20 * time.Second
+	}
 	if opt.Dial == nil {
 		cfg := opt.TLSConfig
 		if cfg == nil {
@@ -132,8 +140,9 @@ func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, err
 	if err != nil {
 		return nil, fmt.Errorf("relay: connect %s: %w", addr, err)
 	}
-	s := &Session{conn: conn, opt: opt, lastAck: 0, done: make(chan struct{})}
-	s.parser = Parser{OnStatus: s.onStatus, OnPart: s.onPart, OnVideo: opt.OnVideo, OnJSON: s.onJSON, OnError: s.onError}
+	s := &Session{conn: conn, opt: opt, done: make(chan struct{})}
+	s.lastVideo.Store(time.Now().UnixNano())
+	s.parser = Parser{OnStatus: s.onStatus, OnPart: s.onPart, OnVideo: s.onVideo, OnJSON: s.onJSON, OnError: s.onError}
 	first := append(RequestHead(info, opt.LineEnd), JSONPart(PreviewJSON(0))...)
 	if err := s.write(first); err != nil {
 		conn.Close()
@@ -141,6 +150,7 @@ func Dial(ctx context.Context, info *StreamInfo, opt DialOptions) (*Session, err
 	}
 	go s.readLoop()
 	go s.heartbeatLoop()
+	go s.watchdog()
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -247,6 +257,36 @@ func (s *Session) heartbeatLoop() {
 		case <-t.C:
 			if err := s.write(JSONPart(HeartbeatJSON)); err != nil {
 				s.finish(err)
+				return
+			}
+		}
+	}
+}
+
+func (s *Session) onVideo(b []byte, ts bool) {
+	s.lastVideo.Store(time.Now().UnixNano())
+	if s.opt.OnVideo != nil {
+		s.opt.OnVideo(b, ts)
+	}
+}
+
+// watchdog ends the session when video stops arriving.
+func (s *Session) watchdog() {
+	t := time.NewTicker(s.opt.IdleTimeout / 4)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-t.C:
+			if idle := time.Since(time.Unix(0, s.lastVideo.Load())); idle > s.opt.IdleTimeout {
+				s.event("no video for %v, closing", idle.Round(time.Second))
+				s.mu.Lock()
+				if s.err == nil {
+					s.err = fmt.Errorf("relay: no video for %v", s.opt.IdleTimeout)
+				}
+				s.mu.Unlock()
+				s.Close() // also sends stop-preview
 				return
 			}
 		}

@@ -311,3 +311,32 @@ func TestSession_StatusErrorReason(t *testing.T) {
 		t.Fatal("a plain 401 must not be permanent")
 	}
 }
+
+func TestSession_VideoWatchdog(t *testing.T) {
+	fr := newFakeRelay(t)
+	o := fr.opts()
+	o.IdleTimeout = 200 * time.Millisecond
+	o.Heartbeat = 50 * time.Millisecond
+	s, err := Dial(context.Background(), sessInfo, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One video part, then only relay heartbeats on an open connection.
+	fr.send(cat([]byte(okHead), sessionPart("S1"), part(DeviceBoundary, "video/mp2t", tsBytes(1, 1), true, 1)))
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(50 * time.Millisecond):
+				fr.conn.Write(part(DeviceBoundary, "application/json", []byte(HeartbeatJSON), true, 0))
+			}
+		}
+	}()
+	waitDone(t, s, 2*time.Second)
+	if err := s.Err(); err == nil || !strings.Contains(err.Error(), "no video") {
+		t.Fatalf("Err = %v, want a no-video timeout", err)
+	}
+}
