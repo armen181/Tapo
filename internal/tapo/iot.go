@@ -52,7 +52,7 @@ func (c *Client) Things(ctx context.Context, s *Session, iotURL string) ([]Thing
 			Data  []Thing `json:"data"`
 			Total int     `json:"total"`
 		}
-		if err := c.iot(ctx, s, "things", http.MethodGet, iotURL+"/v2/things?"+q.Encode(), nil, &r); err != nil {
+		if err := c.iot(ctx, s, "things", http.MethodGet, iotURL+"/v2/things?"+q.Encode(), nil, nil, &r); err != nil {
 			return nil, err
 		}
 		all = append(all, r.Data...)
@@ -84,7 +84,7 @@ func (c *Client) CameraCall(ctx context.Context, s *Session, thingURL, deviceID 
 		OutputParams json.RawMessage `json:"outputParams"`
 	}
 	where := "camera " + firstMethod(reqs)
-	if err := c.iot(ctx, s, where, http.MethodPost, thingURL+"/v1/things/"+url.PathEscape(deviceID)+"/services-sync", body, &r); err != nil {
+	if err := c.iot(ctx, s, where, http.MethodPost, thingURL+"/v1/things/"+url.PathEscape(deviceID)+"/services-sync", body, nil, &r); err != nil {
 		return nil, err
 	}
 	type multi struct {
@@ -118,7 +118,7 @@ func firstMethod(reqs []CameraRequest) string {
 }
 
 // iot sends one IoT-platform request and decodes a 2xx answer into out.
-func (c *Client) iot(ctx context.Context, s *Session, where, method, rawURL string, body, out any) error {
+func (c *Client) iot(ctx context.Context, s *Session, where, method, rawURL string, body any, extra map[string]string, out any) error {
 	if err := checkServerURL(rawURL); err != nil {
 		return fmt.Errorf("tapo: %s: %w", where, err)
 	}
@@ -145,6 +145,9 @@ func (c *Client) iot(ctx context.Context, s *Session, where, method, rawURL stri
 	req.Header.Set("x-locale", "en_US")
 	req.Header.Set("User-Agent", AppType+"/"+AppVersion+"(Linux/;Android 14)")
 	req.Header.Set("Content-Type", "application/json;charset=UTF-8")
+	for k, v := range extra {
+		req.Header.Set(k, v)
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		var uerr *url.Error
