@@ -25,7 +25,7 @@ func main() {
 		exeDir = filepath.Dir(exe)
 	}
 	findFFmpeg := func() (string, error) {
-		return video.FindFFmpeg(runtime.GOOS, exeDir, exec.LookPath, fileExists)
+		return video.FindFFmpeg(runtime.GOOS, exeDir, exec.LookPath, fileExists, os.Getenv)
 	}
 	ffmpeg, ffErr := findFFmpeg()
 

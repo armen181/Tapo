@@ -12,9 +12,11 @@ import (
 // ErrNoFFmpeg means no FFmpeg executable was found.
 var ErrNoFFmpeg = errors.New("FFmpeg was not found")
 
-// FindFFmpeg looks for FFmpeg next to the app, then on PATH, then (macOS)
+// FindFFmpeg looks for FFmpeg next to the app, then on PATH, then (Windows)
+// in winget's Links folder — winget changes PATH only for programs started
+// after the install, so "Try again" must look there itself — then (macOS)
 // in Homebrew's folders. The lookups are injected so every OS can be tested.
-func FindFFmpeg(goos, exeDir string, lookPath func(string) (string, error), exists func(string) bool) (string, error) {
+func FindFFmpeg(goos, exeDir string, lookPath func(string) (string, error), exists func(string) bool, getenv func(string) string) (string, error) {
 	name := "ffmpeg"
 	sep := "/"
 	if goos == "windows" {
@@ -31,6 +33,14 @@ func FindFFmpeg(goos, exeDir string, lookPath func(string) (string, error), exis
 	}
 	if p, err := lookPath("ffmpeg"); err == nil {
 		return p, nil
+	}
+	if goos == "windows" {
+		if local := getenv("LOCALAPPDATA"); local != "" {
+			p := strings.TrimRight(local, `\`) + `\Microsoft\WinGet\Links\ffmpeg.exe`
+			if exists(p) {
+				return p, nil
+			}
+		}
 	}
 	if goos == "darwin" {
 		for _, p := range []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"} {

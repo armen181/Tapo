@@ -29,7 +29,7 @@ func TestLive_Screens(t *testing.T) {
 		t.Skip("set TAPO_LIVE=1 to run against your real cameras")
 	}
 	t.Setenv("TAPO_SCREENSHOTS", "1")
-	ffmpeg, err := video.FindFFmpeg(runtime.GOOS, "", exec.LookPath, func(p string) bool { _, err := os.Stat(p); return err == nil })
+	ffmpeg, err := video.FindFFmpeg(runtime.GOOS, "", exec.LookPath, func(p string) bool { _, err := os.Stat(p); return err == nil }, os.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}

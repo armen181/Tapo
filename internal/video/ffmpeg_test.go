@@ -13,6 +13,7 @@ func TestFindFFmpeg(t *testing.T) {
 		name, goos, exeDir string
 		onPath             string // path returned for "ffmpeg", "" = not on PATH
 		files              []string
+		env                map[string]string
 		want, wantErr      string
 	}{
 		{name: "next to the app (linux)", goos: "linux", exeDir: "/opt/tapo", files: []string{"/opt/tapo/ffmpeg"}, onPath: "/usr/bin/ffmpeg", want: "/opt/tapo/ffmpeg"},
@@ -20,6 +21,8 @@ func TestFindFFmpeg(t *testing.T) {
 		{name: "on PATH", goos: "linux", exeDir: "/opt/tapo", onPath: "/usr/bin/ffmpeg", want: "/usr/bin/ffmpeg"},
 		{name: "homebrew arm", goos: "darwin", exeDir: "/Applications/Tapo.app/Contents/MacOS", files: []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"}, want: "/opt/homebrew/bin/ffmpeg"},
 		{name: "homebrew intel", goos: "darwin", exeDir: "/x", files: []string{"/usr/local/bin/ffmpeg"}, want: "/usr/local/bin/ffmpeg"},
+		{name: "windows winget links", goos: "windows", exeDir: `C:\Tapo`, env: map[string]string{"LOCALAPPDATA": `C:\Users\me\AppData\Local`},
+			files: []string{`C:\Users\me\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe`}, want: `C:\Users\me\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe`},
 		{name: "windows none", goos: "windows", exeDir: `C:\Tapo`, wantErr: "winget install ffmpeg"},
 		{name: "mac none", goos: "darwin", exeDir: "/x", wantErr: "brew install ffmpeg"},
 		{name: "linux none", goos: "linux", exeDir: "/x", wantErr: "package manager"},
@@ -33,7 +36,7 @@ func TestFindFFmpeg(t *testing.T) {
 				return c.onPath, nil
 			}
 			exists := func(p string) bool { return slices.Contains(c.files, p) }
-			got, err := FindFFmpeg(c.goos, c.exeDir, look, exists)
+			got, err := FindFFmpeg(c.goos, c.exeDir, look, exists, func(k string) string { return c.env[k] })
 			if c.wantErr != "" {
 				if !errors.Is(err, ErrNoFFmpeg) || !strings.Contains(err.Error(), c.wantErr) {
 					t.Fatalf("err = %v, want ErrNoFFmpeg mentioning %q", err, c.wantErr)
