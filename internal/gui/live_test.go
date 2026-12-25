@@ -261,3 +261,59 @@ func TestLive_ControlsAndListen(t *testing.T) {
 		t.Error("audio at full scale: probably header bytes decoded as samples (clicks)")
 	}
 }
+
+// TestLive_ControlChanges changes real cameras and puts them back: Padest's
+// LED off and on again, mejtex one step right and back left. It runs only
+// with TAPO_LIVE_CHANGE=1, after the user agreed.
+func TestLive_ControlChanges(t *testing.T) {
+	if os.Getenv("TAPO_LIVE_CHANGE") != "1" {
+		t.Skip("changes real cameras: set TAPO_LIVE_CHANGE=1 (with the owner's OK)")
+	}
+	client := tapo.NewClient()
+	acc := account.New(client, store.New(), account.ManagerOptions{HTTP: client.HTTP})
+	defer acc.Close()
+	if err := acc.Restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctl := acc.Controls()
+	var padest, mejtex tapo.Device
+	for _, d := range acc.Cameras() {
+		switch strings.ToLower(d.Name()) {
+		case "padest":
+			padest = d
+		case "mejtex":
+			mejtex = d
+		}
+	}
+	ctx := context.Background()
+	before, err := ctl.Status(ctx, padest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Padest LED before: %v", before.LED)
+	if err := ctl.SetLED(ctx, padest, !before.LED); err != nil {
+		t.Fatalf("SetLED: %v", err)
+	}
+	mid, _ := ctl.Status(ctx, padest)
+	t.Logf("Padest LED after switching: %v", mid.LED)
+	if err := ctl.SetLED(ctx, padest, before.LED); err != nil {
+		t.Fatalf("SetLED back: %v", err)
+	}
+	after, _ := ctl.Status(ctx, padest)
+	t.Logf("Padest LED restored: %v", after.LED)
+	if mid.LED == before.LED || after.LED != before.LED {
+		t.Errorf("LED %v → %v → %v: the change didn't take or wasn't undone", before.LED, mid.LED, after.LED)
+	}
+	if err := ctl.Move(ctx, mejtex, 10, 0); err != nil {
+		t.Fatalf("Move right: %v", err)
+	}
+	time.Sleep(3 * time.Second)
+	if err := ctl.Move(ctx, mejtex, -10, 0); err != nil {
+		t.Fatalf("Move left: %v", err)
+	}
+	time.Sleep(3 * time.Second)
+	if err := ctl.StopMove(ctx, mejtex); err != nil {
+		t.Logf("StopMove: %v", err)
+	}
+	t.Log("mejtex moved right one step and back left")
+}
