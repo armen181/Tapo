@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -229,6 +230,10 @@ func (u *UI) beginInput(gtx layout.Context) {
 	u.pressedThisFrame = false
 	u.ringTag = nil
 	u.tip.shown = false
+	if u.refocus != nil {
+		gtx.Execute(key.FocusCmd{Tag: u.refocus})
+		u.refocus = nil
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &u.ptrTag, Kinds: pointer.Press})
 		if !ok {

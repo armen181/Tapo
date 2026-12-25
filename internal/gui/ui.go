@@ -12,7 +12,6 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -133,6 +132,11 @@ type UI struct {
 	ringTag          event.Tag // the tag whose focus ring was drawn last frame (tests)
 	ptrTag           bool      // the window-wide pass-through pointer observer
 	tip              tipState
+	menu             menuState
+	dlg              dialogState
+	refocus          event.Tag // gets the focus on the next frame (a closed menu's owner)
+	toastIsErr       bool
+	bottomBarShown   bool // the compact bottom bar was drawn last frame
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }
@@ -171,11 +175,22 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.beginInput(gtx)
 	u.handleKeys(gtx)
 	fill(gtx, colBg)
-	switch {
-	case u.testLayout != nil:
+	screen := gtx
+	if u.modal() {
+		screen = gtx.Disabled() // a dialog is open: the screen takes no input
+	}
+	u.layoutScreen(screen)
+	u.layoutMenuCatcher(gtx)
+	u.layoutDialog(gtx)
+	u.layoutToast(gtx)
+	u.endInput(gtx)
+	return layout.Dimensions{Size: gtx.Constraints.Max}
+}
+
+func (u *UI) layoutScreen(gtx layout.Context) {
+	if u.testLayout != nil {
 		u.testLayout(gtx)
-		u.endInput(gtx)
-		return layout.Dimensions{Size: gtx.Constraints.Max}
+		return
 	}
 	switch u.screen {
 	case ScreenStarting:
@@ -189,9 +204,6 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	default:
 		u.layoutMain(gtx)
 	}
-	u.layoutToast(gtx)
-	u.endInput(gtx)
-	return layout.Dimensions{Size: gtx.Constraints.Max}
 }
 
 func (u *UI) handleKeys(gtx layout.Context) {
@@ -218,6 +230,8 @@ func (u *UI) handleKeys(gtx layout.Context) {
 func (u *UI) escape() {
 	switch {
 	case u.dismissTip():
+	case u.closeMenu():
+	case u.closeDialog():
 	case u.bar.menuOpen:
 		u.bar.menuOpen = false
 	case u.cam.confirmRestart:
@@ -287,21 +301,6 @@ func (u *UI) layoutMain(gtx layout.Context) {
 		}),
 	)
 	u.layoutAccountMenu(gtx)
-}
-
-func (u *UI) layoutToast(gtx layout.Context) {
-	if u.toast == "" || !u.d.Now().Before(u.toastUntil) {
-		u.toast = ""
-		return
-	}
-	gtx.Execute(op.InvalidateCmd{At: u.toastUntil})
-	layout.S.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.UniformInset(24).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return panel(gtx, colSurfaceHover, 8, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: 10, Bottom: 10, Left: 16, Right: 16}.Layout(gtx, u.label(unit.Sp(14), colText, u.toast).Layout)
-			})
-		})
-	})
 }
 
 // connectRefresher lets the refresher pause while the window isn't drawn

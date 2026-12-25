@@ -66,14 +66,14 @@ func TestHumanAgo(t *testing.T) {
 
 func TestBadge(t *testing.T) {
 	live := &fakeFeed{status: video.Status{State: video.Playing}}
-	if l, c, ok := badge(live); !ok || l != "Live" || c != colAccent {
+	if l, c, ok := feedBadge(live); !ok || l != "Live" || c != colAccent {
 		t.Fatalf("playing: %q %v %v", l, c, ok)
 	}
 	off := &fakeFeed{avail: video.Offline}
-	if l, _, ok := badge(off); !ok || l != "Offline" {
+	if l, _, ok := feedBadge(off); !ok || l != "Offline" {
 		t.Fatalf("offline: %q %v", l, ok)
 	}
-	if _, _, ok := badge(&fakeFeed{}); ok {
+	if _, _, ok := feedBadge(&fakeFeed{}); ok {
 		t.Fatal("unknown camera got a badge")
 	}
 }

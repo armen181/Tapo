@@ -282,17 +282,17 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	var rows []layout.Widget
 	if st.Known["led"] {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.led, "Status LED", "The light on the camera", st.LED)
+			return u.switchRow(gtx, &c.led, "Status LED", "The light on the camera", st.LED, false)
 		})
 	}
 	if st.Known["privacy"] {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.privacy, "Privacy mode", "Covers the lens; no video", st.Privacy)
+			return u.switchRow(gtx, &c.privacy, "Privacy mode", "Covers the lens; no video", st.Privacy, false)
 		})
 	}
 	if st.Known["motion"] {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.motion, "Motion detection", "", st.Motion)
+			return u.switchRow(gtx, &c.motion, "Motion detection", "", st.Motion, false)
 		})
 		if st.Motion {
 			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
@@ -307,7 +307,7 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	}
 	if u.d.Alerts != nil {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.alerts, "Desktop alerts", "Notify me about this camera's events", u.d.Settings.AlertOn(u.cameraID))
+			return u.switchRow(gtx, &c.alerts, "Desktop alerts", "Notify me about this camera's events", u.d.Settings.AlertOn(u.cameraID), false)
 		})
 	}
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
@@ -324,48 +324,6 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 
 func (u *UI) panelNote(gtx layout.Context, msg string) layout.Dimensions {
 	return layout.Inset{Left: 20, Right: 20, Top: 12, Bottom: 12}.Layout(gtx, u.label(unit.Sp(14), colTextDim, msg).Layout)
-}
-
-// switchRow is a label (and hint) with an on/off switch; the whole row clicks.
-func (u *UI) switchRow(gtx layout.Context, btn *widget.Clickable, label, hint string, on bool) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		return layout.Inset{Left: 20, Right: 20, Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(u.label(unit.Sp(14), colText, label).Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if hint == "" {
-								return layout.Dimensions{}
-							}
-							return u.label(unit.Sp(12), colTextDim, hint).Layout(gtx)
-						}),
-					)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawSwitch(gtx, on) }),
-			)
-		})
-	})
-}
-
-// drawSwitch draws a pill switch: accent and knob right when on.
-func drawSwitch(gtx layout.Context, on bool) layout.Dimensions {
-	w, h := gtx.Dp(40), gtx.Dp(22)
-	track := colBorder
-	if on {
-		track = colAccent
-	}
-	paint.FillShape(gtx.Ops, track, clip.UniformRRect(image.Rectangle{Max: image.Pt(w, h)}, h/2).Op(gtx.Ops))
-	k, pad := gtx.Dp(16), gtx.Dp(3)
-	x := pad
-	if on {
-		x = w - pad - k
-	}
-	knob := image.Rectangle{Min: image.Pt(x, pad), Max: image.Pt(x+k, pad+k)}
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 0xF5, G: 0xF5, B: 0xF5, A: 0xFF}, clip.Ellipse(knob).Op(gtx.Ops))
-	return layout.Dimensions{Size: image.Pt(w, h)}
 }
 
 // choiceRow is a label with a small segmented choice.

@@ -96,7 +96,7 @@ func humanAgo(d time.Duration) string {
 
 // badge is a camera's status chip: Live while playing, Offline when the
 // relay said so, none while unknown.
-func badge(f Feed) (string, color.NRGBA, bool) {
+func feedBadge(f Feed) (string, color.NRGBA, bool) {
 	if f.Status().State == video.Playing {
 		return "Live", colAccent, true
 	}
@@ -104,21 +104,6 @@ func badge(f Feed) (string, color.NRGBA, bool) {
 		return "Offline", colTextDim, true
 	}
 	return "", color.NRGBA{}, false
-}
-
-// statusChip draws a badge: accent fill for Live, dark glass for the rest.
-func (u *UI) statusChip(gtx layout.Context, label string, c color.NRGBA) layout.Dimensions {
-	bg, fg := colorAlpha(colBlack, 170), c
-	if c == colAccent {
-		bg, fg = colAccent, colOnAccent
-	}
-	return panel(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: 8, Right: 8, Top: 3, Bottom: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			l := u.label(unit.Sp(12), fg, label)
-			l.Font.Weight = font.Medium
-			return l.Layout(gtx)
-		})
-	})
 }
 
 // device finds a camera by id.
@@ -272,11 +257,15 @@ func (u *UI) cameraCard(gtx layout.Context, d tapo.Device) layout.Dimensions {
 		thumb := gtx
 		thumb.Constraints = layout.Exact(image.Pt(w, thumbH))
 		u.thumbnail(thumb, d, feed)
-		if label, c, ok := badge(feed); ok {
+		if label, c, ok := feedBadge(feed); ok {
 			chip := gtx
 			chip.Constraints.Min = image.Point{}
 			layoutAt(chip, image.Pt(gtx.Dp(10), gtx.Dp(10)), func(gtx layout.Context) layout.Dimensions {
-				return u.statusChip(gtx, label, c)
+				ic := icOnline
+				if label != "Live" {
+					ic = icOffline
+				}
+				return u.statusChip(gtx, Status{Label: label, Icon: ic, Color: c})
 			})
 		}
 

@@ -239,28 +239,14 @@ func (u *UI) layoutPTZ(gtx layout.Context) {
 		for i, pr := range presets {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return u.chip(gtx, &p.presets[i], pr.Name)
+					return u.chip(gtx, &p.presets[i], pr.Name, false)
 				})
 			}))
 		}
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.chip(gtx, &p.add, "+ Save")
+			return u.chip(gtx, &p.add, "+ Save", false)
 		}))
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
-	})
-}
-
-// chip is a small glassy pill button over the video.
-func (u *UI) chip(gtx layout.Context, btn *widget.Clickable, label string) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		bg := colorAlpha(colBlack, 150)
-		if btn.Hovered() {
-			bg = colorAlpha(colAccent, 200)
-		}
-		return panel(gtx, bg, 14, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 12, Right: 12, Top: 5, Bottom: 5}.Layout(gtx, u.label(unit.Sp(13), colText, label).Layout)
-		})
 	})
 }
 

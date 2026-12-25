@@ -130,7 +130,7 @@ func (u *UI) sidebarRow(gtx layout.Context, d tapo.Device) layout.Dimensions {
 					return u.label(unit.Sp(14), c, d.Name()).Layout(gtx)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					_, c, ok := badge(status)
+					_, c, ok := feedBadge(status)
 					if !ok {
 						return layout.Dimensions{}
 					}
