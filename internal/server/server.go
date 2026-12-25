@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -40,9 +41,27 @@ func New(src Source, opt Options) http.Handler {
 	mux.HandleFunc("GET /api/cameras", s.cameras)
 	mux.HandleFunc("GET /cam/{name}", s.stream)
 	if opt.AccessKey == "" {
-		return mux
+		return localOnly(mux)
 	}
 	return s.requireKey(mux)
+}
+
+// localOnly rejects requests not addressed to a loopback name. Without it a
+// website could point its own hostname at 127.0.0.1 (DNS rebinding) and read
+// camera streams from the user's browser as if they were same-origin.
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = strings.Trim(r.Host, "[]")
+		}
+		ip := net.ParseIP(host)
+		if !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type server struct {

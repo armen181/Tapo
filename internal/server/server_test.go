@@ -210,3 +210,39 @@ func TestServer_AccessKey(t *testing.T) {
 		}
 	}
 }
+
+func TestServer_RejectsForeignHost(t *testing.T) {
+	srv := start(t, newSource("ts"), Options{})
+	for host, want := range map[string]int{
+		"evil.example:8080": 403, // DNS rebinding: a website pointing its name at 127.0.0.1
+		"evil.example":      403,
+		"localhost:8080":    200,
+		"127.0.0.1:9":       200,
+		"[::1]:8080":        200,
+	} {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/cameras", nil)
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("Host %q → %d, want %d", host, resp.StatusCode, want)
+		}
+	}
+}
+
+func TestServer_AccessKeyAllowsAnyHost(t *testing.T) {
+	srv := start(t, newSource("ts"), Options{AccessKey: "k"})
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/cameras?key=k", nil)
+	req.Host = "nas.lan:8080" // LAN access by name is the point of the key
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
