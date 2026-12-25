@@ -26,8 +26,8 @@ func TestSidebar_SwitchCamera(t *testing.T) {
 	ida, idb := a.cams[0].DeviceID, a.cams[1].DeviceID
 	u.OpenCamera(ida)
 	u.switchCamera(idb)
-	if _, rel := feeds.feed(ida).counts(); rel != 1 {
-		t.Fatalf("A released %d times, want 1", rel)
+	if _, rel := feeds.feed(ida).counts(); rel != 1 || feeds.feed(ida).releasedNow != 1 {
+		t.Fatalf("A released %d times (%d at once), want 1 at once", rel, feeds.feed(ida).releasedNow)
 	}
 	if acq, _ := feeds.feed(idb).counts(); acq != 1 {
 		t.Fatalf("B acquired %d times, want 1", acq)

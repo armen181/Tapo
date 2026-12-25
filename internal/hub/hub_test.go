@@ -483,3 +483,22 @@ func TestHub_RawChunkInTSSessionStaysTS(t *testing.T) {
 		t.Fatalf("format flipped to %v", h.Format())
 	}
 }
+
+func TestViewer_CloseNowStopsAtOnce(t *testing.T) {
+	f := newFakeRelay()
+	cfg := f.config()
+	cfg.Grace = 10 * time.Second
+	h := New(cfg)
+	defer h.Close()
+	a, b := h.Subscribe(), h.Subscribe()
+	up := f.waitDial(t)
+	a.CloseNow()
+	if !h.Running() {
+		t.Fatal("stopped while another viewer still watches")
+	}
+	b.CloseNow()
+	if h.Running() {
+		t.Fatal("still running after the last viewer closed now (grace skipped)")
+	}
+	eventually(t, "upstream closed", up.closed.Load)
+}

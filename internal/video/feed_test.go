@@ -1,6 +1,7 @@
 package video
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"image"
@@ -34,6 +35,7 @@ func (u *testUp) end()                  { u.once.Do(func() { close(u.done) }) }
 // silent for 5 s after the first pass, "offline" fails every negotiation.
 type testRelay struct {
 	mode         string
+	grace        time.Duration // hub grace (default 50 ms)
 	stalled      atomic.Bool
 	dials        atomic.Int32
 	negotiations atomic.Int32
@@ -84,7 +86,7 @@ func (r *testRelay) hub(t *testing.T) *hub.Hub {
 			}()
 			return up, nil
 		},
-		Grace:       50 * time.Millisecond,
+		Grace:       cmp.Or(r.grace, 50*time.Millisecond),
 		Backoff:     []time.Duration{10 * time.Millisecond},
 		MaxFailures: maxFailures,
 	})
@@ -336,4 +338,27 @@ func TestFeeds_ShareThumbnailAcrossQualities(t *testing.T) {
 	if sd.Thumbnail() == nil || sd.ThumbTime().IsZero() {
 		t.Fatal("the SD feed doesn't see the picture the HD feed just showed")
 	}
+}
+
+func TestFeed_IdleAfterStop(t *testing.T) {
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	if st := f.Status().State; st != Idle {
+		t.Fatalf("never started: state %v, want Idle", st)
+	}
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	f.Release()
+	eventually(t, 3*time.Second, "idle after the stream stopped", func() bool { return f.Status().State == Idle })
+}
+
+func TestFeed_ReleaseNowStopsAtOnce(t *testing.T) {
+	r := &testRelay{mode: "loop", grace: 10 * time.Second}
+	h := r.hub(t)
+	f, _ := newTestFeed(t, h, func(c *FeedConfig) { c.IdleStop = 10 * time.Second })
+	f.Acquire()
+	eventually(t, 5*time.Second, "playing", playing(f))
+	f.ReleaseNow()
+	eventually(t, 2*time.Second, "relay stopped without waiting for idle stop and grace", func() bool { return !h.Running() })
+	eventually(t, 2*time.Second, "idle", func() bool { return f.Status().State == Idle })
 }

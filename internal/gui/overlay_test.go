@@ -77,8 +77,8 @@ func TestQualityToggle_SwitchesFeed(t *testing.T) {
 	}
 	u.toggleQuality()
 	u.Drain()
-	if _, rel := hd.counts(); rel != 1 {
-		t.Fatalf("HD released %d times", rel)
+	if _, rel := hd.counts(); rel != 1 || hd.releasedNow != 1 {
+		t.Fatalf("HD released %d times (%d at once), want 1 at once", rel, hd.releasedNow)
 	}
 	if acq, _ := sd.counts(); acq != 1 {
 		t.Fatalf("SD acquired %d times", acq)

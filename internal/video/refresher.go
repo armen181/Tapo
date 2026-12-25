@@ -11,14 +11,15 @@ import (
 // RefreshFeed is the part of a feed the refresher uses.
 type RefreshFeed interface {
 	Acquire()
-	Release()
+	ReleaseNow()
 	Status() Status
 	ThumbTime() time.Time
 }
 
 // Refresher keeps camera pictures fresh while the cameras screen is shown:
 // it visits cameras whose picture is missing or older than maxAge, one at a
-// time, holding each stream until the first frame, a failure, or visit.
+// time, holding each stream until the first frame, a failure, or visit, and
+// closing it at once afterwards.
 type Refresher struct {
 	get    func(tapo.Device) RefreshFeed
 	maxAge time.Duration
@@ -91,7 +92,7 @@ func (r *Refresher) loop(ctx context.Context, cams []tapo.Device, done chan stru
 
 func (r *Refresher) visitOne(ctx context.Context, f RefreshFeed) {
 	f.Acquire()
-	defer f.Release()
+	defer f.ReleaseNow() // close the stream at once: one relay at a time
 	deadline := time.After(r.visit)
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()

@@ -68,6 +68,15 @@ func (u *UI) releaseCamFeed() {
 	}
 }
 
+// releaseCamFeedNow stops the current feed at once (switching camera or
+// quality): the old stream must not compete with the new one.
+func (u *UI) releaseCamFeedNow() {
+	if u.camFeed != nil {
+		u.camFeed.ReleaseNow()
+		u.camFeed = nil
+	}
+}
+
 // layoutCameraBar: back, the drawer button (compact), camera name and model.
 func (u *UI) layoutCameraBar(gtx layout.Context) layout.Dimensions {
 	if u.cam.back.Clicked(gtx) {
@@ -110,7 +119,6 @@ func (u *UI) layoutCameraBar(gtx layout.Context) layout.Dimensions {
 // layoutCamera is the camera sidebar (or drawer), the live video and the
 // info panel (or sheet).
 func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
-	compact := sizeClass(widthDp(gtx)) == Compact
 	side := sidebarVisible(widthDp(gtx), u.fullscreen)
 	if side {
 		u.cam.drawerOpen = false
@@ -122,12 +130,19 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		}))
 	}
 	children = append(children, layout.Flexed(1, u.layoutVideo))
-	if u.cam.infoOpen && !compact {
+	beside := infoBeside(widthDp(gtx))
+	if u.cam.infoOpen && beside {
 		children = append(children, layout.Rigid(u.layoutInfoPanel))
 	}
 	dims := layout.Flex{}.Layout(gtx, children...)
-	if u.cam.infoOpen && compact {
-		u.layoutInfoSheet(gtx)
+	if u.cam.infoOpen && !beside {
+		sheet := gtx
+		if side { // keep the camera list visible; the sheet covers the video
+			x := gtx.Dp(sidebarWidth)
+			sheet.Constraints.Max.X -= x
+			defer op.Offset(image.Pt(x, 0)).Push(gtx.Ops).Pop()
+		}
+		u.layoutInfoSheet(sheet)
 	}
 	if u.cam.drawerOpen && !side && !u.fullscreen {
 		u.layoutDrawer(gtx)

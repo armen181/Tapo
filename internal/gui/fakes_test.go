@@ -104,21 +104,28 @@ func (a *fakeAccount) Cameras() []tapo.Device {
 
 // fakeFeed is a Feed with a fixed picture and state.
 type fakeFeed struct {
-	mu        sync.Mutex
-	qualities []relay.Quality
-	acquired  int
-	released  int
-	frame     *image.RGBA
-	thumb     image.Image
-	thumbAt   time.Time
-	avail     video.Availability
-	availAt   time.Time
-	fps       float64
-	status    video.Status
+	mu          sync.Mutex
+	qualities   []relay.Quality
+	acquired    int
+	released    int
+	releasedNow int // releases that asked to stop at once (also counted in released)
+	frame       *image.RGBA
+	thumb       image.Image
+	thumbAt     time.Time
+	avail       video.Availability
+	availAt     time.Time
+	fps         float64
+	status      video.Status
 }
 
 func (f *fakeFeed) Acquire() { f.mu.Lock(); f.acquired++; f.mu.Unlock() }
 func (f *fakeFeed) Release() { f.mu.Lock(); f.released++; f.mu.Unlock() }
+func (f *fakeFeed) ReleaseNow() {
+	f.mu.Lock()
+	f.released++
+	f.releasedNow++
+	f.mu.Unlock()
+}
 func (f *fakeFeed) Frame() *image.RGBA {
 	f.mu.Lock()
 	defer f.mu.Unlock()

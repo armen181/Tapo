@@ -64,7 +64,7 @@ func (u *UI) toggleQuality() {
 	if u.cameraQuality(d.DeviceID) == relay.QualitySD {
 		q = relay.QualityHD
 	}
-	u.releaseCamFeed()
+	u.releaseCamFeedNow()
 	if u.d.Settings.Quality == nil {
 		u.d.Settings.Quality = map[string]string{}
 	}

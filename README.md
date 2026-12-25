@@ -39,7 +39,9 @@ button.
     rate and quality.
   - **Fullscreen**: also by double-clicking the video or pressing `F`; it
     shows only the video. `Esc` closes the camera list or info first, then
-    leaves fullscreen, then goes back.
+    leaves fullscreen, then goes back. On Linux, use these to enter and leave
+    fullscreen: the window manager's own fullscreen shortcut isn't reported
+    to the app (a Gio limitation), so the app's layout won't follow it.
 - **Grid**: 1, 4 or 9 cameras live at once (always in SD). Drag a camera's
   name onto another cell to swap them, or click the name to pick another
   camera. Layout and cells are remembered. On a narrow window the grid

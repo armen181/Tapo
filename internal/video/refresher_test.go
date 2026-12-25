@@ -42,7 +42,7 @@ func (f *fakeRefreshFeed) Acquire() {
 	f.logMu.Unlock()
 }
 
-func (f *fakeRefreshFeed) Release() {
+func (f *fakeRefreshFeed) ReleaseNow() {
 	f.mu.Lock()
 	f.released++
 	f.mu.Unlock()

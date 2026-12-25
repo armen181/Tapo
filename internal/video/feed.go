@@ -18,7 +18,11 @@ const (
 	Connecting State = iota
 	Playing
 	Failed
+	Idle // not streaming (never started, or stopped)
 )
+
+// errStopNow cancels a feed that should stop its stream without lingering.
+var errStopNow = errors.New("feed: stop now")
 
 // Availability is what is known about whether the camera can stream.
 type Availability int
@@ -57,7 +61,7 @@ type Feed struct {
 	mu      sync.Mutex
 	refs    int
 	running bool
-	cancel  context.CancelFunc
+	cancel  context.CancelCauseFunc
 	runDone chan struct{}
 	stopGen int
 	frame   *image.RGBA
@@ -91,7 +95,7 @@ func NewFeed(cfg FeedConfig) *Feed {
 	if cfg.thumbs == nil {
 		cfg.thumbs = newThumbStore(cfg.ThumbPath)
 	}
-	return &Feed{cfg: cfg}
+	return &Feed{cfg: cfg, status: Status{State: Idle}}
 }
 
 // Acquire marks the feed as shown; the first Acquire starts it.
@@ -121,6 +125,22 @@ func (f *Feed) Release() {
 		f.stopGen++
 		g := f.stopGen
 		time.AfterFunc(f.cfg.IdleStop, func() { f.idleStop(g) })
+	}
+}
+
+// ReleaseNow is Release for a view that goes away for good (switching camera
+// or quality, a refresher visit): after the last one the stream stops at
+// once instead of lingering for IdleStop and the hub's grace period.
+func (f *Feed) ReleaseNow() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refs == 0 {
+		return
+	}
+	f.refs--
+	if f.refs == 0 && f.running {
+		f.stopGen++
+		f.stopLocked(errStopNow)
 	}
 }
 
@@ -170,7 +190,7 @@ func (f *Feed) Close() {
 	f.mu.Lock()
 	f.closed = true
 	if f.running {
-		f.stopLocked()
+		f.stopLocked(nil)
 	}
 	done := f.runDone
 	f.mu.Unlock()
@@ -191,18 +211,19 @@ func (f *Feed) idleStop(g int) {
 	if g != f.stopGen || f.refs > 0 || !f.running {
 		return
 	}
-	f.stopLocked()
+	f.stopLocked(nil)
 }
 
 func (f *Feed) startLocked() {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	f.cancel, f.running, f.runDone = cancel, true, make(chan struct{})
 	f.status = Status{State: Connecting}
 	go f.run(ctx, f.runDone)
 }
 
-func (f *Feed) stopLocked() {
-	f.cancel()
+// stopLocked cancels the run; cause errStopNow also skips the hub's grace.
+func (f *Feed) stopLocked(cause error) {
+	f.cancel(cause)
 	f.running = false
 }
 
@@ -216,6 +237,15 @@ func (f *Feed) setStatus(s Status) {
 func (f *Feed) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	defer f.saveThumb()
+	defer func() {
+		// Stopped and no newer run started: say so, so nobody shows "Live".
+		f.mu.Lock()
+		if f.runDone == done && !f.running {
+			f.status = Status{State: Idle}
+		}
+		f.mu.Unlock()
+		f.cfg.Invalidate()
+	}()
 	failures := 0
 	for {
 		played, err := f.session(ctx)
@@ -251,7 +281,13 @@ func (f *Feed) session(ctx context.Context) (time.Duration, error) {
 		return 0, errors.New("not signed in")
 	}
 	v := h.Subscribe()
-	defer v.Close()
+	defer func() {
+		if errors.Is(context.Cause(ctx), errStopNow) {
+			v.CloseNow()
+		} else {
+			v.Close()
+		}
+	}()
 	// Start FFmpeg only once the camera sends video: an offline camera
 	// would otherwise spawn and kill a process on every retry.
 	var first []byte

@@ -4,8 +4,11 @@ import (
 	"image/color"
 	"testing"
 
+	"gioui.org/unit"
+
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
 )
 
 func TestInfoRows(t *testing.T) {
@@ -48,4 +51,21 @@ func TestInfo_EscClosesFirst(t *testing.T) {
 	if u.cam.infoOpen || u.Screen() != ScreenCamera {
 		t.Fatalf("info %v screen %v", u.cam.infoOpen, u.Screen())
 	}
+}
+
+func TestInfoBeside(t *testing.T) {
+	for w, want := range map[float32]bool{400: false, 700: false, 999: false, 1000: true, 1600: true} {
+		if got := infoBeside(unit.Dp(w)); got != want {
+			t.Errorf("infoBeside(%v) = %v, want %v", w, got, want)
+		}
+	}
+}
+
+func TestScreens_InfoMedium(t *testing.T) {
+	u, a, feeds := signedInUI(t, 4)
+	f := feeds.feed(a.cams[0].DeviceID)
+	u.OpenCamera(a.cams[0].DeviceID)
+	f.frame, f.status, f.fps = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}, 15
+	u.cam.infoOpen = true
+	shoot(t, u, 800, 600, "camera-info-800")
 }

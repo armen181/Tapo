@@ -35,6 +35,7 @@ type Account interface {
 type Feed interface {
 	Acquire()
 	Release()
+	ReleaseNow()
 	Frame() *image.RGBA
 	Thumbnail() image.Image
 	ThumbTime() time.Time

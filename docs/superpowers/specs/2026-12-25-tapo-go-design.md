@@ -313,8 +313,10 @@ refreshed in the background every 5 minutes.
   movement while playing and come back on movement; they stay while
   connecting or failed. Double-click the video for fullscreen.
 - Fullscreen is immersive: no top bar, no sidebar. `Esc` or the window
-  manager leaves it (the app follows the window's real mode).
-- Info opens a panel (right side on wide windows, bottom sheet on compact)
+  manager leaves it (the app follows the window's real mode where the
+  toolkit reports it: Windows and macOS; Gio doesn't report window-manager
+  fullscreen changes on Linux).
+- Info opens a panel (right side on wide windows, a bottom sheet otherwise)
   with name, model, firmware, hardware version, MAC, device id, IP when known,
   and the live stream's resolution, frame rate and quality.
 - Snapshot only saves a live picture, never overwrites (adds -2, -3 …), goes

@@ -183,6 +183,23 @@ func (v *Viewer) Close() {
 	}
 }
 
+// CloseNow removes the viewer; if it was the last one the stream stops at
+// once, without the grace period (the viewer won't come back soon).
+func (v *Viewer) CloseNow() {
+	h := v.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if v.closed {
+		return
+	}
+	h.endViewerLocked(v, nil)
+	if len(h.viewers) == 0 && h.running {
+		h.graceGen++
+		h.cfg.Logf("%s: last viewer left, stopping stream", h.cfg.Name)
+		h.stopLocked()
+	}
+}
+
 // Err tells why the hub ended this viewer (nil if the viewer closed itself).
 func (v *Viewer) Err() error {
 	v.h.mu.Lock()

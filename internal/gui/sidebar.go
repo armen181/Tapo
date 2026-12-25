@@ -34,7 +34,7 @@ func (u *UI) switchCamera(id string) {
 	if id == u.cameraID || u.screen != ScreenCamera {
 		return
 	}
-	u.releaseCamFeed()
+	u.releaseCamFeedNow()
 	u.cameraID = id
 	u.acquireCamFeed()
 	u.redraw()

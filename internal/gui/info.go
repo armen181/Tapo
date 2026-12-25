@@ -62,7 +62,11 @@ func qualityLabel(q relay.Quality) string {
 	return "SD"
 }
 
-// layoutInfoPanel is the info panel beside the video (medium and wide).
+// infoBeside: the info panel sits beside the video on wide windows; below
+// that it is a bottom sheet, so the video keeps its room.
+func infoBeside(w unit.Dp) bool { return sizeClass(w) == Wide }
+
+// layoutInfoPanel is the info panel beside the video (wide windows).
 func (u *UI) layoutInfoPanel(gtx layout.Context) layout.Dimensions {
 	size := image.Pt(gtx.Dp(infoWidth), gtx.Constraints.Max.Y)
 	gtx.Constraints = layout.Exact(size)
@@ -73,7 +77,7 @@ func (u *UI) layoutInfoPanel(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
-// layoutInfoSheet is the info panel as a bottom sheet (compact).
+// layoutInfoSheet is the info panel as a bottom sheet (compact and medium).
 func (u *UI) layoutInfoSheet(gtx layout.Context) {
 	full := gtx.Constraints.Max
 	c := gtx
