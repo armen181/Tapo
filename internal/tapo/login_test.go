@@ -134,7 +134,7 @@ func TestCheckServerURL(t *testing.T) {
 		"https://n-aps1-wap.i.tplinkcloud.com": true,
 		"http://127.0.0.1:4321":                true, // tests
 		"http://localhost:80":                  true,
-		"http://evil.example.com":              false,
+		"http://evil.invalid":                  false,
 		"ftp://n-wap.i.tplinkcloud.com":        false,
 		"":                                     false,
 	} {
@@ -150,9 +150,9 @@ func TestLogin_RejectsNonHTTPSURL(t *testing.T) {
 		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			account, app := srv.URL, "https://n-aps1-wap.i.tplinkcloud.com"
 			if field == "accountApiUrl" {
-				account = "http://evil.example.com"
+				account = "http://evil.invalid"
 			} else {
-				app = "http://evil.example.com"
+				app = "http://evil.invalid"
 			}
 			switch r.URL.Path {
 			case "/api/v2/account/getAccountStatusAndUrl":

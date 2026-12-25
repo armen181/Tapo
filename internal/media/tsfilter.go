@@ -17,7 +17,6 @@ const noPMTFallback = 600
 // Tapo multiplexes a proprietary data stream (type 0x90) whose packets make
 // ffmpeg's stream probing spin forever.
 type TSFilter struct {
-	esTail       []byte // last video payload bytes, for start codes split across writes
 	esBuf        []byte // scratch for Keyframe
 	videoPID     int
 	pmtPIDs      map[int]bool
@@ -35,18 +34,20 @@ func (f *TSFilter) VideoPID() int { return f.videoPID }
 
 // ResetCarry drops a partial packet left by a closed connection. Learned
 // PIDs are kept: they stay the same across relay sessions.
-func (f *TSFilter) ResetCarry() { f.carry, f.esTail = f.carry[:0], f.esTail[:0] }
+func (f *TSFilter) ResetCarry() { f.carry = f.carry[:0] }
 
 // Keyframe reports whether the video packets in out (whole packets, as
 // Write returns them) carry an H.264 SPS. It looks only at the video
 // stream's payload, past TS and PES headers, and finds a start code split
-// across packets or Write calls. Before the PMT is known it falls back to
+// across packets of out. A start code split across two writes is not
+// reported: the keyframe group would then start mid-frame, so the next
+// keyframe starts it instead. Before the PMT is known it falls back to
 // scanning the raw bytes.
 func (f *TSFilter) Keyframe(out []byte) bool {
 	if f.videoPID == -1 {
 		return ContainsSPS(out)
 	}
-	es := append(f.esBuf[:0], f.esTail...)
+	es := f.esBuf[:0]
 	for o := 0; o+PacketSize <= len(out); o += PacketSize {
 		pkt := out[o : o+PacketSize]
 		if pkt[0] != 0x47 || int(pkt[1]&0x1F)<<8|int(pkt[2]) != f.videoPID || pkt[3]&0x10 == 0 {
@@ -70,7 +71,6 @@ func (f *TSFilter) Keyframe(out []byte) bool {
 		es = append(es, payload...)
 	}
 	found := ContainsSPS(es)
-	f.esTail = append(f.esTail[:0], es[max(0, len(es)-3):]...) // a start code may continue
 	f.esBuf = es[:0]
 	return found
 }

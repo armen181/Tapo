@@ -245,3 +245,15 @@ func TestSignIn_FocusEachShow(t *testing.T) {
 		t.Fatal("not focused after a frame")
 	}
 }
+
+func TestNav_RestoreExpiredPrefillsEmail(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = store.ErrSignedOut // the saved session expired
+	a.lastEmail = "me@x"
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	if u.Screen() != ScreenSignIn || u.signin.email.Text() != "me@x" {
+		t.Fatalf("screen %v email %q: the form should know who was signed in", u.Screen(), u.signin.email.Text())
+	}
+}

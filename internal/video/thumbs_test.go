@@ -115,3 +115,18 @@ func TestFeeds_ClearThumbs(t *testing.T) {
 		t.Fatalf("pictures left on disk: %v", left)
 	}
 }
+
+func TestFeeds_TightensOldPictureModes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "thumbs")
+	_ = os.MkdirAll(dir, 0o755)
+	old := filepath.Join(dir, "D1.jpg")
+	_ = os.WriteFile(old, []byte("x"), 0o644) // saved by an earlier version
+	fs := NewFeeds(hubsByQuality{}, "ffmpeg", dir)
+	defer fs.Close()
+	if st, _ := os.Stat(old); st.Mode().Perm() != 0o600 {
+		t.Fatalf("old picture mode %v, want 0600", st.Mode().Perm())
+	}
+	if st, _ := os.Stat(dir); st.Mode().Perm() != 0o700 {
+		t.Fatalf("picture folder mode %v, want 0700", st.Mode().Perm())
+	}
+}

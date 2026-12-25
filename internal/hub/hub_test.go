@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"tapo-go/internal/tapo"
 	"testing"
 	"time"
 
@@ -538,5 +539,24 @@ func TestHub_PerRunState(t *testing.T) {
 	f.push(key(2), false)
 	if got := recv(t, v2); !bytes.Equal(got, key(2)) {
 		t.Fatalf("run 1's late bytes reached run 2: % x", got)
+	}
+}
+
+func TestManager_NoLiveHubsAfterClose(t *testing.T) {
+	f := newFakeRelay()
+	m := NewManager(func(tapo.Device) *Hub { return New(f.config()) })
+	m.Close()
+	v := m.Hub(tapo.Device{DeviceID: "D1"}).Subscribe()
+	select {
+	case _, ok := <-v.C:
+		if ok {
+			t.Fatal("got data from a closed manager's hub")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("a closed manager handed out a live hub")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if f.count() != 0 {
+		t.Fatalf("%d negotiations after the manager closed", f.count())
 	}
 }

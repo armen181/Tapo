@@ -27,6 +27,7 @@ type fakeAccount struct {
 	email        string
 	cams         []tapo.Device
 	onRefresh    []tapo.Device // cameras that appear at the next Refresh
+	lastEmail    string        // the saved (maybe expired) session's email
 	calls        []string
 }
 
@@ -86,6 +87,12 @@ func (a *fakeAccount) SignOut() error {
 	a.signedIn = false
 	a.mu.Unlock()
 	return a.signOutErr
+}
+
+func (a *fakeAccount) LastEmail() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastEmail
 }
 
 func (a *fakeAccount) Refresh(context.Context) error {

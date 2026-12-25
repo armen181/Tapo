@@ -55,7 +55,7 @@ func (a *app) serve(args []string) error {
 	go func() { errc <- srv.Serve(ln) }()
 
 	bases := displayBases(ln.Addr(), net.InterfaceAddrs)
-	base := bases[len(bases)-1] // the network address when listening on all of them
+	base := primaryBase(bases)
 	suffix := ""
 	if key != "" {
 		suffix = "?key=" + key
@@ -86,6 +86,16 @@ func stopServing(ln net.Listener, closeStreams func(), srv *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+// primaryBase is the URL for the per-camera lines: the first network
+// address when there is one (docker and VPN interfaces usually come after
+// the LAN), else the only one.
+func primaryBase(bases []string) string {
+	if len(bases) > 1 {
+		return bases[1]
+	}
+	return bases[0]
 }
 
 // displayBases are the URLs to print for a listener: its own address, or,

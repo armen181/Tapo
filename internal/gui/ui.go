@@ -30,6 +30,7 @@ type Account interface {
 	SignOut() error
 	Cameras() []tapo.Device
 	Refresh(ctx context.Context) error
+	LastEmail() string // the saved session's email, even if expired (keychain read)
 }
 
 // Feed is one camera's live picture (internal/video.Feed).

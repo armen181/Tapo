@@ -134,6 +134,16 @@ func (a *Account) Refresh(ctx context.Context) error {
 	return nil
 }
 
+// LastEmail is the email of the session saved in the keychain, even an
+// expired one ("" when none): it prefills the sign-in form. It reads the
+// keychain, so call it off the UI goroutine.
+func (a *Account) LastEmail() string {
+	if s, _, err := a.st.LoadSession(); err == nil && s != nil {
+		return s.Username
+	}
+	return ""
+}
+
 // SignOut stops every stream and forgets the saved session.
 func (a *Account) SignOut() error {
 	a.mu.Lock()

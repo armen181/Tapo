@@ -44,7 +44,14 @@ func (u *UI) restore() {
 	u.setScreen(ScreenStarting)
 	u.runAccount(func() func() {
 		err := u.d.Account.Restore(context.Background())
+		email := ""
+		if errors.Is(err, store.ErrSignedOut) {
+			email = u.d.Account.LastEmail() // expired: who was signed in
+		}
 		return func() {
+			if email != "" && u.signin.email.Text() == "" {
+				u.signin.email.SetText(email)
+			}
 			switch {
 			case err == nil:
 				u.offline = offlineState{}

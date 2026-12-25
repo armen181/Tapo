@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -411,6 +412,27 @@ func TestFeed_DecoderCrashMessage(t *testing.T) {
 	eventually(t, 5*time.Second, "playing", playing(f))
 	_ = f.testDecoder().cmd.Process.Kill() // FFmpeg dies mid-stream
 	eventually(t, 5*time.Second, "failed", func() bool { return f.Status().State == Failed })
+	if err := f.Status().Err; err == nil || !strings.Contains(err.Error(), "decoder") {
+		t.Fatalf("error %v, want it to name the video decoder", err)
+	}
+}
+
+// FFmpeg that stops reading but hasn't exited yet: the feed's writer fails
+// first, and the error must still name the decoder (it once said "the
+// camera stream ended", about 1 run in 50 with a real crash).
+func TestFeed_DecoderClosesInput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as FFmpeg")
+	}
+	dead := filepath.Join(t.TempDir(), "ffmpeg")
+	_ = os.WriteFile(dead, []byte("#!/bin/sh\nexec 0<&-\nsleep 2\necho 'decoder blew up' >&2\nexit 1\n"), 0o755)
+	r := &testRelay{mode: "loop"}
+	f, _ := newTestFeed(t, r.hub(t), func(c *FeedConfig) {
+		c.FFmpeg = func() string { return dead }
+		c.Backoff = []time.Duration{10 * time.Second}
+	})
+	f.Acquire()
+	eventually(t, 6*time.Second, "failed", func() bool { return f.Status().State == Failed })
 	if err := f.Status().Err; err == nil || !strings.Contains(err.Error(), "decoder") {
 		t.Fatalf("error %v, want it to name the video decoder", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -175,5 +176,25 @@ func TestTransportErrorHidesToken(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "SECRET-TOKEN-123") || strings.Contains(err.Error(), "token=") {
 		t.Fatalf("error text leaks the token: %v", err)
+	}
+}
+
+func TestPassthrough_RejectsNonHTTPSAppServer(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), LoginBase: srv.URL}
+	d := Device{DeviceID: "D1", AppServerURLV2: "http://evil.invalid"}
+	_, err := c.Passthrough(context.Background(), testSession(srv.URL), d, "getLedStatus", nil)
+	if err == nil || !strings.Contains(err.Error(), "https") {
+		t.Fatalf("passthrough to an http app server: err %v, want a refusal", err)
+	}
+}
+
+func TestIsAuthError(t *testing.T) {
+	for code, want := range map[int]bool{-20651: true, -20675: true, -20676: true, -20677: true, -23003: true, -20571: false, -40401: false, -1: false} {
+		if got := IsAuthError(code); got != want {
+			t.Errorf("IsAuthError(%d) = %v, want %v", code, got, want)
+		}
 	}
 }

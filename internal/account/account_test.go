@@ -182,6 +182,7 @@ type controlledCloud struct {
 	logins   int    // login calls; each gives a new token tok<N>
 	lists    int    // device-list calls
 	expired  string // device list rejects this token as expired
+	failCode int    // device list answers this (non-auth) cloud error
 }
 
 func newControlledCloud(t *testing.T) *controlledCloud {
@@ -200,6 +201,12 @@ func newControlledCloud(t *testing.T) *controlledCloud {
 		case "/api/v2/common/getDeviceListByPage":
 			cc.mu.Lock()
 			cc.lists++
+			if cc.failCode != 0 {
+				code := cc.failCode
+				cc.mu.Unlock()
+				_ = json.NewEncoder(w).Encode(map[string]any{"error_code": code, "msg": "server busy"})
+				return
+			}
 			if tok := r.URL.Query().Get("token"); tok != "" && tok == cc.expired {
 				cc.mu.Unlock()
 				_ = json.NewEncoder(w).Encode(map[string]any{"error_code": -20651, "msg": "Token expired"})
@@ -356,5 +363,38 @@ func TestAccount_RestoreOneDeviceListCall(t *testing.T) {
 	cc.mu.Unlock()
 	if n != 1 {
 		t.Fatalf("Restore fetched the device list %d times, want 1", n)
+	}
+}
+
+func TestAccount_RefreshNoReloginOnOtherErrors(t *testing.T) {
+	cc := newControlledCloud(t)
+	a := cc.account(t, newMem())
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	cc.failCode = -40401 // not an authentication error
+	before := cc.logins
+	cc.mu.Unlock()
+	_ = a.Refresh(context.Background())
+	cc.mu.Lock()
+	after := cc.logins
+	cc.mu.Unlock()
+	if after != before {
+		t.Fatalf("a non-auth cloud error made Refresh log in again (%d → %d logins)", before, after)
+	}
+}
+
+func TestAccount_LastEmail(t *testing.T) {
+	cc := newControlledCloud(t)
+	kr := newMem()
+	if got := cc.account(t, kr).LastEmail(); got != "" {
+		t.Fatalf("nothing saved: LastEmail %q", got)
+	}
+	if err := cc.account(t, kr).SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := cc.account(t, kr).LastEmail(); got != "me@x" { // a fresh start, not signed in
+		t.Fatalf("LastEmail %q, want the saved account's", got)
 	}
 }

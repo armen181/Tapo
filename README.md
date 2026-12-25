@@ -50,6 +50,10 @@ button.
   stream that stalls (a slow connection at the camera) shows "Connecting…"
   over its last picture until it picks up again.
 - Your sign-in is kept in the system keychain (see below), shared with the CLI.
+  Signing out also deletes the saved camera pictures.
+- Picture refreshing pauses while the window is minimised (Windows, Wayland;
+  on X11 the toolkit keeps drawing a minimised window, so it continues).
+- The app only talks to Tapo cloud servers over https.
 
 Settings live in your config folder (`tapo-go/settings.json`), thumbnails in
 your cache folder. `TAPO_DEBUG=1` logs relay activity to the terminal.

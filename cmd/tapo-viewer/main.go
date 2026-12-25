@@ -70,6 +70,14 @@ func main() {
 	app.Main()
 }
 
+// The GUI finds these optional methods by type assertion: make sure the
+// values it gets keep them (sign-out deletes pictures; the refresher
+// pauses while the window isn't drawn).
+var (
+	_ interface{ ClearThumbs() }          = feedsAdapter{}
+	_ interface{ SetActive(func() bool) } = (*video.Refresher)(nil)
+)
+
 // feedsAdapter makes *video.Feeds satisfy gui.Feeds.
 type feedsAdapter struct{ *video.Feeds }
 

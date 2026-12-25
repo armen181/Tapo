@@ -97,3 +97,13 @@ func IsOffline(err error) bool {
 	var e *APIError
 	return errors.As(err, &e) && e.Code == CodeDeviceOffline
 }
+
+// IsAuthError reports a cloud error code that means the session is no
+// longer valid (sign in again); the Tapo app's CloudException list.
+func IsAuthError(code int) bool {
+	switch code {
+	case -23029, -23003, -20684, -20681, -20677, -20676, -20675, -20661, -20651, -20615, -20607, -20004, -10306:
+		return true
+	}
+	return false
+}

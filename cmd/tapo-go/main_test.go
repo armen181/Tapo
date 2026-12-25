@@ -233,3 +233,13 @@ func TestDisplayBases(t *testing.T) {
 		t.Fatalf("specific address: %v", got)
 	}
 }
+
+func TestPrimaryBase(t *testing.T) {
+	bases := []string{"http://127.0.0.1:8080", "http://192.168.1.20:8080", "http://172.17.0.1:8080"}
+	if got := primaryBase(bases); got != "http://192.168.1.20:8080" {
+		t.Fatalf("camera URLs use %s, want the first network address (docker/VPN come later)", got)
+	}
+	if got := primaryBase(bases[:1]); got != "http://127.0.0.1:8080" {
+		t.Fatalf("loopback only: %s", got)
+	}
+}

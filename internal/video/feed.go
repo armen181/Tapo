@@ -314,13 +314,14 @@ func (f *Feed) session(ctx context.Context, run chan struct{}) (time.Duration, e
 	f.mu.Unlock()
 
 	hubEnded := make(chan struct{})
+	var writeErr error // why the writer stopped; set before hubEnded closes
 	go func() {
 		defer close(hubEnded)
-		if dec.Write(first) != nil {
+		if writeErr = dec.Write(first); writeErr != nil {
 			return
 		}
 		for chunk := range v.C {
-			if dec.Write(chunk) != nil {
+			if writeErr = dec.Write(chunk); writeErr != nil {
 				return
 			}
 		}
@@ -343,6 +344,17 @@ func (f *Feed) session(ctx context.Context, run chan struct{}) (time.Duration, e
 		case <-ctx.Done():
 			return played(), ctx.Err()
 		case <-hubEnded:
+			if writeErr != nil { // FFmpeg stopped reading: it is the decoder that ended
+				select {
+				case <-dec.Done():
+				case <-ctx.Done():
+					return played(), ctx.Err()
+				}
+				if err := dec.Err(); err != nil {
+					return played(), fmt.Errorf("video decoder stopped: %w", err)
+				}
+				return played(), fmt.Errorf("video decoder stopped: %w", writeErr)
+			}
 			if err := v.Err(); err != nil {
 				return played(), err // e.g. the hub gave up: camera offline
 			}

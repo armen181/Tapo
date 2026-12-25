@@ -29,6 +29,7 @@ type Feeds struct {
 
 // NewFeeds returns an empty registry. Thumbnails go to thumbDir/<id>.jpg.
 func NewFeeds(src HubSource, ffmpeg, thumbDir string) *Feeds {
+	tightenModes(thumbDir)
 	return &Feeds{src: src, ffmpeg: ffmpeg, thumbDir: thumbDir, feeds: map[string]*Feed{}, thumbs: map[string]*thumbStore{}}
 }
 
@@ -122,4 +123,20 @@ func (fs *Feeds) Close() {
 		go func() { defer wg.Done(); f.Close() }()
 	}
 	wg.Wait()
+}
+
+// tightenModes makes pictures saved by earlier versions (0644 in a 0755
+// folder) private like new ones.
+func tightenModes(dir string) {
+	if dir == "" {
+		return
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return
+	}
+	_ = os.Chmod(dir, 0o700)
+	files, _ := filepath.Glob(filepath.Join(dir, "*.jpg"))
+	for _, f := range files {
+		_ = os.Chmod(f, 0o600)
+	}
 }

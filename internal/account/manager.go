@@ -47,8 +47,8 @@ func renewing[T any](k *store.Keeper, negotiate func(context.Context, *tapo.Sess
 		s := k.Session()
 		info, err := negotiate(ctx, s)
 		var apiErr *tapo.APIError
-		if !errors.As(err, &apiErr) {
-			return info, err
+		if !errors.As(err, &apiErr) || !tapo.IsAuthError(apiErr.Code) {
+			return info, err // not a session problem: renewing won't help
 		}
 		fresh, rerr := k.Renew(ctx, s)
 		if rerr != nil {

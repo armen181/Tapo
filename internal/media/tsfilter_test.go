@@ -187,11 +187,14 @@ func TestKeyframe_PESAware(t *testing.T) {
 		t.Fatal("an SPS start code split across two TS packets wasn't found")
 	}
 
+	// Split across two writes: reporting it on the second would start the
+	// hub's keyframe group mid-frame (its first packet is in the first
+	// write), so it is left to the next keyframe.
 	g := NewTSFilter()
 	g.Write(tables())
 	c1, c2 := g.Write(mt.Packet(videoPID, true, p1)), g.Write(mt.Packet(videoPID, false, p2))
-	if g.Keyframe(c1) || !g.Keyframe(c2) {
-		t.Fatal("an SPS split across two Write calls wasn't found in the second")
+	if g.Keyframe(c1) || g.Keyframe(c2) {
+		t.Fatal("an SPS split across two writes was reported (the group would start mid-frame)")
 	}
 
 	af := mt.Packet(videoPID, false, nil)

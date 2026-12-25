@@ -35,7 +35,7 @@ dist:
 # `go build -o dist/tapo-viewer ./cmd/tapo-viewer`.
 gui:
 	@mkdir -p dist
-	go build -tags novulkan -trimpath -ldflags="-s -w" -o dist/tapo-viewer-linux-amd64 ./cmd/tapo-viewer
+	go build -tags novulkan -trimpath -ldflags="-s -w" -o dist/tapo-viewer-linux-$$(go env GOARCH) ./cmd/tapo-viewer
 
 gui-windows:
 	@mkdir -p dist
