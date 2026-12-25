@@ -132,6 +132,9 @@ func newTheme() *material.Theme {
 
 // text is a label in one of the type styles.
 func (u *UI) text(ts TypeStyle, c color.NRGBA, s string) material.LabelStyle {
+	if u.recordTexts {
+		u.lastTexts = append(u.lastTexts, s)
+	}
 	l := material.Label(u.th, ts.Size, s)
 	l.Color = c
 	l.Font.Weight = ts.Weight

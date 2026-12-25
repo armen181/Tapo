@@ -554,7 +554,7 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool) layou
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.snapBox(gtx, e, pw, ph) }),
 					layout.Rigid(layout.Spacer{Width: gap3}.Layout),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,

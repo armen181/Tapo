@@ -166,6 +166,7 @@ func (s *Segmented) size(n int) {
 // segmented draws the choices with sel selected; it returns the index the
 // user picked (click or arrow keys), or -1.
 func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons []*widget.Icon, sel int) (layout.Dimensions, int) {
+	gtx.Constraints.Min = image.Point{} // as wide as its choices
 	s.size(len(labels))
 	picked := u.choiceKeys(gtx, s.btns, sel)
 	for i := range s.btns {
@@ -257,7 +258,7 @@ func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc stri
 		dims := layout.Inset{Left: gap4, Right: gap4, Top: gap2, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.switchText(gtx, title, desc, tc, dc) })
+					return vcenter(gtx, func(gtx layout.Context) layout.Dimensions { return u.switchText(gtx, title, desc, tc, dc) })
 				}),
 				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.drawSwitch(gtx, on, gtx.Enabled()) }),

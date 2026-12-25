@@ -557,7 +557,7 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 						d := u.cellName(gtx, i)
 						u.menuAnchor(gtx, &g.head[i], d.Size)
 						return d

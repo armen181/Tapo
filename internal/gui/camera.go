@@ -360,5 +360,8 @@ func (u *UI) cameraQuality(id string) relay.Quality {
 	if q := u.d.Settings.Quality[id]; q != "" {
 		return relay.Quality(q)
 	}
+	if u.d.Settings.DefQuality == "VGA" { // Settings: quality for new cameras
+		return relay.QualitySD
+	}
 	return relay.QualityHD
 }

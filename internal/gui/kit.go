@@ -209,6 +209,22 @@ func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *widget.Icon, t
 	return dims
 }
 
+// vcenter lays w out at its natural height, centred vertically within
+// the minimum height, at the left. (layout.W keeps the minimum height for
+// the child, so a label would stretch and sit at the top instead.)
+func vcenter(gtx layout.Context, w layout.Widget) layout.Dimensions {
+	mn := gtx.Constraints.Min
+	gtx.Constraints.Min = image.Point{}
+	m := op.Record(gtx.Ops)
+	d := w(gtx)
+	c := m.Stop()
+	sz := image.Pt(max(d.Size.X, mn.X), max(d.Size.Y, mn.Y))
+	off := op.Offset(image.Pt(0, (sz.Y-d.Size.Y)/2)).Push(gtx.Ops)
+	c.Add(gtx.Ops)
+	off.Pop()
+	return layout.Dimensions{Size: sz, Baseline: d.Baseline + (sz.Y-d.Size.Y)/2}
+}
+
 // semanticButton labels a clickable area for assistive technology.
 func semanticButton(gtx layout.Context, label string) {
 	semantic.Button.Add(gtx.Ops)
@@ -246,6 +262,7 @@ func (u *UI) beginInput(gtx layout.Context) {
 	u.pressedThisFrame = false
 	u.ringTag = nil
 	u.typing, u.typingNext = u.typingNext, false
+	u.lastTexts = u.lastTexts[:0]
 	u.tip.shown = false
 	if u.refocus != nil {
 		gtx.Execute(key.FocusCmd{Tag: u.refocus})

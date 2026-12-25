@@ -109,6 +109,9 @@ type UI struct {
 	contentOrigin image.Point       // where the screen's content starts in the window, last frame
 	frameNo       int               // frames drawn (pictures remember when they were last drawn)
 	recent        recentView
+	set           settingsView
+	recordTexts   bool     // tests: keep every text drawn in lastTexts
+	lastTexts     []string // the texts drawn last frame (when recordTexts)
 	live          liveView
 	tileRows      int     // list rows before the first row of tiles
 	title         string  // the window title set last
@@ -176,6 +179,7 @@ func NewUI(d Deps) *UI {
 	u.initCamera()
 	u.initGrid()
 	u.initEvents()
+	u.initSettings()
 	return u
 }
 

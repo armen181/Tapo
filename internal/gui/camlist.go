@@ -102,7 +102,7 @@ func (u *UI) camListRow(gtx layout.Context, d tapo.Device) layout.Dimensions {
 	}
 	return u.listRow(gtx, btn, current, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.Y = gtx.Dp(56)
-		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions { // centred in the 56 dp row
+		return vcenter(gtx, func(gtx layout.Context) layout.Dimensions { // centred in the 56 dp row
 			return layout.Inset{Left: gap2, Right: gap2, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {

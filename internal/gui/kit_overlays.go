@@ -164,7 +164,7 @@ func (u *UI) menuRow(gtx layout.Context, i int) layout.Dimensions {
 				}),
 				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.W.Layout(gtx, u.text(tsBody, fg, it.Label).Layout) // centred in the row
+					return vcenter(gtx, u.text(tsBody, fg, it.Label).Layout) // centred in the row
 				}),
 			)
 		})
