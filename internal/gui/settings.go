@@ -12,6 +12,7 @@ type Settings struct {
 	GridLayout int               `json:"gridLayout"`        // 1, 4 or 9 cells
 	Quality    map[string]string `json:"quality,omitempty"` // device id → "HD" / "VGA"
 	Vol        *float64          `json:"volume,omitempty"`  // listening volume 0..1 (nil: full)
+	Alerts     map[string]bool   `json:"alerts,omitempty"`  // device id → false when alerts are off
 
 	path string
 }
@@ -38,6 +39,25 @@ func LoadSettings(path string) *Settings {
 	return s
 }
 
+// AlertOn reports whether a camera's events raise desktop alerts (on
+// unless turned off).
+func (s *Settings) AlertOn(id string) bool {
+	on, set := s.Alerts[id]
+	return !set || on
+}
+
+// SetAlert turns a camera's desktop alerts on or off.
+func (s *Settings) SetAlert(id string, on bool) {
+	if s.Alerts == nil {
+		s.Alerts = map[string]bool{}
+	}
+	if on {
+		delete(s.Alerts, id)
+	} else {
+		s.Alerts[id] = false
+	}
+}
+
 // Volume is the listening volume (full until changed).
 func (s *Settings) Volume() float64 {
 	if s.Vol == nil {
@@ -60,6 +80,10 @@ func (s *Settings) clone() Settings {
 	c.Quality = make(map[string]string, len(s.Quality))
 	for k, v := range s.Quality {
 		c.Quality[k] = v
+	}
+	c.Alerts = make(map[string]bool, len(s.Alerts))
+	for k, v := range s.Alerts {
+		c.Alerts[k] = v
 	}
 	return c
 }

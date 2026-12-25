@@ -56,6 +56,7 @@ type ctlState struct {
 	presets   []camctl.Preset
 
 	led, privacy, motion widget.Clickable
+	alerts               widget.Clickable // the app's own switch, not the camera's
 	sens, night          [3]widget.Clickable
 	restart, retry       widget.Clickable
 	yes, no              widget.Clickable // restart dialog
@@ -248,6 +249,9 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	if c.restart.Clicked(gtx) {
 		u.askRestart()
 	}
+	if c.alerts.Clicked(gtx) {
+		u.toggleAlerts()
+	}
 	if c.retry.Clicked(gtx) {
 		u.loadControls()
 	}
@@ -299,6 +303,11 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	if st.Known["night"] {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return u.choiceRow(gtx, "Night vision", []string{"Auto", "On", "Off"}, nightModes, st.Night, c.night[:])
+		})
+	}
+	if u.d.Alerts != nil {
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return u.switchRow(gtx, &c.alerts, "Desktop alerts", "Notify me about this camera's events", u.d.Settings.AlertOn(u.cameraID))
 		})
 	}
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {

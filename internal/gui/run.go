@@ -2,6 +2,7 @@ package gui
 
 import (
 	"gioui.org/app"
+	"gioui.org/io/system"
 	"gioui.org/op"
 	"gioui.org/unit"
 )
@@ -19,6 +20,9 @@ func Run(d Deps) error {
 				w.Option(app.Windowed.Option())
 			}
 		}
+	}
+	if d.Raise == nil {
+		d.Raise = func() { w.Perform(system.ActionRaise) }
 	}
 	u := NewUI(d)
 	u.invalidate = w.Invalidate

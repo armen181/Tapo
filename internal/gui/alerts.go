@@ -1,0 +1,103 @@
+package gui
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"tapo-go/internal/tapo"
+)
+
+// Alerts reports new events while signed in (internal/events.Poller).
+type Alerts interface {
+	Start(onNew func([]tapo.Event))
+	Stop()
+}
+
+// startAlerts begins watching for new events (signed in).
+func (u *UI) startAlerts() {
+	if u.d.Alerts == nil || u.alertsOn {
+		return
+	}
+	u.alertsOn = true
+	u.d.Alerts.Start(func(evs []tapo.Event) {
+		u.post(func() { u.handleNewEvents(evs) })
+	})
+}
+
+// stopAlerts ends watching (signing out).
+func (u *UI) stopAlerts() {
+	if u.d.Alerts == nil || !u.alertsOn {
+		return
+	}
+	u.alertsOn = false
+	a := u.d.Alerts
+	u.run(func() func() { a.Stop(); return nil }) // Stop waits for a poll in flight
+}
+
+// handleNewEvents counts new events of cameras with alerts on and shows
+// one notification for them.
+func (u *UI) handleNewEvents(evs []tapo.Event) {
+	var mine []tapo.Event
+	for _, e := range evs {
+		if u.d.Settings.AlertOn(e.DeviceID) {
+			mine = append(mine, e)
+		}
+	}
+	if len(mine) == 0 {
+		return
+	}
+	if u.screen == ScreenEvents {
+		u.reloadEvents() // they show up in the list
+	} else {
+		u.newEvents += len(mine)
+	}
+	notify := u.d.Notify
+	if notify == nil {
+		return
+	}
+	title, body := alertText(mine)
+	open := func() { u.ShowEvents() }
+	if len(mine) == 1 {
+		e := mine[0]
+		open = func() { u.OpenEvent(e) }
+	}
+	onClick := func() {
+		u.post(func() {
+			if u.d.Raise != nil {
+				u.d.Raise()
+			}
+			open()
+		})
+	}
+	u.run(func() func() {
+		_ = notify(title, body, onClick) // no notification tool: the badge still counts
+		return nil
+	})
+}
+
+// alertText is the notification for new events.
+func alertText(evs []tapo.Event) (title, body string) {
+	if len(evs) == 1 {
+		e := evs[0]
+		return tapo.KindLabel(e.Kinds) + " at " + e.Camera, e.Time.Format("15:04")
+	}
+	seen := map[string]bool{}
+	var cams []string
+	for _, e := range evs {
+		if !seen[e.Camera] {
+			seen[e.Camera] = true
+			cams = append(cams, e.Camera)
+		}
+	}
+	sort.Strings(cams)
+	return fmt.Sprintf("%d new events", len(evs)), strings.Join(cams, ", ")
+}
+
+// toggleAlerts switches this camera's desktop alerts (an app setting).
+func (u *UI) toggleAlerts() {
+	id := u.cameraID
+	u.d.Settings.SetAlert(id, !u.d.Settings.AlertOn(id))
+	u.saveSettings()
+	u.redraw()
+}

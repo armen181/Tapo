@@ -59,6 +59,7 @@ func (u *UI) restore() {
 				u.offline = offlineState{}
 				u.lastList = u.d.Now()
 				u.setScreen(ScreenCameras)
+				u.startAlerts()
 			case errors.Is(err, account.ErrOffline):
 				u.offline.attempt++
 				u.offline.err = err
@@ -95,6 +96,7 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 			}
 			u.lastList = u.d.Now()
 			u.setScreen(ScreenCameras)
+			u.startAlerts()
 		}
 	})
 }
@@ -102,6 +104,8 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 // SignOut returns to the sign-in screen at once and signs out behind it.
 func (u *UI) SignOut() {
 	u.bar.menuOpen = false
+	u.stopAlerts()
+	u.newEvents = 0
 	if email := u.d.Account.Status().Email; email != "" {
 		u.signin.email.SetText(email) // most likely the account signing in again
 	}

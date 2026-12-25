@@ -8,7 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
+	"tapo-go/internal/events"
+	"tapo-go/internal/notify"
 	"time"
 
 	"gioui.org/app"
@@ -41,6 +44,7 @@ func main() {
 	client := tapo.NewClient()
 	acc := account.New(client, store.New(), account.ManagerOptions{HTTP: client.HTTP, Logf: logf})
 	var invalidate atomic.Pointer[func()] // the window's redraw, once it exists
+	notifier := notify.Default()
 	feeds := video.NewFeeds(acc, ffmpeg, filepath.Join(userDir(os.UserCacheDir), "tapo-go", "thumbs"))
 	refresher := video.NewRefresher(func(d tapo.Device) video.RefreshFeed { return feeds.Get(d, relay.QualitySD) },
 		10*time.Minute, 20*time.Second, time.Now)
@@ -67,6 +71,10 @@ func main() {
 				return e
 			}
 			return nil // not a typed nil
+		},
+		Alerts: &alerts{acc: acc},
+		Notify: func(title, body string, onClick func()) error {
+			return notifier.Show(title, body, onClick)
 		},
 		NewClip: func(e tapo.Event) gui.Clip {
 			k := acc.Keeper()
@@ -124,4 +132,34 @@ func userDir(f func() (string, error)) string {
 func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()
+}
+
+// alerts runs the event poller of the signed-in account (gui.Alerts).
+type alerts struct {
+	acc *account.Account
+	mu  sync.Mutex
+	p   *events.Poller
+}
+
+func (a *alerts) Start(onNew func([]tapo.Event)) {
+	a.Stop()
+	ev := a.acc.Events()
+	if ev == nil {
+		return
+	}
+	p := ev.Poller(30*time.Second, onNew)
+	p.Start()
+	a.mu.Lock()
+	a.p = p
+	a.mu.Unlock()
+}
+
+func (a *alerts) Stop() {
+	a.mu.Lock()
+	p := a.p
+	a.p = nil
+	a.mu.Unlock()
+	if p != nil {
+		p.Stop()
+	}
 }

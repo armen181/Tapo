@@ -62,11 +62,14 @@ type Deps struct {
 	Fullscreen    func(on bool)
 	SetInvalidate func(func())
 	Now           func() time.Time
-	Refresher     Refresher               // keeps camera pictures fresh; may be nil
-	Controls      func() Controls         // the camera control client (nil when signed out); may be nil
-	Listen        Listen                  // plays a camera\'s audio; may be nil
-	Events        func() Events           // cloud events (nil when signed out); may be nil
-	NewClip       func(e tapo.Event) Clip // a player for an event\'s clip; may be nil
+	Refresher     Refresher                                      // keeps camera pictures fresh; may be nil
+	Controls      func() Controls                                // the camera control client (nil when signed out); may be nil
+	Listen        Listen                                         // plays a camera's audio; may be nil
+	Events        func() Events                                  // cloud events (nil when signed out); may be nil
+	NewClip       func(e tapo.Event) Clip                        // a player for an event's clip; may be nil
+	Alerts        Alerts                                         // new events while signed in; may be nil
+	Notify        func(title, body string, onClick func()) error // a desktop notification; may be nil
+	Raise         func()                                         // brings the window to the front; may be nil
 }
 
 // Refresher refreshes stale camera pictures in the background
@@ -103,7 +106,8 @@ type UI struct {
 	offline    offlineState
 	evs        eventsView
 	ev         eventView
-	newEvents  int // events since the Events screen was last opened
+	newEvents  int  // events since the Events screen was last opened
+	alertsOn   bool // the alert poller runs
 	camFeed    Feed
 	camList    widget.List
 	cards      map[string]*widget.Clickable
