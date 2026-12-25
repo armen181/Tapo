@@ -4,12 +4,14 @@
 package camctl
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"sync"
+	"time"
 
 	"tapo-go/internal/tapo"
 )
@@ -34,8 +36,9 @@ type Controls struct {
 	c Cloud
 	k Keeper
 
-	mu   sync.Mutex
-	urls map[string]string // device id → thing URL
+	mu      sync.Mutex
+	urls    map[string]string    // device id → thing URL
+	missing map[string]time.Time // cameras not on the platform, when last looked up
 }
 
 // New returns controls for the account behind k.
@@ -264,48 +267,64 @@ func (c *Controls) do(ctx context.Context, d tapo.Device, r req) error {
 	return nil
 }
 
-// call sends reqs to the camera, renewing an expired session once.
+// call sends reqs to the camera, renewing an expired session once (also
+// when finding the camera's command URL needs the things list).
 func (c *Controls) call(ctx context.Context, d tapo.Device, reqs ...req) ([]tapo.CameraResponse, error) {
-	u, err := c.thingURL(ctx, d.DeviceID)
+	for attempt := 0; ; attempt++ {
+		s := c.k.Session()
+		res, err := c.callWith(ctx, s, d, reqs)
+		var apiErr *tapo.APIError
+		if attempt == 0 && errors.As(err, &apiErr) && tapo.IsAuthError(apiErr.Code) {
+			if _, rerr := c.k.Renew(ctx, s); rerr != nil {
+				return nil, fmt.Errorf("%w; renewing the session failed: %v", err, rerr)
+			}
+			continue
+		}
+		return res, err
+	}
+}
+
+func (c *Controls) callWith(ctx context.Context, s *tapo.Session, d tapo.Device, reqs []req) ([]tapo.CameraResponse, error) {
+	u, err := c.thingURL(ctx, s, d.DeviceID)
 	if err != nil {
 		return nil, err
 	}
-	s := c.k.Session()
-	res, err := c.c.CameraCall(ctx, s, u, d.DeviceID, reqs...)
-	var apiErr *tapo.APIError
-	if errors.As(err, &apiErr) && tapo.IsAuthError(apiErr.Code) {
-		fresh, rerr := c.k.Renew(ctx, s)
-		if rerr != nil {
-			return nil, fmt.Errorf("%w; renewing the session failed: %v", err, rerr)
-		}
-		return c.c.CameraCall(ctx, fresh, u, d.DeviceID, reqs...)
-	}
-	return res, err
+	return c.c.CameraCall(ctx, s, u, d.DeviceID, reqs...)
 }
 
-// thingURL finds the camera's command URL, loading the things list once
-// (and once more for a camera it doesn't know yet).
-func (c *Controls) thingURL(ctx context.Context, id string) (string, error) {
+// missingFor is how long an unknown camera isn't looked up again.
+const missingFor = 5 * time.Minute
+
+// thingURL finds the camera's command URL, loading the things list once,
+// and again (at most every 5 minutes) for a camera it doesn't know.
+func (c *Controls) thingURL(ctx context.Context, s *tapo.Session, id string) (string, error) {
 	c.mu.Lock()
 	u, ok := c.urls[id]
+	missed, wasMissing := c.missing[id]
 	c.mu.Unlock()
 	if ok {
 		return u, nil
 	}
-	if err := c.load(ctx); err != nil { // first use, or a camera added since
-		return "", err
+	if !wasMissing || time.Since(missed) > missingFor {
+		if err := c.load(ctx, s); err != nil {
+			return "", err
+		}
 	}
 	c.mu.Lock()
-	u, ok = c.urls[id]
-	c.mu.Unlock()
-	if !ok {
-		return "", fmt.Errorf("camctl: camera %s is not on the IoT platform", id)
+	defer c.mu.Unlock()
+	if u, ok = c.urls[id]; ok {
+		return u, nil
 	}
-	return u, nil
+	if c.missing == nil {
+		c.missing = map[string]time.Time{}
+	}
+	if !wasMissing || time.Since(missed) > missingFor {
+		c.missing[id] = time.Now()
+	}
+	return "", fmt.Errorf("camctl: camera %s is not on the IoT platform", id)
 }
 
-func (c *Controls) load(ctx context.Context) error {
-	s := c.k.Session()
+func (c *Controls) load(ctx context.Context, s *tapo.Session) error {
 	svc, err := c.c.ServiceURLs(ctx, s, iotService)
 	if err != nil {
 		return err
@@ -320,7 +339,9 @@ func (c *Controls) load(ctx context.Context) error {
 	}
 	urls := map[string]string{}
 	for _, t := range things {
-		urls[t.ID] = t.URL
+		if u := cmp.Or(t.URL, t.URL1); u != "" {
+			urls[t.ID] = u
+		}
 	}
 	c.mu.Lock()
 	c.urls = urls

@@ -3,6 +3,7 @@ package audio
 import (
 	"bytes"
 	"context"
+	"io"
 	"sync"
 	"testing"
 	"time"
@@ -28,9 +29,18 @@ type up struct{ done chan struct{} }
 
 func (u *up) Done() <-chan struct{} { return u.done }
 func (u *up) Err() error            { return nil }
-func (u *up) Close() error          { select { case <-u.done: default: close(u.done) }; return nil }
+func (u *up) Close() error {
+	select {
+	case <-u.done:
+	default:
+		close(u.done)
+	}
+	return nil
+}
 
-func audioHub(t *testing.T) *hub.Hub {
+func audioHub(t *testing.T) *hub.Hub { return audioHubGrace(t, 50*time.Millisecond) }
+
+func audioHubGrace(t *testing.T, grace time.Duration) *hub.Hub {
 	ts := bytes.Join([][]byte{mt.PAT(0x1000), mt.PMT(0x1000, mt.Stream{Type: 0x1B, PID: 0x44}, mt.Stream{Type: 0x91, PID: 0x45}),
 		mt.PESPackets(0x45, 0xC0, bytes.Repeat([]byte{0x80}, 320))}, nil)
 	h := hub.New(hub.Config{
@@ -52,7 +62,7 @@ func audioHub(t *testing.T) *hub.Hub {
 			}()
 			return u, nil
 		},
-		Grace: 50 * time.Millisecond,
+		Grace: grace,
 	})
 	t.Cleanup(h.Close)
 	return h
@@ -92,5 +102,40 @@ func TestListener_NoHub(t *testing.T) {
 	l := NewListener(func(tapo.Device, relay.Quality) *hub.Hub { return nil }, &fakeOut{})
 	if err := l.Start(tapo.Device{DeviceID: "D1"}, relay.QualityHD); err == nil {
 		t.Fatal("started without a stream")
+	}
+}
+
+func TestListener_StopIsImmediate(t *testing.T) {
+	h := audioHubGrace(t, 10*time.Second)
+	l := NewListener(func(tapo.Device, relay.Quality) *hub.Hub { return h }, &fakeOut{})
+	if err := l.Start(tapo.Device{DeviceID: "D1"}, relay.QualityHD); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	l.Stop()
+	if h.Running() {
+		t.Fatal("the stream waits out its grace after the listener stopped (the old stream competes with the next)")
+	}
+}
+
+func TestListener_InactiveWhenStreamEnds(t *testing.T) {
+	h := audioHub(t)
+	l := NewListener(func(tapo.Device, relay.Quality) *hub.Hub { return h }, &fakeOut{})
+	_ = l.Start(tapo.Device{DeviceID: "D1"}, relay.QualityHD)
+	h.Close() // the stream gave up
+	deadline := time.Now().Add(time.Second)
+	for l.Active() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if l.Active() {
+		t.Fatal("still active after the stream ended")
+	}
+}
+
+func TestStream_CloseEndsReading(t *testing.T) {
+	s := NewStream()
+	s.Close()
+	if _, err := s.Read(make([]byte, 64)); err != io.EOF {
+		t.Fatalf("Read after Close: %v, want io.EOF (the mixer drops the stream)", err)
 	}
 }

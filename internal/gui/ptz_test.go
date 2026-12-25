@@ -59,6 +59,7 @@ func TestPTZ_HoldRepeatsAndStops(t *testing.T) {
 	u, _, _, ctl, c := ptzUI(t)
 	for i := 0; i < 11; i++ { // held for 1 s, one frame every 100 ms
 		u.ptzUpdate(dirUp, true)
+		u.Drain() // each frame applies the answers that came back
 		c.advance(100 * time.Millisecond)
 	}
 	u.Drain()

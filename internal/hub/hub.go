@@ -135,6 +135,22 @@ func (a *AudioViewer) Close() {
 	}
 }
 
+// CloseNow removes the listener; if nobody else watches, the stream stops
+// at once (no grace).
+func (a *AudioViewer) CloseNow() {
+	h := a.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if a.closed {
+		return
+	}
+	h.endAudioLocked(a)
+	if h.watchers() == 0 && h.running {
+		h.graceGen++
+		h.stopLocked()
+	}
+}
+
 func (h *Hub) endAudioLocked(a *AudioViewer) {
 	if a.closed {
 		return

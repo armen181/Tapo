@@ -39,6 +39,7 @@ type Thing struct {
 	ID     string `json:"thingName"` // the device id
 	Model  string `json:"model"`
 	URL    string `json:"appServerUrlV2"` // where its commands go
+	URL1   string `json:"appServerUrl"`   // older field, used when URL is empty
 	Status int    `json:"status"`         // 1 online
 }
 

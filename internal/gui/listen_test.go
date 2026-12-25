@@ -27,6 +27,11 @@ func (l *fakeListen) Stop() {
 	l.calls = append(l.calls, "stop")
 }
 func (l *fakeListen) SetVolume(v float64) { l.mu.Lock(); l.volume = v; l.mu.Unlock() }
+func (l *fakeListen) Active() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.calls) > 0 && l.calls[len(l.calls)-1] != "stop"
+}
 func (l *fakeListen) log() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()

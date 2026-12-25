@@ -219,3 +219,21 @@ func TestCamctl_NoRenewOnOtherError(t *testing.T) {
 		t.Fatalf("err %v renewed %d", err, k.renewed)
 	}
 }
+
+func TestCamctl_UnknownCameraNotReloadedEveryCall(t *testing.T) {
+	ctl, c, _ := setup()
+	for i := 0; i < 5; i++ {
+		_ = ctl.SetLED(context.Background(), tapo.Device{DeviceID: "GONE"}, true)
+	}
+	if c.things > 2 {
+		t.Fatalf("%d things lists for one unknown camera, want at most 2", c.things)
+	}
+}
+
+func TestCamctl_FallbackAppServerURL(t *testing.T) {
+	ctl, c, _ := setup()
+	c.thingList = []tapo.Thing{{ID: "D1", URL1: "https://thing.example"}} // no appServerUrlV2
+	if err := ctl.SetLED(context.Background(), cam, true); err != nil {
+		t.Fatalf("thing without appServerUrlV2: %v", err)
+	}
+}

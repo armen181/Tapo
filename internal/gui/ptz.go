@@ -12,7 +12,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -41,6 +40,7 @@ type ptzState struct {
 	presets []widget.Clickable
 	add     widget.Clickable
 	tail    chan struct{} // pan/tilt commands run in order
+	moving  bool          // a move is on its way: the next waits (no backlog)
 }
 
 func dirStep(dir int) (dx, dy int) {
@@ -61,21 +61,50 @@ func (u *UI) ptzVisible() bool {
 }
 
 // ptzCall sends a pan/tilt command; commands run one after another so a
-// stop never overtakes the moves before it.
-func (u *UI) ptzCall(what string, call func(context.Context, Controls, tapo.Device) error) {
+// stop never overtakes the moves before it. done runs on the UI goroutine.
+func (u *UI) ptzCall(what string, call func(context.Context, Controls, tapo.Device) error, done func()) {
 	ctl := u.controls()
 	d, ok := u.device(u.cameraID)
 	if ctl == nil || !ok {
+		if done != nil {
+			done()
+		}
 		return
 	}
 	u.runChained(&u.cam.ptz.tail, func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), ctlTimeout)
 		defer cancel()
-		if err := call(ctx, ctl, d); err != nil {
-			return func() { u.toastFor("Couldn't "+what+": "+friendly(err), 3*time.Second) }
+		err := call(ctx, ctl, d)
+		return func() {
+			if done != nil {
+				done()
+			}
+			if err != nil {
+				u.toastFor("Couldn't "+what+": "+friendly(err), 3*time.Second)
+			}
 		}
-		return nil
 	})
+}
+
+func (u *UI) ptzMove(dir int) {
+	dx, dy := dirStep(dir)
+	u.cam.ptz.moving = true
+	u.ptzCall("move the camera", func(ctx context.Context, c Controls, d tapo.Device) error { return c.Move(ctx, d, dx, dy) },
+		func() { u.cam.ptz.moving = false })
+}
+
+func (u *UI) ptzStop() {
+	u.ptzCall("stop the camera", func(ctx context.Context, c Controls, d tapo.Device) error { return c.StopMove(ctx, d) }, nil)
+}
+
+// ptzHeld reports whether an arrow is held (the controls stay visible).
+func (u *UI) ptzHeld() bool {
+	for _, h := range u.cam.ptz.held {
+		if h {
+			return true
+		}
+	}
+	return false
 }
 
 // ptzUpdate follows an arrow's pressed state each frame: a press moves a
@@ -88,18 +117,17 @@ func (u *UI) ptzUpdate(dir int, pressed bool) {
 		p.held[dir], p.next[dir] = true, now
 	case !pressed && p.held[dir]:
 		p.held[dir] = false
-		u.ptzCall("stop the camera", func(ctx context.Context, c Controls, d tapo.Device) error { return c.StopMove(ctx, d) })
+		u.ptzStop()
 		return
 	}
-	if p.held[dir] && !now.Before(p.next[dir]) {
-		dx, dy := dirStep(dir)
-		u.ptzCall("move the camera", func(ctx context.Context, c Controls, d tapo.Device) error { return c.Move(ctx, d, dx, dy) })
+	if p.held[dir] && !p.moving && !now.Before(p.next[dir]) {
+		u.ptzMove(dir)
 		p.next[dir] = now.Add(ptzRepeat)
 	}
 }
 
 func (u *UI) gotoPreset(id string) {
-	u.ptzCall("turn the camera", func(ctx context.Context, c Controls, d tapo.Device) error { return c.GotoPreset(ctx, d, id) })
+	u.ptzCall("turn the camera", func(ctx context.Context, c Controls, d tapo.Device) error { return c.GotoPreset(ctx, d, id) }, nil)
 }
 
 func (u *UI) openSavePreset() {
@@ -154,7 +182,20 @@ func (u *UI) layoutPTZ(gtx layout.Context) {
 	icons := [4]*widget.Icon{icChevronLeft, icChevronRight, icChevronUp, icChevronDown}
 	for dir := range p.arrows {
 		btn := &p.arrows[dir]
-		u.ptzUpdate(dir, btn.Pressed() && btn.Hovered())
+		clicked := false
+		for { // this frame's presses and releases first
+			if _, ok := btn.Update(gtx); !ok {
+				break
+			}
+			clicked = true
+		}
+		pressed := btn.Pressed() && btn.Hovered()
+		if clicked && !pressed && !p.held[dir] { // pressed and let go within one frame (a tap)
+			u.ptzMove(dir)
+			u.ptzStop()
+		} else {
+			u.ptzUpdate(dir, pressed)
+		}
 		if p.held[dir] {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
 		}
@@ -226,7 +267,7 @@ func (u *UI) chip(gtx layout.Context, btn *widget.Clickable, label string) layou
 // layoutSavePreset asks for the new position's name.
 func (u *UI) layoutSavePreset(gtx layout.Context) {
 	c := &u.cam
-	if c.saveNo.Clicked(gtx) {
+	if c.saveNo.Clicked(gtx) || c.saveScrim.Clicked(gtx) {
 		c.saveOpen = false
 		return
 	}
@@ -244,11 +285,11 @@ func (u *UI) layoutSavePreset(gtx layout.Context) {
 			return
 		}
 	}
-	paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: gtx.Constraints.Max}.Op())
+	modalBackdrop(gtx, &c.saveScrim)
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		w := min(gtx.Dp(360), gtx.Constraints.Max.X-gtx.Dp(32))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
-		return panel(gtx, colSurface, 14, func(gtx layout.Context) layout.Dimensions {
+		return modalPanel(gtx, &c.saveBody, func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -280,5 +321,4 @@ func (u *UI) layoutSavePreset(gtx layout.Context) {
 			})
 		})
 	})
-	_ = text.Start
 }

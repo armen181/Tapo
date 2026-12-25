@@ -52,6 +52,7 @@ func (p *Player) Play(s *Stream) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cur != nil {
+		p.cur.Pause() // oto's Close doesn't stop the sound; Pause does
 		_ = p.cur.Close()
 	}
 	p.cur = c.NewPlayer(s)
@@ -66,6 +67,7 @@ func (p *Player) Stop() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cur != nil {
+		p.cur.Pause()
 		_ = p.cur.Close()
 		p.cur = nil
 	}
@@ -79,11 +81,4 @@ func (p *Player) SetVolume(v float64) {
 	if p.cur != nil {
 		p.cur.SetVolume(p.volume)
 	}
-}
-
-// Playing reports whether a stream is playing.
-func (p *Player) Playing() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.cur != nil
 }

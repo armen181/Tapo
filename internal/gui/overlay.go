@@ -29,6 +29,9 @@ func (u *UI) overlayVisible(now time.Time) bool {
 	if u.camFeed == nil || u.camFeed.Status().State != video.Playing {
 		return true
 	}
+	if u.ptzHeld() || u.cam.volume.Dragging() {
+		return true // never hide controls under a held arrow or a dragged slider
+	}
 	return now.Sub(u.cam.lastMove) < overlayHide
 }
 
@@ -135,7 +138,7 @@ func (u *UI) layoutControls(gtx layout.Context) {
 		u.snapshot()
 	}
 	if u.cam.info.Clicked(gtx) {
-		u.cam.infoOpen = !u.cam.infoOpen
+		u.toggleInfo()
 	}
 	if u.cam.full.Clicked(gtx) {
 		u.setFullscreen(!u.fullscreen)
@@ -144,8 +147,12 @@ func (u *UI) layoutControls(gtx layout.Context) {
 		u.toggleListen()
 	}
 	if u.cam.volume.Update(gtx) {
-		u.setVolume(float64(u.cam.volume.Value))
+		u.applyVolume(float64(u.cam.volume.Value)) // saved when the drag ends
 	}
+	if u.cam.volDragging && !u.cam.volume.Dragging() {
+		u.saveSettings()
+	}
+	u.cam.volDragging = u.cam.volume.Dragging()
 	size := gtx.Constraints.Max
 	if u.ptzVisible() {
 		u.layoutPTZ(gtx)
@@ -226,4 +233,12 @@ func (u *UI) qualityPill(gtx layout.Context, label string) layout.Dimensions {
 			})
 		})
 	})
+}
+
+// toggleInfo opens (on the Info tab) or closes the camera panel.
+func (u *UI) toggleInfo() {
+	u.cam.infoOpen = !u.cam.infoOpen
+	if u.cam.infoOpen {
+		u.cam.panelTab = 0
+	}
 }

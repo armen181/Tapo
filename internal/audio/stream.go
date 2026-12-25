@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"io"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ type Stream struct {
 	mu      sync.Mutex
 	buf     []int16
 	playing bool // false: gathering after an underrun
+	closed  bool
 }
 
 // NewStream returns an empty stream.
@@ -32,6 +34,10 @@ func (s *Stream) Push(c media.AudioChunk) {
 		pcm = Upsample2(pcm)
 	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
 	s.buf = append(s.buf, pcm...)
 	if over := len(s.buf) - maxBuffered; over > 0 {
 		s.buf = append(s.buf[:0], s.buf[over:]...)
@@ -51,6 +57,9 @@ func (s *Stream) Buffered() time.Duration {
 func (s *Stream) Read(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return 0, io.EOF
+	}
 	n := len(p) / 2
 	if !s.playing && len(s.buf) >= prime {
 		s.playing = true
@@ -70,4 +79,12 @@ func (s *Stream) Read(p []byte) (int, error) {
 		p[2*i], p[2*i+1] = 0, 0
 	}
 	return 2 * n, nil
+}
+
+// Close ends the stream: Read returns io.EOF, so the sound card drops it
+// at once instead of playing what is still queued.
+func (s *Stream) Close() {
+	s.mu.Lock()
+	s.closed, s.buf = true, nil
+	s.mu.Unlock()
 }

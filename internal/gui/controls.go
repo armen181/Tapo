@@ -45,18 +45,21 @@ var (
 // ctlState is the current camera's controls: its last known status and
 // the widgets of the Controls tab.
 type ctlState struct {
-	id      string
-	gen     int // bumped per camera: late answers for another camera are dropped
-	loading bool
-	err     error
-	st      camctl.Status
-	ptz     bool
-	presets []camctl.Preset
+	id        string
+	gen       int // bumped per camera: late answers for another camera are dropped
+	loading   bool
+	err       error
+	st        camctl.Status  // what the panel shows (includes changes on their way)
+	confirmed camctl.Status  // what the camera last confirmed
+	pending   map[string]int // changes on their way, per field
+	ptz       bool
+	presets   []camctl.Preset
 
 	led, privacy, motion widget.Clickable
 	sens, night          [3]widget.Clickable
 	restart, retry       widget.Clickable
 	yes, no              widget.Clickable // restart dialog
+	scrim, dialog        widget.Clickable // dialog backdrop and body: they take the pointer
 	list                 widget.List
 	tail                 chan struct{} // changes reach the camera in the order made
 }
@@ -74,13 +77,14 @@ func (u *UI) loadControls() {
 	c.gen++
 	gen := c.gen
 	d, ok := u.device(u.cameraID)
-	c.id, c.st, c.err, c.ptz, c.presets, c.loading = d.DeviceID, camctl.Status{}, nil, false, nil, false
+	c.id, c.st, c.confirmed, c.err, c.ptz, c.presets, c.loading = d.DeviceID, camctl.Status{}, camctl.Status{}, nil, false, nil, false
+	c.pending = map[string]int{}
 	ctl := u.controls()
 	if ctl == nil || !ok {
 		return
 	}
 	c.loading = true
-	u.run(func() func() {
+	u.runChained(&c.tail, func() func() { // after changes still on their way
 		ctx, cancel := context.WithTimeout(context.Background(), ctlTimeout)
 		defer cancel()
 		st, err := ctl.Status(ctx, d)
@@ -89,14 +93,15 @@ func (u *UI) loadControls() {
 			if gen != c.gen {
 				return
 			}
-			c.loading, c.st, c.err, c.ptz, c.presets = false, st, err, ptz, presets
+			c.loading, c.st, c.confirmed, c.err, c.ptz, c.presets = false, st, st, err, ptz, presets
 		}
 	})
 }
 
-// applyControl changes the status at once and asks the camera; if it
-// refuses, the change is undone and a toast says why.
-func (u *UI) applyControl(what string, change, undo func(*camctl.Status), call func(context.Context, Controls, tapo.Device) error) {
+// applyControl changes field at once and asks the camera. Changes reach
+// the camera in order; when one fails and no newer change to the field is
+// on its way, the field returns to what the camera last confirmed.
+func (u *UI) applyControl(what, field string, change func(*camctl.Status), call func(context.Context, Controls, tapo.Device) error) {
 	ctl := u.controls()
 	d, ok := u.device(u.cameraID)
 	if ctl == nil || !ok {
@@ -104,6 +109,7 @@ func (u *UI) applyControl(what string, change, undo func(*camctl.Status), call f
 	}
 	c := &u.cam.ctl
 	change(&c.st)
+	c.pending[field]++
 	gen := c.gen
 	u.redraw()
 	u.runChained(&c.tail, func() func() {
@@ -111,44 +117,64 @@ func (u *UI) applyControl(what string, change, undo func(*camctl.Status), call f
 		defer cancel()
 		err := call(ctx, ctl, d)
 		return func() {
+			if gen != c.gen {
+				return // another camera by now
+			}
+			c.pending[field]--
 			if err == nil {
+				change(&c.confirmed)
 				return
 			}
-			if gen == c.gen {
-				undo(&c.st)
+			if c.pending[field] == 0 {
+				copyField(field, &c.st, &c.confirmed)
 			}
 			u.toastFor("Couldn't change "+what+": "+friendly(err), 4*time.Second)
 		}
 	})
 }
 
+// copyField copies one control's value.
+func copyField(field string, dst, src *camctl.Status) {
+	switch field {
+	case "led":
+		dst.LED = src.LED
+	case "privacy":
+		dst.Privacy = src.Privacy
+	case "motion":
+		dst.Motion = src.Motion
+	case "sensitivity":
+		dst.Sensitivity = src.Sensitivity
+	case "night":
+		dst.Night = src.Night
+	}
+}
+
 func (u *UI) toggleLED() {
 	v := !u.cam.ctl.st.LED
-	u.applyControl("Status LED", func(s *camctl.Status) { s.LED = v }, func(s *camctl.Status) { s.LED = !v },
+	u.applyControl("Status LED", "led", func(s *camctl.Status) { s.LED = v },
 		func(ctx context.Context, c Controls, d tapo.Device) error { return c.SetLED(ctx, d, v) })
 }
 
 func (u *UI) togglePrivacy() {
 	v := !u.cam.ctl.st.Privacy
-	u.applyControl("Privacy mode", func(s *camctl.Status) { s.Privacy = v }, func(s *camctl.Status) { s.Privacy = !v },
+	u.applyControl("Privacy mode", "privacy", func(s *camctl.Status) { s.Privacy = v },
 		func(ctx context.Context, c Controls, d tapo.Device) error { return c.SetPrivacy(ctx, d, v) })
 }
 
 func (u *UI) toggleMotion() {
 	v, sens := !u.cam.ctl.st.Motion, u.cam.ctl.st.Sensitivity
-	u.applyControl("Motion detection", func(s *camctl.Status) { s.Motion = v }, func(s *camctl.Status) { s.Motion = !v },
+	u.applyControl("Motion detection", "motion", func(s *camctl.Status) { s.Motion = v },
 		func(ctx context.Context, c Controls, d tapo.Device) error { return c.SetMotion(ctx, d, v, sens) })
 }
 
 func (u *UI) setSensitivity(sens string) {
-	old, on := u.cam.ctl.st.Sensitivity, u.cam.ctl.st.Motion
-	u.applyControl("Sensitivity", func(s *camctl.Status) { s.Sensitivity = sens }, func(s *camctl.Status) { s.Sensitivity = old },
+	on := u.cam.ctl.st.Motion
+	u.applyControl("Sensitivity", "sensitivity", func(s *camctl.Status) { s.Sensitivity = sens },
 		func(ctx context.Context, c Controls, d tapo.Device) error { return c.SetMotion(ctx, d, on, sens) })
 }
 
 func (u *UI) setNight(mode string) {
-	old := u.cam.ctl.st.Night
-	u.applyControl("Night vision", func(s *camctl.Status) { s.Night = mode }, func(s *camctl.Status) { s.Night = old },
+	u.applyControl("Night vision", "night", func(s *camctl.Status) { s.Night = mode },
 		func(ctx context.Context, c Controls, d tapo.Device) error { return c.SetNight(ctx, d, mode) })
 }
 
@@ -397,7 +423,7 @@ func (u *UI) smallButton(gtx layout.Context, btn *widget.Clickable, label string
 // layoutRestartDialog asks before restarting the camera.
 func (u *UI) layoutRestartDialog(gtx layout.Context) {
 	c := &u.cam.ctl
-	if c.no.Clicked(gtx) {
+	if c.no.Clicked(gtx) || c.scrim.Clicked(gtx) {
 		u.cam.confirmRestart = false
 		return
 	}
@@ -406,11 +432,11 @@ func (u *UI) layoutRestartDialog(gtx layout.Context) {
 		return
 	}
 	d, _ := u.device(u.cameraID)
-	paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: gtx.Constraints.Max}.Op())
+	modalBackdrop(gtx, &c.scrim)
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		w := min(gtx.Dp(360), gtx.Constraints.Max.X-gtx.Dp(32))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
-		return panel(gtx, colSurface, 14, func(gtx layout.Context) layout.Dimensions {
+		return modalPanel(gtx, &c.dialog, func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -432,5 +458,22 @@ func (u *UI) layoutRestartDialog(gtx layout.Context) {
 				)
 			})
 		})
+	})
+}
+
+// modalBackdrop dims the window and takes every click outside the dialog
+// (a click there cancels it), so nothing underneath reacts.
+func modalBackdrop(gtx layout.Context, scrim *widget.Clickable) {
+	full := gtx.Constraints.Max
+	scrim.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: full}.Op())
+		return layout.Dimensions{Size: full}
+	})
+}
+
+// modalPanel is the dialog body; it takes clicks that miss its buttons.
+func modalPanel(gtx layout.Context, body *widget.Clickable, w layout.Widget) layout.Dimensions {
+	return body.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return panel(gtx, colSurface, 14, w)
 	})
 }

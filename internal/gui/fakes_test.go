@@ -308,13 +308,24 @@ func (c *fakeControls) PTZ(_ context.Context, d tapo.Device) ([]camctl.Preset, b
 	defer c.mu.Unlock()
 	return c.presets, c.ptz, nil
 }
+func (c *fakeControls) wait() {
+	c.mu.Lock()
+	block := c.block
+	c.mu.Unlock()
+	if block != nil {
+		<-block
+	}
+}
+
 func (c *fakeControls) Move(_ context.Context, d tapo.Device, dx, dy int) error {
+	c.wait()
 	c.mu.Lock()
 	c.moves = append(c.moves, fmt.Sprintf("move %d,%d", dx, dy))
 	c.mu.Unlock()
 	return nil
 }
 func (c *fakeControls) StopMove(_ context.Context, d tapo.Device) error {
+	c.wait()
 	c.mu.Lock()
 	c.moves = append(c.moves, "stop")
 	c.mu.Unlock()

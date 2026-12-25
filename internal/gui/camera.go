@@ -43,7 +43,12 @@ type cameraView struct {
 	presetName     widget.Editor
 	saveYes        widget.Clickable
 	saveNo         widget.Clickable
+	saveScrim      widget.Clickable // the dialog's backdrop and body take the pointer
+	saveBody       widget.Clickable
 	listening      bool
+	listenStarting bool          // Start is on its way
+	listenTail     chan struct{} // Start/Stop run in order
+	volDragging    bool
 	listenBtn      widget.Clickable
 	volume         widget.Float
 	sheetPanel     widget.Clickable // the compact info sheet swallows the pointer
@@ -166,6 +171,7 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 	if u.cam.drawerOpen && !side && !u.fullscreen {
 		u.layoutDrawer(gtx)
 	}
+	u.followListener()
 	if u.cam.confirmRestart {
 		u.layoutRestartDialog(gtx)
 	}
