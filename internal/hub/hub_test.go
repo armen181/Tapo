@@ -560,3 +560,64 @@ func TestManager_NoLiveHubsAfterClose(t *testing.T) {
 		t.Fatalf("%d negotiations after the manager closed", f.count())
 	}
 }
+
+func tsWithAudio(tag byte) []byte {
+	pmt := mt.PMT(0x1000, mt.Stream{Type: 0x1B, PID: 0x44}, mt.Stream{Type: 0x91, PID: 0x45})
+	vid := mt.PESPackets(0x44, 0xE0, append(mt.H264Keyframe(), tag))
+	aud := mt.PESPackets(0x45, 0xC0, bytes.Repeat([]byte{0x70 + tag%8}, 320))
+	return bytes.Join([][]byte{mt.PAT(0x1000), pmt, vid, aud}, nil)
+}
+
+func TestHub_AudioSubscriber(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	a := h.SubscribeAudio()
+	f.waitDial(t)
+	f.push(tsWithAudio(1), true)
+	select {
+	case c := <-a.C:
+		if c.Rate != 16000 || len(c.Data) != 320 {
+			t.Fatalf("chunk rate %d len %d", c.Rate, len(c.Data))
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no audio")
+	}
+	a.Close()
+}
+
+func TestHub_AudioDoesNotChangeVideo(t *testing.T) {
+	collect := func(withAudio bool) []byte {
+		f := newFakeRelay()
+		h := New(f.config())
+		defer h.Close()
+		v := h.Subscribe()
+		if withAudio {
+			defer h.SubscribeAudio().Close()
+		}
+		f.waitDial(t)
+		var got []byte
+		for i := byte(1); i <= 3; i++ {
+			f.push(tsWithAudio(i), true)
+			got = append(got, recv(t, v)...)
+		}
+		return got
+	}
+	if a, b := collect(false), collect(true); !bytes.Equal(a, b) {
+		t.Fatal("an audio listener changed what video viewers get")
+	}
+}
+
+func TestHub_AudioViewerKeepsStream(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	a := h.SubscribeAudio()
+	up := f.waitDial(t)
+	time.Sleep(120 * time.Millisecond) // > grace
+	if !h.Running() || up.closed.Load() {
+		t.Fatal("a listener alone didn't keep the stream")
+	}
+	a.Close()
+	eventually(t, "stopped after the listener left", func() bool { return !h.Running() })
+}

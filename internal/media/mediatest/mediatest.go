@@ -2,7 +2,10 @@
 package mediatest
 
 // Stream is one PMT elementary stream entry.
-type Stream struct{ Type, PID int }
+type Stream struct {
+	Type, PID int
+	RateIndex int // TP-Link audio sample-rate index in the ES entry (0: none)
+}
 
 // Packet returns one 188-byte TS packet carrying payload (no adaptation
 // field), padded with 0xFF.
@@ -56,7 +59,11 @@ func PMT(pmtPID int, streams ...Stream) []byte {
 		0xF0, 0x00, // program_info_length 0
 	}
 	for _, s := range streams {
-		section = append(section, byte(s.Type), 0xE0|byte(s.PID>>8)&0x1F, byte(s.PID), 0xF0, 0x00)
+		b3 := byte(0xF0)
+		if s.RateIndex != 0 {
+			b3 = byte(s.RateIndex) << 4
+		}
+		section = append(section, byte(s.Type), 0xE0|byte(s.PID>>8)&0x1F, byte(s.PID), b3, 0x00)
 	}
 	return Packet(pmtPID, true, psi(section))
 }
@@ -96,4 +103,38 @@ func H264Keyframe() []byte {
 // H264Delta is an Annex-B access unit with one non-IDR slice.
 func H264Delta() []byte {
 	return []byte{0, 0, 0, 1, 0x41, 0x9A, 0x02, 0x03}
+}
+
+// PESPackets wraps payload in one PES (stream id sid, no optional fields)
+// and splits it into TS packets on pid, stuffing the last one with an
+// adaptation field as real muxers do.
+func PESPackets(pid int, sid byte, payload []byte) []byte {
+	pes := append([]byte{0, 0, 1, sid, byte((len(payload) + 3) >> 8), byte(len(payload) + 3), 0x80, 0x00, 0x00}, payload...)
+	var out []byte
+	for first := true; len(pes) > 0; first = false {
+		p := make([]byte, 188)
+		p[0], p[1], p[2] = 0x47, byte(pid>>8)&0x1F, byte(pid)
+		if first {
+			p[1] |= 0x40
+		}
+		n := min(len(pes), 184)
+		if n == 184 {
+			p[3] = 0x10
+			copy(p[4:], pes[:n])
+		} else {
+			p[3] = 0x30   // adaptation field + payload
+			af := 183 - n // adaptation_field_length
+			p[4] = byte(af)
+			if af > 0 {
+				p[5] = 0x00
+				for i := 6; i < 5+af; i++ {
+					p[i] = 0xFF
+				}
+			}
+			copy(p[5+af:], pes[:n])
+		}
+		out = append(out, p...)
+		pes = pes[n:]
+	}
+	return out
 }
