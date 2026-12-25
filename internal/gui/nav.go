@@ -48,6 +48,7 @@ func (u *UI) restore() {
 			switch {
 			case err == nil:
 				u.offline = offlineState{}
+				u.lastList = u.d.Now()
 				u.setScreen(ScreenCameras)
 			case errors.Is(err, account.ErrOffline):
 				u.offline.attempt++
@@ -83,6 +84,7 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 			if remember && !u.d.Account.Status().Saved {
 				u.notice = savedNotice
 			}
+			u.lastList = u.d.Now()
 			u.setScreen(ScreenCameras)
 		}
 	})

@@ -1,12 +1,17 @@
 package gui
 
 import (
+	"context"
 	"fmt"
 	"image"
+	"image/color"
+	"slices"
+	"time"
 
 	"gioui.org/font"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
@@ -16,7 +21,105 @@ import (
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
 )
+
+const (
+	listOnEnter = time.Minute     // re-fetch the device list on entering after this
+	listEvery   = 5 * time.Minute // and this often while the cameras screen is shown
+)
+
+// initCameras keeps pictures and the device list fresh while the cameras
+// screen is shown.
+func (u *UI) initCameras() {
+	u.onEnter[ScreenCameras] = func() {
+		if u.d.Refresher != nil {
+			u.d.Refresher.Start(u.d.Account.Cameras())
+		}
+		if u.d.Now().Sub(u.lastList) > listOnEnter {
+			u.refreshList()
+		}
+	}
+	u.onLeave[ScreenCameras] = func() {
+		if u.d.Refresher != nil {
+			u.d.Refresher.Stop()
+		}
+	}
+}
+
+// refreshList re-fetches the device list in the background; new cameras
+// appear and the refresher learns about them.
+func (u *UI) refreshList() {
+	if u.listing {
+		return
+	}
+	u.listing, u.lastList = true, u.d.Now()
+	before := cameraIDs(u.d.Account.Cameras())
+	u.run(func() func() {
+		err := u.d.Account.Refresh(context.Background())
+		return func() {
+			u.listing = false
+			if err != nil || u.screen != ScreenCameras {
+				return
+			}
+			cams := u.d.Account.Cameras()
+			if u.d.Refresher != nil && !slices.Equal(before, cameraIDs(cams)) {
+				u.d.Refresher.Start(cams)
+			}
+		}
+	})
+}
+
+func cameraIDs(cams []tapo.Device) []string {
+	ids := make([]string, len(cams))
+	for i, d := range cams {
+		ids[i] = d.DeviceID
+	}
+	return ids
+}
+
+// humanAgo says how long ago something happened, for "Updated … ago".
+func humanAgo(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d/time.Hour))
+	case d < 48*time.Hour:
+		return "1 day ago"
+	default:
+		return fmt.Sprintf("%d days ago", int(d/(24*time.Hour)))
+	}
+}
+
+// badge is a camera's status chip: Live while playing, Offline when the
+// relay said so, none while unknown.
+func badge(f Feed) (string, color.NRGBA, bool) {
+	if f.Status().State == video.Playing {
+		return "Live", colAccent, true
+	}
+	if a, _ := f.Availability(); a == video.Offline {
+		return "Offline", colTextDim, true
+	}
+	return "", color.NRGBA{}, false
+}
+
+// statusChip draws a badge: accent fill for Live, dark glass for the rest.
+func (u *UI) statusChip(gtx layout.Context, label string, c color.NRGBA) layout.Dimensions {
+	bg, fg := colorAlpha(colBlack, 170), c
+	if c == colAccent {
+		bg, fg = colAccent, colOnAccent
+	}
+	return panel(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: 8, Right: 8, Top: 3, Bottom: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			l := u.label(unit.Sp(12), fg, label)
+			l.Font.Weight = font.Medium
+			return l.Layout(gtx)
+		})
+	})
+}
 
 // device finds a camera by id.
 func (u *UI) device(id string) (tapo.Device, bool) {
@@ -54,6 +157,11 @@ func (u *UI) thumbCache(id string) *imgCache {
 
 // layoutCameras is the responsive grid of camera cards.
 func (u *UI) layoutCameras(gtx layout.Context) layout.Dimensions {
+	if u.d.Now().Sub(u.lastList) >= listEvery {
+		u.refreshList()
+	}
+	// Redraw now and then: "Updated … ago" moves on, the list is re-fetched.
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(30 * time.Second)})
 	cams := u.d.Account.Cameras()
 	for _, d := range cams {
 		if u.cardButton(d.DeviceID).Clicked(gtx) {
@@ -139,9 +247,15 @@ func (u *UI) banner(gtx layout.Context, msg string) layout.Dimensions {
 	})
 }
 
-// cameraCard is a 16:9 thumbnail with the name and model under it.
+// cameraCard is a 16:9 picture with a status badge, the name, the model
+// and the picture's age.
 func (u *UI) cameraCard(gtx layout.Context, d tapo.Device) layout.Dimensions {
 	btn := u.cardButton(d.DeviceID)
+	feed := u.d.Feeds.Get(d, relay.QualitySD)
+	sub := d.Model
+	if at := feed.ThumbTime(); !at.IsZero() {
+		sub += " · Updated " + humanAgo(u.d.Now().Sub(at))
+	}
 	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		w := gtx.Constraints.Max.X
 		thumbH := w * 9 / 16
@@ -157,7 +271,14 @@ func (u *UI) cameraCard(gtx layout.Context, d tapo.Device) layout.Dimensions {
 
 		thumb := gtx
 		thumb.Constraints = layout.Exact(image.Pt(w, thumbH))
-		u.thumbnail(thumb, d)
+		u.thumbnail(thumb, d, feed)
+		if label, c, ok := badge(feed); ok {
+			chip := gtx
+			chip.Constraints.Min = image.Point{}
+			layoutAt(chip, image.Pt(gtx.Dp(10), gtx.Dp(10)), func(gtx layout.Context) layout.Dimensions {
+				return u.statusChip(gtx, label, c)
+			})
+		}
 
 		textArea := gtx
 		textArea.Constraints = layout.Exact(image.Pt(w, textH))
@@ -171,7 +292,7 @@ func (u *UI) cameraCard(gtx layout.Context, d tapo.Device) layout.Dimensions {
 						return l.Layout(gtx)
 					}),
 					layout.Rigid(layout.Spacer{Height: 2}.Layout),
-					layout.Rigid(u.label(unit.Sp(13), colTextDim, d.Model).Layout),
+					layout.Rigid(u.label(unit.Sp(13), colTextDim, sub).Layout),
 				)
 			})
 		})
@@ -181,9 +302,9 @@ func (u *UI) cameraCard(gtx layout.Context, d tapo.Device) layout.Dimensions {
 }
 
 // thumbnail fills the area with the camera's last frame, or a placeholder.
-func (u *UI) thumbnail(gtx layout.Context, d tapo.Device) {
+func (u *UI) thumbnail(gtx layout.Context, d tapo.Device, feed Feed) {
 	size := gtx.Constraints.Max
-	img := u.d.Feeds.Get(d, relay.QualitySD).Thumbnail()
+	img := feed.Thumbnail()
 	if img == nil {
 		paint.FillShape(gtx.Ops, rgb(0x14171B), clip.Rect{Max: size}.Op())
 		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

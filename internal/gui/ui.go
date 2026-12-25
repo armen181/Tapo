@@ -26,6 +26,7 @@ type Account interface {
 	SignIn(ctx context.Context, email, pass string, remember bool) error
 	SignOut() error
 	Cameras() []tapo.Device
+	Refresh(ctx context.Context) error
 }
 
 // Feed is one camera's live picture (internal/video.Feed).
@@ -34,6 +35,8 @@ type Feed interface {
 	Release()
 	Frame() *image.RGBA
 	Thumbnail() image.Image
+	ThumbTime() time.Time
+	Availability() (video.Availability, time.Time)
 	Status() video.Status
 }
 
@@ -53,6 +56,14 @@ type Deps struct {
 	Fullscreen    func(on bool)
 	SetInvalidate func(func())
 	Now           func() time.Time
+	Refresher     Refresher // keeps camera pictures fresh; may be nil
+}
+
+// Refresher refreshes stale camera pictures in the background
+// (internal/video.Refresher).
+type Refresher interface {
+	Start(cams []tapo.Device)
+	Stop()
 }
 
 // UI holds all app state; Layout draws it. Everything but the background
@@ -84,6 +95,8 @@ type UI struct {
 	cards      map[string]*widget.Clickable
 	thumbs     map[string]*imgCache
 	fullscreen bool
+	lastList   time.Time // when the device list was last fetched
+	listing    bool      // a device list refresh is running
 	notice     string
 	toast      string
 	toastUntil time.Time
@@ -99,6 +112,7 @@ func NewUI(d Deps) *UI {
 	}
 	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}}
 	u.signin.init()
+	u.initCameras()
 	u.initCamera()
 	u.initGrid()
 	return u

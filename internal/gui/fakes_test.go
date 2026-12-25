@@ -24,6 +24,7 @@ type fakeAccount struct {
 	signedIn    bool
 	email       string
 	cams        []tapo.Device
+	onRefresh   []tapo.Device // cameras that appear at the next Refresh
 	calls       []string
 }
 
@@ -84,6 +85,14 @@ func (a *fakeAccount) SignOut() error {
 	return nil
 }
 
+func (a *fakeAccount) Refresh(context.Context) error {
+	a.log("refresh")
+	a.mu.Lock()
+	a.cams, a.onRefresh = append(a.cams, a.onRefresh...), nil
+	a.mu.Unlock()
+	return nil
+}
+
 func (a *fakeAccount) Cameras() []tapo.Device {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -101,6 +110,10 @@ type fakeFeed struct {
 	released  int
 	frame     *image.RGBA
 	thumb     image.Image
+	thumbAt   time.Time
+	avail     video.Availability
+	availAt   time.Time
+	fps       float64
 	status    video.Status
 }
 
@@ -123,6 +136,21 @@ func (f *fakeFeed) Status() video.Status {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.status
+}
+func (f *fakeFeed) ThumbTime() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.thumbAt
+}
+func (f *fakeFeed) Availability() (video.Availability, time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.avail, f.availAt
+}
+func (f *fakeFeed) FrameRate() float64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fps
 }
 func (f *fakeFeed) counts() (int, int) {
 	f.mu.Lock()

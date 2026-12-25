@@ -39,6 +39,8 @@ func main() {
 	client := tapo.NewClient()
 	acc := account.New(client, store.New(), account.ManagerOptions{HTTP: client.HTTP, Logf: logf})
 	feeds := video.NewFeeds(acc, ffmpeg, filepath.Join(userDir(os.UserCacheDir), "tapo-go", "thumbs"))
+	refresher := video.NewRefresher(func(d tapo.Device) video.RefreshFeed { return feeds.Get(d, relay.QualitySD) },
+		10*time.Minute, 20*time.Second, time.Now)
 	deps := gui.Deps{
 		Account:   acc,
 		Feeds:     feedsAdapter{feeds},
@@ -53,9 +55,11 @@ func main() {
 		},
 		SnapshotDir:   filepath.Join(userDir(os.UserHomeDir), "Pictures", "Tapo"),
 		SetInvalidate: feeds.SetInvalidate,
+		Refresher:     refresher,
 	}
 	go func() {
 		err := gui.Run(deps)
+		refresher.Stop()
 		feeds.Close() // stops every FFmpeg process
 		acc.Close()   // tells the relays to stop streaming
 		if err != nil {
