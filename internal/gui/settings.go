@@ -32,6 +32,17 @@ func LoadSettings(path string) *Settings {
 	return s
 }
 
+// clone is a deep copy, safe to save from another goroutine.
+func (s *Settings) clone() Settings {
+	c := *s
+	c.Grid = append([]string(nil), s.Grid...)
+	c.Quality = make(map[string]string, len(s.Quality))
+	for k, v := range s.Quality {
+		c.Quality[k] = v
+	}
+	return c
+}
+
 // Save writes the settings atomically (temp file + rename).
 func (s *Settings) Save() error {
 	if s.path == "" {

@@ -66,6 +66,8 @@ var (
 	icLogout         = mustIcon(icons.ActionExitToApp)
 	icCheck          = mustIcon(icons.NavigationCheck)
 	icRefresh        = mustIcon(icons.NavigationRefresh)
+	icInfo           = mustIcon(icons.ActionInfoOutline)
+	icClose          = mustIcon(icons.NavigationClose)
 )
 
 func colorAlpha(c color.NRGBA, a uint8) color.NRGBA {

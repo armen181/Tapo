@@ -159,8 +159,9 @@ func (f *fakeFeed) counts() (int, int) {
 }
 
 type fakeFeeds struct {
-	mu sync.Mutex
-	m  map[string]*fakeFeed
+	mu         sync.Mutex
+	m          map[string]*fakeFeed
+	perQuality bool // one feed per camera and quality (feedQ); else per camera
 }
 
 func newFakeFeeds() *fakeFeeds { return &fakeFeeds{m: map[string]*fakeFeed{}} }
@@ -169,10 +170,17 @@ func newFakeFeeds() *fakeFeeds { return &fakeFeeds{m: map[string]*fakeFeed{}} }
 // records which qualities were asked for.
 func (fs *fakeFeeds) Get(d tapo.Device, q relay.Quality) Feed {
 	f := fs.feed(d.DeviceID)
+	if fs.perQuality {
+		f = fs.feedQ(d.DeviceID, q)
+	}
 	f.mu.Lock()
 	f.qualities = append(f.qualities, q)
 	f.mu.Unlock()
 	return f
+}
+
+func (fs *fakeFeeds) feedQ(id string, q relay.Quality) *fakeFeed {
+	return fs.feed(id + "|" + string(q))
 }
 
 func (fs *fakeFeeds) feed(id string) *fakeFeed {

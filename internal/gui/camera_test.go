@@ -6,7 +6,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -88,13 +87,67 @@ func TestSaveSnapshot(t *testing.T) {
 
 func TestCameraView_Snapshot(t *testing.T) {
 	u, a, feeds := signedInUI(t, 4)
-	feeds.feed(a.cams[0].DeviceID).frame = testPicture(320, 180, color.RGBA{0, 180, 170, 255})
+	f := feeds.feed(a.cams[0].DeviceID)
+	f.frame, f.status = testPicture(320, 180, color.RGBA{0, 180, 170, 255}), video.Status{State: video.Playing}
 	u.OpenCamera(a.cams[0].DeviceID)
 	u.snapshot()
 	u.Drain()
 	files, _ := filepath.Glob(filepath.Join(u.d.SnapshotDir, "padest-*.png"))
-	if len(files) != 1 || !strings.HasPrefix(u.toast, "Saved padest-") {
+	if len(files) != 1 || u.toast != "Saved to "+files[0] {
 		t.Fatalf("files %v toast %q", files, u.toast)
+	}
+}
+
+func TestSnapshot_OnlyWhenPlaying(t *testing.T) {
+	u, a, feeds := signedInUI(t, 4)
+	f := feeds.feed(a.cams[0].DeviceID)
+	f.frame, f.status = testPicture(320, 180, color.RGBA{0, 180, 170, 255}), video.Status{State: video.Connecting}
+	u.OpenCamera(a.cams[0].DeviceID)
+	u.snapshot()
+	u.Drain()
+	files, _ := filepath.Glob(filepath.Join(u.d.SnapshotDir, "*.png"))
+	if len(files) != 0 || u.toast != "Wait for the live picture" {
+		t.Fatalf("files %v toast %q", files, u.toast)
+	}
+}
+
+func TestSaveSnapshot_NoOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 25, 18, 30, 5, 0, time.Local)
+	img := testPicture(32, 18, color.RGBA{1, 2, 3, 255})
+	p1, err1 := saveSnapshot(dir, "padest", img, at)
+	p2, err2 := saveSnapshot(dir, "padest", img, at)
+	if err1 != nil || err2 != nil || p2 != filepath.Join(dir, "padest-20261225-183005-2.png") {
+		t.Fatalf("second path %s (%v, %v)", p2, err1, err2)
+	}
+	for _, p := range []string{p1, p2} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPicturesDir(t *testing.T) {
+	files := map[string]string{"/home/me/.config/user-dirs.dirs": "# xdg\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_PICTURES_DIR=\"$HOME/Bilder\"\n"}
+	read := func(p string) ([]byte, error) {
+		if s, ok := files[p]; ok {
+			return []byte(s), nil
+		}
+		return nil, os.ErrNotExist
+	}
+	noEnv := func(string) string { return "" }
+	if got := picturesDir("linux", "/home/me", read, noEnv); got != "/home/me/Bilder/Tapo" {
+		t.Fatalf("linux with user-dirs: %s", got)
+	}
+	none := func(string) ([]byte, error) { return nil, os.ErrNotExist }
+	if got := picturesDir("linux", "/home/me", none, noEnv); got != "/home/me/Pictures/Tapo" {
+		t.Fatalf("linux without: %s", got)
+	}
+	if got := picturesDir("windows", `C:\Users\me`, none, noEnv); got != `C:\Users\me\Pictures\Tapo` {
+		t.Fatalf("windows: %s", got)
+	}
+	if got := picturesDir("darwin", "/Users/me", none, noEnv); got != "/Users/me/Pictures/Tapo" {
+		t.Fatalf("mac: %s", got)
 	}
 }
 

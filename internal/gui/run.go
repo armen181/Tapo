@@ -31,6 +31,8 @@ func Run(d Deps) error {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case app.ConfigEvent:
+			u.setWindowMode(e.Config.Mode == app.Fullscreen)
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.Layout(gtx)

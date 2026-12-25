@@ -53,7 +53,6 @@ func main() {
 			}
 			return err
 		},
-		SnapshotDir:   filepath.Join(userDir(os.UserHomeDir), "Pictures", "Tapo"),
 		SetInvalidate: feeds.SetInvalidate,
 		Refresher:     refresher,
 	}

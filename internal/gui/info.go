@@ -1,0 +1,133 @@
+package gui
+
+import (
+	"fmt"
+	"image"
+
+	"gioui.org/font"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/text"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+
+	"tapo-go/internal/relay"
+	"tapo-go/internal/tapo"
+)
+
+const infoWidth unit.Dp = 300
+
+type infoRow struct{ Label, Value string }
+
+// infoRows is what the info panel lists for a camera and its live stream.
+func infoRows(d tapo.Device, f Feed, q relay.Quality) []infoRow {
+	dash := func(s string) string {
+		if s == "" {
+			return "—"
+		}
+		return s
+	}
+	rows := []infoRow{
+		{"Name", d.Name()},
+		{"Model", dash(d.Model)},
+		{"Firmware", dash(d.FwVersion)},
+		{"Hardware", dash(d.HwVersion)},
+		{"MAC", dash(d.MAC)},
+		{"Device ID", dash(d.DeviceID)},
+	}
+	if d.IP != "" {
+		rows = append(rows, infoRow{"IP", d.IP})
+	}
+	stream := "—"
+	if f != nil {
+		if img := f.Frame(); img != nil {
+			b := img.Bounds()
+			stream = fmt.Sprintf("%d×%d", b.Dx(), b.Dy())
+			if fps := f.FrameRate(); fps > 0 {
+				stream += fmt.Sprintf(" · %.0f fps", fps)
+			}
+			stream += " · " + qualityLabel(q)
+		}
+	}
+	return append(rows, infoRow{"Stream", stream})
+}
+
+// qualityLabel is how a quality is called in the app.
+func qualityLabel(q relay.Quality) string {
+	if q == relay.QualityHD {
+		return "HD"
+	}
+	return "SD"
+}
+
+// layoutInfoPanel is the info panel beside the video (medium and wide).
+func (u *UI) layoutInfoPanel(gtx layout.Context) layout.Dimensions {
+	size := image.Pt(gtx.Dp(infoWidth), gtx.Constraints.Max.Y)
+	gtx.Constraints = layout.Exact(size)
+	paint.FillShape(gtx.Ops, colSurface, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, colBorder, clip.Rect{Max: image.Pt(gtx.Dp(1), size.Y)}.Op())
+	gtx.Constraints.Min = image.Point{}
+	layout.Inset{Left: 1}.Layout(gtx, u.infoContent)
+	return layout.Dimensions{Size: size}
+}
+
+// layoutInfoSheet is the info panel as a bottom sheet (compact).
+func (u *UI) layoutInfoSheet(gtx layout.Context) {
+	full := gtx.Constraints.Max
+	c := gtx
+	c.Constraints = layout.Constraints{Min: image.Pt(full.X, 0), Max: image.Pt(full.X, full.Y*6/10)}
+	m := op.Record(gtx.Ops)
+	dims := u.infoContent(c)
+	call := m.Stop()
+	h := dims.Size.Y
+	defer op.Offset(image.Pt(0, full.Y-h)).Push(gtx.Ops).Pop()
+	r := gtx.Dp(16)
+	paint.FillShape(gtx.Ops, colSurface, clip.RRect{Rect: image.Rect(0, 0, full.X, h+r), NW: r, NE: r}.Op(gtx.Ops))
+	call.Add(gtx.Ops)
+}
+
+// infoContent: header with a close button, then label / value rows.
+func (u *UI) infoContent(gtx layout.Context) layout.Dimensions {
+	if u.cam.closeInfo.Clicked(gtx) {
+		u.cam.infoOpen = false
+	}
+	d, _ := u.device(u.cameraID)
+	rows := infoRows(d, u.camFeed, u.cameraQuality(d.DeviceID))
+	u.cam.infoList.Axis = layout.Vertical
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Inset{Left: 20, Right: 8, Top: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min.X = gtx.Constraints.Max.X
+						l := u.label(unit.Sp(16), colText, "Camera info")
+						l.Font.Weight = font.Medium
+						return l.Layout(gtx)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return iconButton(gtx, &u.cam.closeInfo, icClose, colTextDim, 20)
+					}),
+				)
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			list := material.List(u.th, &u.cam.infoList)
+			list.AnchorStrategy = material.Overlay
+			return list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+				return layout.Inset{Left: 20, Right: 20, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(88), gtx.Dp(20)))
+							return u.label(unit.Sp(13), colTextDim, rows[i].Label).Layout(gtx)
+						}),
+						layout.Flexed(1, u.wrapLabel(unit.Sp(14), colText, rows[i].Value, text.Start).Layout),
+					)
+				})
+			})
+		}),
+		layout.Rigid(layout.Spacer{Height: 12}.Layout),
+	)
+}

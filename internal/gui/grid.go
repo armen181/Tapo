@@ -129,11 +129,7 @@ func (u *UI) pickGridCamera(i int, id string) {
 		saved[j] = c.DeviceID
 	}
 	u.d.Settings.Grid = saved
-	s := *u.d.Settings
-	u.run(func() func() {
-		_ = s.Save()
-		return nil
-	})
+	u.saveSettings()
 }
 
 func (u *UI) pickButton(id string) *widget.Clickable {

@@ -3,6 +3,8 @@ package gui
 import (
 	"context"
 	"image"
+	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -36,6 +38,7 @@ type Feed interface {
 	Frame() *image.RGBA
 	Thumbnail() image.Image
 	ThumbTime() time.Time
+	FrameRate() float64
 	Availability() (video.Availability, time.Time)
 	Status() video.Status
 }
@@ -95,8 +98,11 @@ type UI struct {
 	cards      map[string]*widget.Clickable
 	thumbs     map[string]*imgCache
 	fullscreen bool
-	lastList   time.Time // when the device list was last fetched
-	listing    bool      // a device list refresh is running
+	saveGen    uint64     // settings changes (UI goroutine)
+	saveMu     sync.Mutex // serialises background saves
+	savedGen   uint64     // newest change written (under saveMu)
+	lastList   time.Time  // when the device list was last fetched
+	listing    bool       // a device list refresh is running
 	notice     string
 	toast      string
 	toastUntil time.Time
@@ -108,7 +114,11 @@ func NewUI(d Deps) *UI {
 		d.Now = time.Now
 	}
 	if d.Settings == nil {
-		d.Settings = &Settings{}
+		d.Settings = LoadSettings("")
+	}
+	if d.SnapshotDir == "" {
+		home, _ := os.UserHomeDir()
+		d.SnapshotDir = picturesDir(runtime.GOOS, home, os.ReadFile, os.Getenv)
 	}
 	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}}
 	u.signin.init()
@@ -169,6 +179,8 @@ func (u *UI) escape() {
 		u.bar.menuOpen = false
 	case u.cam.drawerOpen:
 		u.cam.drawerOpen = false
+	case u.cam.infoOpen:
+		u.cam.infoOpen = false
 	case u.fullscreen:
 		u.setFullscreen(false)
 	default:
@@ -199,8 +211,13 @@ func (u *UI) layoutStarting(gtx layout.Context) {
 	})
 }
 
-// layoutMain is the top bar plus the cameras, camera or grid screen.
+// layoutMain is the top bar plus the cameras, camera or grid screen; a
+// fullscreen camera has the window to itself.
 func (u *UI) layoutMain(gtx layout.Context) {
+	if u.screen == ScreenCamera && u.fullscreen {
+		u.layoutCamera(gtx)
+		return
+	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(u.layoutTopBar),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

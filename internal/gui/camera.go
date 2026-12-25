@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"gioui.org/font"
+	"gioui.org/gesture"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -22,7 +24,15 @@ import (
 
 type cameraView struct {
 	back, snap, full widget.Clickable
+	quality, info    widget.Clickable
+	closeInfo        widget.Clickable
 	video            imgCache
+
+	lastMove   time.Time     // last pointer movement over the video
+	hoverTag   bool          // event tag for that movement
+	videoClick gesture.Click // double click → fullscreen
+	infoOpen   bool
+	infoList   widget.List
 
 	drawerOpen  bool                         // compact: the camera list slid in
 	drawerBtn   widget.Clickable             // opens the drawer
@@ -36,7 +46,7 @@ func (u *UI) initCamera() {
 	u.onEnter[ScreenCamera] = u.acquireCamFeed
 	u.onLeave[ScreenCamera] = func() {
 		u.releaseCamFeed()
-		u.cam.drawerOpen = false
+		u.cam.drawerOpen, u.cam.infoOpen = false, false
 		if u.fullscreen {
 			u.setFullscreen(false)
 		}
@@ -58,16 +68,10 @@ func (u *UI) releaseCamFeed() {
 	}
 }
 
-// layoutCameraBar: back, camera name and model, Snapshot and Fullscreen.
+// layoutCameraBar: back, the drawer button (compact), camera name and model.
 func (u *UI) layoutCameraBar(gtx layout.Context) layout.Dimensions {
 	if u.cam.back.Clicked(gtx) {
 		u.Back()
-	}
-	if u.cam.snap.Clicked(gtx) {
-		u.snapshot()
-	}
-	if u.cam.full.Clicked(gtx) {
-		u.setFullscreen(!u.fullscreen)
 	}
 	if u.cam.drawerBtn.Clicked(gtx) {
 		u.cam.drawerOpen = !u.cam.drawerOpen
@@ -75,10 +79,6 @@ func (u *UI) layoutCameraBar(gtx layout.Context) layout.Dimensions {
 	d, _ := u.device(u.cameraID)
 	compact := sizeClass(widthDp(gtx)) == Compact
 	return u.bar.frame(gtx, func(gtx layout.Context) layout.Dimensions {
-		fullIcon, fullLabel := icFullscreen, "Fullscreen"
-		if u.fullscreen {
-			fullIcon, fullLabel = icFullscreenExit, "Exit fullscreen"
-		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return iconButton(gtx, &u.cam.back, icBack, colText, 24)
@@ -103,77 +103,64 @@ func (u *UI) layoutCameraBar(gtx layout.Context) layout.Dimensions {
 					layout.Rigid(u.label(unit.Sp(13), colTextDim, d.Model).Layout),
 				)
 			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.toolButton(gtx, &u.cam.snap, icSnapshot, "Snapshot", compact)
-			}),
-			layout.Rigid(layout.Spacer{Width: 4}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.toolButton(gtx, &u.cam.full, fullIcon, fullLabel, compact)
-			}),
 		)
 	})
 }
 
-// toolButton is an icon (plus label when there's room) with a hover pill.
-func (u *UI) toolButton(gtx layout.Context, btn *widget.Clickable, ic *widget.Icon, label string, compact bool) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := rgb(0x23272E)
-		if btn.Hovered() {
-			bg = colBorder
-		}
-		return panel(gtx, bg, 18, func(gtx layout.Context) layout.Dimensions {
-			in := layout.Inset{Top: 7, Bottom: 7, Left: 12, Right: 14}
-			if compact {
-				in = layout.UniformInset(8)
-			}
-			return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
-						return ic.Layout(gtx, colText)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if compact {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Left: 6}.Layout(gtx, u.label(unit.Sp(14), colText, label).Layout)
-					}),
-				)
-			})
-		})
-	})
-}
-
-// layoutCamera is the camera sidebar (or drawer) and the live video.
+// layoutCamera is the camera sidebar (or drawer), the live video and the
+// info panel (or sheet).
 func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
-	if sidebarVisible(widthDp(gtx), u.fullscreen) {
+	compact := sizeClass(widthDp(gtx)) == Compact
+	side := sidebarVisible(widthDp(gtx), u.fullscreen)
+	if side {
 		u.cam.drawerOpen = false
-		return layout.Flex{}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.layoutSidebar(gtx, sidebarWidth)
-			}),
-			layout.Flexed(1, u.layoutVideo),
-		)
 	}
-	dims := u.layoutVideo(gtx)
-	if u.cam.drawerOpen && !u.fullscreen {
+	var children []layout.FlexChild
+	if side {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.layoutSidebar(gtx, sidebarWidth)
+		}))
+	}
+	children = append(children, layout.Flexed(1, u.layoutVideo))
+	if u.cam.infoOpen && !compact {
+		children = append(children, layout.Rigid(u.layoutInfoPanel))
+	}
+	dims := layout.Flex{}.Layout(gtx, children...)
+	if u.cam.infoOpen && compact {
+		u.layoutInfoSheet(gtx)
+	}
+	if u.cam.drawerOpen && !side && !u.fullscreen {
 		u.layoutDrawer(gtx)
 	}
 	return dims
 }
 
-// layoutVideo is the live video, letterboxed, with its status overlay.
+// layoutVideo is the live video, letterboxed, with its status overlay and
+// the controls that hide while it plays.
 func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	fill(gtx, colBlack)
+	size := gtx.Constraints.Max
 	if u.camFeed == nil {
 		return layout.Center.Layout(gtx, u.label(unit.Sp(15), colTextDim, "Camera not found").Layout)
 	}
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	u.handleVideoInput(gtx, size)
 	img := u.camFeed.Frame()
 	if img != nil {
 		widget.Image{Src: u.cam.video.get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
 	}
-	u.videoOverlay(gtx, u.camFeed.Status(), img != nil, false)
-	return layout.Dimensions{Size: gtx.Constraints.Max}
+	st := u.camFeed.Status()
+	u.videoOverlay(gtx, st, img != nil, false)
+	now := u.d.Now()
+	if !u.overlayVisible(now) {
+		pointer.CursorNone.Add(gtx.Ops)
+		return layout.Dimensions{Size: size}
+	}
+	u.layoutControls(gtx)
+	if u.camFeed != nil && u.camFeed.Status().State == video.Playing {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(u.cam.lastMove.Add(overlayHide).Sub(now))})
+	}
+	return layout.Dimensions{Size: size}
 }
 
 // videoOverlay shows connecting / failed states over a video area. small
