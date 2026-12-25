@@ -246,3 +246,16 @@ func TestParser_ErrorBody(t *testing.T) {
 		}
 	}
 }
+
+func TestParser_EmptyContentTypeAfterTSIsTS(t *testing.T) {
+	a, b := tsBytes(1, 0x81), tsBytes(1, 0x82)
+	c := feed(cat([]byte(okHead),
+		part(DeviceBoundary, "video/mp2t", a, true, 1),
+		part(DeviceBoundary, "", b, true, 2)))
+	if len(c.parts) != 2 || !c.parts[1].TS || !c.parts[1].Video {
+		t.Fatalf("parts = %+v", c.parts)
+	}
+	if !reflect.DeepEqual(c.tsFlag, []bool{true}) || !bytes.Equal(c.video, cat(a, b)) {
+		t.Fatalf("ts flags %v, video %d bytes", c.tsFlag, len(c.video))
+	}
+}

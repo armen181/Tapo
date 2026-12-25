@@ -76,6 +76,7 @@ type Hub struct {
 	gopBytes  int
 	gopValid  bool
 	sessBytes int
+	sessTS    bool // this relay session has sent MPEG-TS
 }
 
 // Viewer receives the stream. Chunks on C must not be modified.
@@ -275,6 +276,7 @@ func (h *Hub) session(ctx context.Context) error {
 	h.filter.ResetCarry()
 	h.annexb.Reset()
 	h.sessBytes = 0
+	h.sessTS = false
 	h.mu.Unlock()
 	up, err := h.cfg.Dial(ctx, info, func(b []byte, ts bool) { h.onVideo(gen, b, ts) })
 	if ctx.Err() != nil {
@@ -329,6 +331,11 @@ func (h *Hub) onVideo(gen int, b []byte, ts bool) {
 	defer h.mu.Unlock()
 	if gen != h.gen || !h.running {
 		return
+	}
+	if ts {
+		h.sessTS = true
+	} else if h.sessTS {
+		ts = true // never feed the raw path in a TS session
 	}
 	var out []byte
 	if ts {

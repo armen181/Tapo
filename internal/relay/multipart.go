@@ -197,14 +197,16 @@ func (p *Parser) startPart(h string) {
 		}
 	}
 	ct := pi.ContentType
-	pi.TS = strings.Contains(ct, "mp2t") || strings.Contains(ct, "mpeg")
-	if pi.TS {
+	if strings.Contains(ct, "mp2t") || strings.Contains(ct, "mpeg") {
 		p.seenTS = true
 	}
 	// Forward everything that isn't JSON, except audio once TS was seen
-	// (parts with an empty content type do carry video).
+	// (parts with an empty content type do carry video). Once a session has
+	// sent TS, every video part is TS: an unlabelled part must not be routed
+	// to the raw H.264 path.
 	p.isJSON = strings.Contains(ct, "json")
 	pi.Video = !p.isJSON && (!p.seenTS || !strings.Contains(ct, "audio"))
+	pi.TS = pi.Video && p.seenTS
 	p.cur = pi
 	p.remain = pi.Length
 	p.jsonBuf = p.jsonBuf[:0]

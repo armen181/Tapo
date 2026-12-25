@@ -463,3 +463,23 @@ func TestHub_PermanentErrorGivesUpAtOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestHub_RawChunkInTSSessionStaysTS(t *testing.T) {
+	f := newFakeRelay()
+	h := New(f.config())
+	defer h.Close()
+	v := h.Subscribe()
+	f.waitDial(t)
+	tables := bytes.Join([][]byte{mt.PAT(0x1000), mt.PMT(0x1000, mt.Stream{Type: 0x1B, PID: 0x100}, mt.Stream{Type: 0x91, PID: 0x101})}, nil)
+	f.push(append(tables, mt.Packet(0x100, true, mt.H264Keyframe())...), true)
+	recv(t, v)
+	// A part the relay sent without a content type arrives flagged as raw.
+	video := mt.Packet(0x100, false, []byte{1, 2, 3})
+	f.push(append(mt.Packet(0x101, false, []byte{9}), video...), false)
+	if got := recv(t, v); !bytes.Equal(got, video) {
+		t.Fatalf("got % x…, want only the video packet", got[:8])
+	}
+	if h.Format() != FormatTS {
+		t.Fatalf("format flipped to %v", h.Format())
+	}
+}
