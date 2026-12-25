@@ -40,9 +40,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	a := newApp(stdin, stdout, stderr)
 	cmds := map[string]func([]string) error{
-		"login":  a.login,
-		"logout": a.logout,
-		"list":   a.list,
+		"login":   a.login,
+		"logout":  a.logout,
+		"list":    a.list,
+		"serve":   a.serve,
+		"play":    a.play,
+		"capture": a.capture,
 	}
 	cmd, ok := cmds[args[0]]
 	if !ok {

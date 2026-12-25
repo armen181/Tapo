@@ -1,0 +1,97 @@
+package main
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+
+	"tapo-go/internal/hub"
+	"tapo-go/internal/server"
+	"tapo-go/internal/tapo"
+)
+
+const firstDataTimeout = 30 * time.Second
+
+func (a *app) play(args []string) error {
+	fs := a.flags("play")
+	player := fs.String("player", "", "path to mpv or VLC (default: search)")
+	verbose := fs.Bool("v", false, "log relay activity")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	query := strings.Join(fs.Args(), " ")
+	if query == "" {
+		fmt.Fprintln(a.errOut, `usage: tapo-go play [-player PATH] [-v] <camera>`)
+		return errUsage
+	}
+	path, kind, err := findPlayer(*player, runtime.GOOS, exec.LookPath, fileExists, a.getenv)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := signalContext()
+	defer cancel()
+	sess, devices, err := a.session(ctx)
+	if err != nil {
+		return err
+	}
+	d, err := tapo.FindCamera(devices, query)
+	if err != nil {
+		return err
+	}
+
+	m := a.manager(sess, *verbose)
+	defer m.Close() // last: waits for the relay stop-preview
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: server.New(liveSource{devices, m}, server.Options{})}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	// Hold the stream open while the player starts, and learn its format.
+	h := m.Hub(d)
+	hold := h.Subscribe()
+	defer hold.Close()
+	fmt.Fprintf(a.out, "Connecting to %s…\n", d.Name())
+	select {
+	case _, ok := <-hold.C:
+		if !ok {
+			return fmt.Errorf("%s: %v", d.Name(), hold.Err())
+		}
+	case <-time.After(firstDataTimeout):
+		return fmt.Errorf("%s: camera did not start streaming within %v", d.Name(), firstDataTimeout)
+	case <-ctx.Done():
+		return nil
+	}
+	go func() {
+		for range hold.C { // keep draining until the hub closes
+		}
+	}()
+
+	ext := "ts"
+	if h.Format() == hub.FormatH264 {
+		ext = "h264"
+	}
+	url := fmt.Sprintf("http://%s/cam/%s.%s", ln.Addr(), d.Slug(), ext)
+	cmd := exec.Command(path, playerArgs(kind, url, d.Name(), h.Format())...)
+	cmd.Stdout, cmd.Stderr = a.out, a.errOut
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("starting %s: %w", path, err)
+	}
+	fmt.Fprintf(a.out, "Playing %s in %s (stream: %s)\n", d.Name(), kind, url)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		_ = cmd.Process.Kill()
+		<-done
+	}
+	fmt.Fprintln(a.out, "Stopped.")
+	return nil
+}
