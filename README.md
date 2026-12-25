@@ -23,13 +23,30 @@ it. It needs **FFmpeg** to decode the video:
 If FFmpeg is missing the app says so and how to install it, with a Try again
 button.
 
-- **Cameras**: every camera with its last picture. Click one to watch it.
-- **Camera view**: live video; Snapshot saves a PNG to `Pictures/Tapo`;
-  Fullscreen (or `F`); `Esc` goes back.
-- **Grid**: four cameras live at once. Click a camera's name to pick
-  another; the choice is remembered. On a narrow window the grid becomes one
-  column.
-- Offline cameras show "The camera is offline" and retry on their own.
+- **Cameras**: every camera with its latest picture, a **Live** or **Offline**
+  badge and "Updated N min ago". While this screen is open the app refreshes
+  pictures older than 10 minutes in the background, one camera at a time, and
+  re-reads the camera list every 5 minutes. Click a camera to watch it.
+- **Camera view**: live video with the camera list beside it (on a narrow
+  window, the list button in the bar opens it). Click another camera to
+  switch. The controls over the video hide after 3 seconds without mouse
+  movement:
+  - **HD / SD**: switches quality; each camera remembers its choice (HD by
+    default).
+  - **Snapshot**: saves the live picture as a PNG in your Pictures folder
+    under `Tapo` (on Linux, the XDG Pictures folder); never overwrites.
+  - **Info**: model, firmware, MAC, device id, and the stream's size, frame
+    rate and quality.
+  - **Fullscreen**: also by double-clicking the video or pressing `F`; it
+    shows only the video. `Esc` closes the camera list or info first, then
+    leaves fullscreen, then goes back.
+- **Grid**: 1, 4 or 9 cameras live at once (always in SD). Drag a camera's
+  name onto another cell to swap them, or click the name to pick another
+  camera. Layout and cells are remembered. On a narrow window the grid
+  becomes one column.
+- Offline cameras show "The camera is offline" and retry on their own. A
+  stream that stalls (a slow connection at the camera) shows "Connecting…"
+  over its last picture until it picks up again.
 - Your sign-in is kept in the system keychain (see below), shared with the CLI.
 
 Settings live in your config folder (`tapo-go/settings.json`), thumbnails in
