@@ -105,10 +105,11 @@ func TestScreens_Overlay(t *testing.T) {
 	u.cam.lastMove = time.Now().Add(-time.Minute)
 	shoot(t, u, 1280, 800, "camera-overlay-hidden")
 	u.cam.lastMove = time.Now()
-	u.cam.infoOpen = true
+	u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab = true, true, tabInfo
+	u.cam.panelFade = fade{on: true}
 	shoot(t, u, 1280, 800, "camera-info")
 	shoot(t, u, 400, 700, "camera-info-400")
-	u.cam.infoOpen = false
+	u.cam.panelOpen = false
 	u.setFullscreen(true)
 	shoot(t, u, 1280, 800, "camera-fullscreen")
 }

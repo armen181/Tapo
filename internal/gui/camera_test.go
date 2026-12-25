@@ -93,7 +93,7 @@ func TestCameraView_Snapshot(t *testing.T) {
 	u.snapshot()
 	u.Drain()
 	files, _ := filepath.Glob(filepath.Join(u.d.SnapshotDir, "padest-*.png"))
-	if len(files) != 1 || u.toast != "Saved to "+files[0] {
+	if len(files) != 1 || u.toast != "Snapshot saved to "+files[0] {
 		t.Fatalf("files %v toast %q", files, u.toast)
 	}
 }

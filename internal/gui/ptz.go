@@ -262,6 +262,9 @@ func (u *UI) layoutSavePreset(gtx layout.Context) {
 		return
 	}
 	for {
+		if gtx.Focused(&c.presetName) {
+			u.typingNext = true
+		}
 		ev, ok := c.presetName.Update(gtx)
 		if !ok {
 			break

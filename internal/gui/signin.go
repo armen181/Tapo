@@ -138,6 +138,7 @@ func (u *UI) field(gtx layout.Context, ed *widget.Editor, hint string, trailing 
 	border := colBorder
 	if gtx.Focused(ed) {
 		border = colAccent
+		u.typingNext = true
 	}
 	return layout.Background{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		sz := gtx.Constraints.Min

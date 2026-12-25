@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"image"
 	"image/color"
 	"slices"
 	"testing"
@@ -97,8 +96,8 @@ func TestPTZ_RouterPressRelease(t *testing.T) {
 	u.pointerMoved()
 	var x routed
 	x.frame(u, 1280, 800)
-	r := u.cam.arrowRects[dirRight]                                             // set by layout, relative to the video area
-	p := r.Min.Add(r.Size().Div(2)).Add(image.Pt(260, 56)).Add(u.contentOrigin) // video area: right of the sidebar, under the bar
+	r := u.cam.arrowRects[dirRight]                          // set by layout, relative to the video area
+	p := r.Min.Add(r.Size().Div(2)).Add(u.cam.videoRect.Min) // arrows are relative to the video area
 	pt := f32.Pt(float32(p.X), float32(p.Y))
 	x.send(pointer.Press, pt, pointer.ButtonPrimary)
 	x.frame(u, 1280, 800)

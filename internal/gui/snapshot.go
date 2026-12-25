@@ -59,7 +59,7 @@ func (u *UI) snapshot() {
 				u.toastFor("Couldn't save the snapshot: "+err.Error(), 4*time.Second)
 				return
 			}
-			u.toastFor("Saved to "+path, 4*time.Second)
+			u.toastFor("Snapshot saved to "+path, 4*time.Second)
 		}
 	})
 }

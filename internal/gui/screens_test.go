@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -30,8 +31,9 @@ func shoot(t *testing.T, u *UI, w, h int, name string) {
 	}
 	defer win.Release()
 	var ops op.Ops
+	var r input.Router // a real source: widgets draw enabled, as in the app
 	gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Exact(image.Pt(w, h)), Now: time.Now()}
+		Constraints: layout.Exact(image.Pt(w, h)), Now: time.Now(), Source: r.Source()}
 	u.Layout(gtx)
 	if err := win.Frame(&ops); err != nil {
 		t.Fatal(err)

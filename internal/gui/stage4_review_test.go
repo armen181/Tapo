@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"image"
 	"image/color"
 	"slices"
 	"sync"
@@ -25,7 +24,7 @@ func arrowAt(t *testing.T) (*UI, *fakeControls, *routed, f32.Point, *clock) {
 	x := &routed{}
 	x.frame(u, 1280, 800)
 	r := u.cam.arrowRects[dirRight]
-	p := r.Min.Add(r.Size().Div(2)).Add(image.Pt(260, 56)).Add(u.contentOrigin)
+	p := r.Min.Add(r.Size().Div(2)).Add(u.cam.videoRect.Min)
 	return u, ctl, x, f32.Pt(float32(p.X), float32(p.Y)), c
 }
 
@@ -106,14 +105,16 @@ func TestDialogs_BlockClicks(t *testing.T) {
 	}
 }
 
-func TestInfo_OpensOnInfoTab(t *testing.T) {
+func TestPanel_OpensOnRememberedTab(t *testing.T) {
 	u, a, _, _ := controlsUI(t)
 	u.OpenCamera(a.cams[0].DeviceID)
-	u.cam.panelTab = 1
-	u.cam.infoOpen = false
-	u.toggleInfo()
-	if !u.cam.infoOpen || u.cam.panelTab != 0 {
-		t.Fatalf("open %v tab %d: Info opens on the Info tab", u.cam.infoOpen, u.cam.panelTab)
+	frame(u, 1280, 800)
+	u.togglePanel()
+	u.setPanelTab(tabInfo)
+	u.togglePanel()
+	u.togglePanel()
+	if !u.cam.panelOpen || u.cam.panelTab != tabInfo {
+		t.Fatalf("open %v tab %d: the panel reopens on the tab it had", u.cam.panelOpen, u.cam.panelTab)
 	}
 }
 

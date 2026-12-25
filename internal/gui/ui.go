@@ -110,9 +110,11 @@ type UI struct {
 	frameNo       int               // frames drawn (pictures remember when they were last drawn)
 	recent        recentView
 	live          liveView
-	tileRows      int    // list rows before the first row of tiles
-	title         string // the window title set last
-	typing        bool   // an editor has the focus: single-key shortcuts are off
+	tileRows      int     // list rows before the first row of tiles
+	title         string  // the window title set last
+	typing        bool    // an editor had the focus last frame: single-key shortcuts are off
+	typingNext    bool    // an editor has the focus this frame
+	winW          unit.Dp // the window's width
 	cam           cameraView
 	grid          gridView
 	ff            noFFmpegView
@@ -183,6 +185,7 @@ func (u *UI) Screen() Screen { return u.screen }
 // Layout draws the whole window.
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	gtx.Metric = u.scaled(gtx.Metric)
+	u.winW = widthDp(gtx)
 	u.lastDraw.Store(u.d.Now().UnixNano())
 	u.frameNo++
 	u.applyPending()
@@ -195,6 +198,11 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 		screen = gtx.Disabled() // a dialog is open: the screen takes no input
 	}
 	u.layoutScreen(screen)
+	if u.screen == ScreenCamera {
+		// After the screen: a focused control (tabs, slider, menu) takes
+		// its own keys first, Gio gives each key to the first who asks.
+		u.cameraKeys(gtx)
+	}
 	u.layoutMenuCatcher(gtx)
 	u.layoutDialog(gtx)
 	u.layoutToast(gtx)
@@ -223,20 +231,70 @@ func (u *UI) layoutScreen(gtx layout.Context) {
 
 func (u *UI) handleKeys(gtx layout.Context) {
 	for {
-		ev, ok := gtx.Event(key.Filter{Name: key.NameEscape}, key.Filter{Name: "F"})
+		ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			u.escape()
+		}
+	}
+}
+
+// cameraKeyNames are the camera view's single-key shortcuts.
+var cameraKeyNames = []key.Name{"F", "M", "S", "Q", "I", "[", "]", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+	key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow}
+
+// cameraKeys: arrows pan/tilt (held), 1–9 saved positions, F fullscreen,
+// M listen, S snapshot, Q quality, I panel, [ and ] previous/next camera.
+func (u *UI) cameraKeys(gtx layout.Context) {
+	fs := make([]event.Filter, len(cameraKeyNames))
+	for i, n := range cameraKeyNames {
+		fs[i] = key.Filter{Name: n}
+	}
+	arrow := map[key.Name]int{key.NameLeftArrow: dirLeft, key.NameRightArrow: dirRight, key.NameUpArrow: dirUp, key.NameDownArrow: dirDown}
+	for {
+		ev, ok := gtx.Event(fs...)
 		if !ok {
 			return
 		}
 		e, ok := ev.(key.Event)
-		if !ok || e.State != key.Press {
+		if !ok {
 			continue
 		}
+		if dir, isArrow := arrow[e.Name]; isArrow {
+			if e.State == key.Release {
+				u.ptzUpdate(dir, false) // a release always stops
+				continue
+			}
+			if u.singleKeysOn() && u.ptzVisible() {
+				u.pointerMoved()
+				u.ptzUpdate(dir, true)
+			}
+			continue
+		}
+		if e.State != key.Press || !u.singleKeysOn() {
+			continue
+		}
+		u.pointerMoved()
 		switch e.Name {
-		case key.NameEscape:
-			u.escape()
 		case "F":
-			if u.screen == ScreenCamera {
-				u.setFullscreen(!u.fullscreen)
+			u.setFullscreen(!u.fullscreen)
+		case "M":
+			u.toggleListen()
+		case "S":
+			u.snapshot()
+		case "Q":
+			u.toggleQuality()
+		case "I":
+			u.togglePanel()
+		case "[":
+			u.nextCamera(-1)
+		case "]":
+			u.nextCamera(1)
+		default:
+			if n := int(e.Name[0]) - '1'; len(e.Name) == 1 && n >= 0 && n < 9 && u.ptzVisible() && n < len(u.cam.ctl.presets) {
+				u.gotoPreset(u.cam.ctl.presets[n].ID)
 			}
 		}
 	}
@@ -251,10 +309,11 @@ func (u *UI) escape() {
 		u.cam.confirmRestart = false
 	case u.cam.saveOpen:
 		u.cam.saveOpen = false
-	case u.cam.drawerOpen:
-		u.cam.drawerOpen = false
-	case u.cam.infoOpen:
-		u.cam.infoOpen = false
+	case u.screen == ScreenCamera && u.cam.listOpen:
+		u.cam.listOpen = false
+		u.cam.listFade.set(false, u.d.Now())
+	case u.screen == ScreenCamera && u.cam.panelOpen && u.cam.sheetShown:
+		u.togglePanel()
 	case u.fullscreen:
 		u.setFullscreen(false)
 	default:
@@ -265,7 +324,7 @@ func (u *UI) escape() {
 func (u *UI) setFullscreen(on bool) {
 	u.fullscreen = on
 	if on {
-		u.cam.drawerOpen = false // it would be hidden and eat the next Esc
+		u.cam.listOpen = false // it would be hidden and eat the next Esc
 	}
 	if u.d.Fullscreen != nil {
 		u.d.Fullscreen(on)
@@ -301,7 +360,7 @@ func (u *UI) layoutMain(gtx layout.Context) {
 		}
 		switch u.screen {
 		case ScreenCamera:
-			return withBar(u.layoutCameraBar, u.layoutCamera)
+			return u.layoutCamera(gtx)
 		case ScreenEvent:
 			return withBar(u.layoutEventBar, u.layoutEvent)
 		case ScreenGrid:

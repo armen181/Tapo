@@ -119,12 +119,13 @@ func TestScreens_ControlsTab(t *testing.T) {
 	u.OpenCamera(a.cams[0].DeviceID)
 	u.Drain()
 	f.frame, f.status = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}
-	u.cam.infoOpen, u.cam.panelTab = true, 1
+	u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab = true, true, tabControls
+	u.cam.panelFade = fade{on: true}
 	shoot(t, u, 1280, 800, "camera-controls")
 	shoot(t, u, 400, 700, "camera-controls-400")
 	u.askRestart()
 	shoot(t, u, 1280, 800, "camera-restart-confirm")
 	u.cam.confirmRestart = false
-	u.cam.panelTab = 0
+	u.cam.panelTab = tabInfo
 	shoot(t, u, 1280, 800, "camera-info-status")
 }

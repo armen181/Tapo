@@ -6,16 +6,14 @@ import (
 	"time"
 
 	"gioui.org/f32"
-	"gioui.org/font"
 	"gioui.org/gesture"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/video"
@@ -24,13 +22,15 @@ import (
 const overlayHide = 3 * time.Second // controls hide after this without movement
 
 // overlayVisible: the controls show unless the video is playing and the
-// pointer hasn't moved over it for overlayHide.
+// pointer hasn't moved over it for overlayHide. They never hide while they
+// are in use: a held arrow, a dragged slider, the keyboard focus on them, an
+// open menu, or Keep video controls visible.
 func (u *UI) overlayVisible(now time.Time) bool {
 	if u.camFeed == nil || u.camFeed.Status().State != video.Playing {
 		return true
 	}
-	if u.ptzHeld() || u.cam.volume.Dragging() {
-		return true // never hide controls under a held arrow or a dragged slider
+	if u.ptzHeld() || u.cam.volume.Dragging() || u.cam.focusIn || u.menu.owner != nil || u.d.Settings.KeepControls {
+		return true
 	}
 	return now.Sub(u.cam.lastMove) < overlayHide
 }
@@ -41,12 +41,20 @@ func (u *UI) pointerMoved() {
 	u.redraw()
 }
 
-// onVideoClicks: a click shows the controls, a double click toggles fullscreen.
+// onVideoClicks: a click shows or hides the controls, a double click
+// toggles fullscreen.
 func (u *UI) onVideoClicks(n int) {
-	u.pointerMoved()
 	if n == 2 {
+		u.pointerMoved()
 		u.setFullscreen(!u.fullscreen)
+		return
 	}
+	if u.overlayVisible(u.d.Now()) && u.camFeed != nil && u.camFeed.Status().State == video.Playing {
+		u.cam.lastMove = u.d.Now().Add(-overlayHide)
+		u.redraw()
+		return
+	}
+	u.pointerMoved()
 }
 
 // setWindowMode follows the window's real mode (the window manager may
@@ -55,7 +63,7 @@ func (u *UI) setWindowMode(fullscreen bool) {
 	if u.fullscreen != fullscreen {
 		u.fullscreen = fullscreen
 		if fullscreen {
-			u.cam.drawerOpen = false
+			u.cam.listOpen = false
 		}
 		u.redraw()
 	}
@@ -104,6 +112,18 @@ func (u *UI) saveSettings() {
 func (u *UI) handleVideoInput(gtx layout.Context, size image.Point) {
 	event.Op(gtx.Ops, &u.cam.hoverTag)
 	for {
+		ev, ok := gtx.Event(key.FocusFilter{Target: &u.cam.hoverTag})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(key.FocusEvent); ok && e.Focus {
+			u.pointerMoved() // Tab onto the video shows the controls
+		}
+	}
+	if gtx.Focused(&u.cam.hoverTag) {
+		u.cam.focusIn = true
+	}
+	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &u.cam.hoverTag, Kinds: pointer.Move | pointer.Enter})
 		if !ok {
 			break
@@ -128,117 +148,179 @@ func (u *UI) handleVideoInput(gtx layout.Context, size image.Point) {
 	area.Pop()
 }
 
-// layoutControls is the bar over the bottom of the video: quality on the
-// left; Snapshot, Info and Fullscreen on the right.
+// layoutControls are the bars over the video: back, name, status, camera
+// list and panel at the top; quality, listening, snapshot and fullscreen at
+// the bottom; the pan/tilt arrows at the edges.
 func (u *UI) layoutControls(gtx layout.Context) {
-	if u.cam.quality.Clicked(gtx) {
-		u.toggleQuality()
+	c := &u.cam
+	if c.back.Clicked(gtx) {
+		u.Back()
 	}
-	if u.cam.snap.Clicked(gtx) {
+	if c.snap.Clicked(gtx) {
 		u.snapshot()
 	}
-	if u.cam.info.Clicked(gtx) {
-		u.toggleInfo()
+	if c.panelBtn.Clicked(gtx) {
+		u.togglePanel()
 	}
-	if u.cam.full.Clicked(gtx) {
+	if c.full.Clicked(gtx) {
 		u.setFullscreen(!u.fullscreen)
 	}
-	if u.cam.listenBtn.Clicked(gtx) {
+	if c.listenBtn.Clicked(gtx) {
 		u.toggleListen()
 	}
-	if u.cam.volume.Update(gtx) {
-		u.applyVolume(float64(u.cam.volume.Value)) // saved when the drag ends
-	}
-	if u.cam.volDragging && !u.cam.volume.Dragging() {
-		u.saveSettings()
-	}
-	u.cam.volDragging = u.cam.volume.Dragging()
 	size := gtx.Constraints.Max
 	if u.ptzVisible() {
 		u.layoutPTZ(gtx)
 	}
-	top := size.Y - gtx.Dp(96)
-	paint.LinearGradientOp{
-		Stop1: f32.Pt(0, float32(top)), Color1: color.NRGBA{},
-		Stop2: f32.Pt(0, float32(size.Y)), Color2: colorAlpha(colBlack, 180),
-	}.Add(gtx.Ops)
-	g := clip.Rect{Min: image.Pt(0, top), Max: size}.Push(gtx.Ops)
-	paint.PaintOp{}.Add(gtx.Ops)
-	g.Pop()
-
-	rowH := gtx.Dp(40)
-	defer op.Offset(image.Pt(0, size.Y-rowH-gtx.Dp(12))).Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: image.Pt(size.X, rowH)}
-	fullIcon := icFullscreen
-	if u.fullscreen {
-		fullIcon = icFullscreenExit
+	scrim := func(y0, y1 int, darkAtTop bool) {
+		c0, c1 := color.NRGBA{}, color.NRGBA{A: uint8(int(255*scrimAlpha) * 9 / 10)}
+		if darkAtTop {
+			c0, c1 = c1, c0
+		}
+		paint.LinearGradientOp{Stop1: f32.Pt(0, float32(y0)), Color1: c0, Stop2: f32.Pt(0, float32(y1)), Color2: c1}.Add(gtx.Ops)
+		r := clip.Rect{Min: image.Pt(0, y0), Max: image.Pt(size.X, y1)}.Push(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		r.Pop()
 	}
-	q := u.cameraQuality(u.cameraID)
-	layout.Inset{Left: 16, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	scrim(0, gtx.Dp(88), true)
+	scrim(size.Y-gtx.Dp(96), size.Y, false)
+	focus := false
+	watch := func(tags ...event.Tag) {
+		for _, t := range tags {
+			if gtx.Focused(t) {
+				focus = true
+			}
+		}
+	}
+	// Top bar.
+	top := gtx
+	top.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: image.Pt(size.X, gtx.Dp(56))}
+	d, _ := u.device(u.cameraID)
+	layout.Inset{Left: gap2, Right: gap2, Top: gap2}.Layout(top, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.qualityPill(gtx, qualityLabel(q))
+				return u.iconBtn(gtx, &c.back, icBack, "Back", IconOpts{OnVideo: true})
+			}),
+			layout.Rigid(layout.Spacer{Width: gap2}.Layout),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(u.text(tsSubtitle, colText, d.Name()).Layout),
+						layout.Rigid(layout.Spacer{Width: gap2}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if st, ok := u.viewStatus(); ok {
+								return u.statusChip(gtx, st)
+							}
+							return layout.Dimensions{}
+						}),
+					)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				tip := "Cameras"
+				if u.camListBeside() {
+					tip = "Show or hide the camera list"
+				}
+				return u.iconBtn(gtx, &c.listBtn, icList, tip, IconOpts{OnVideo: true, Toggled: u.camListBeside() && !u.d.Settings.HideCamList})
+			}),
+			layout.Rigid(layout.Spacer{Width: gap1}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.iconBtn(gtx, &c.panelBtn, icPanel, "Panel (I)", IconOpts{OnVideo: true, Toggled: c.panelOpen, Side: TipLeft})
+			}),
+		)
+	})
+	// Bottom bar.
+	rowH := gtx.Dp(48)
+	bo := op.Offset(image.Pt(0, size.Y-rowH-gtx.Dp(gap2))).Push(gtx.Ops)
+	bot := gtx
+	bot.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: image.Pt(size.X, rowH)}
+	fullIcon, fullTip := icFullscreen, "Fullscreen (F)"
+	if u.fullscreen {
+		fullIcon, fullTip = icFullscreenExit, "Leave fullscreen (F)"
+	}
+	q := u.cameraQuality(u.cameraID)
+	layout.Inset{Left: gap3, Right: gap2}.Layout(bot, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				sel := 0
+				if q == relay.QualitySD {
+					sel = 1
+				}
+				dims, p := u.segmented(gtx, &c.qualitySeg, []string{"HD", "SD"}, nil, sel)
+				if p >= 0 && p != sel {
+					u.toggleQuality()
+				}
+				return dims
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !u.cam.listening {
+				if !c.listening {
 					return layout.Dimensions{}
 				}
-				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(110), gtx.Dp(32)))
-				if !u.cam.volume.Dragging() {
-					u.cam.volume.Value = float32(u.d.Settings.Volume())
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(120), gtx.Dp(32)))
+				if !c.volume.Dragging() {
+					c.volume.Value = float32(u.d.Settings.Volume())
 				}
-				sl := material.Slider(u.th, &u.cam.volume)
-				sl.Color = colAccent
-				return sl.Layout(gtx)
+				dims, changed := u.slider(gtx, &c.volume, "Volume")
+				if changed {
+					u.applyVolume(float64(c.volume.Value)) // saved when the drag ends
+					if !c.volume.Dragging() {
+						u.saveSettings()
+					}
+				}
+				watch(&c.volume)
+				return dims
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if u.d.Listen == nil {
 					return layout.Dimensions{}
 				}
-				ic := icVolumeOff
-				if u.cam.listening {
-					ic = icVolumeUp
+				ic, tip := icVolumeOff, "Listen (M)"
+				if c.listening {
+					ic, tip = icVolumeUp, "Stop listening (M)"
 				}
-				return iconButton(gtx, &u.cam.listenBtn, ic, colText, 22)
+				return u.iconBtn(gtx, &c.listenBtn, ic, tip, IconOpts{OnVideo: true, Toggled: c.listening, Side: TipAbove})
 			}),
+			layout.Rigid(layout.Spacer{Width: gap1}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return iconButton(gtx, &u.cam.snap, icSnapshot, colText, 22)
+				return u.iconBtn(gtx, &c.snap, icSnapshot, "Snapshot (S)", IconOpts{OnVideo: true, Side: TipAbove})
 			}),
+			layout.Rigid(layout.Spacer{Width: gap1}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return iconButton(gtx, &u.cam.info, icInfo, colText, 22)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return iconButton(gtx, &u.cam.full, fullIcon, colText, 22)
+				return u.iconBtn(gtx, &c.full, fullIcon, fullTip, IconOpts{OnVideo: true, Side: TipAbove})
 			}),
 		)
 	})
-}
-
-// qualityPill shows the quality; clicking switches it.
-func (u *UI) qualityPill(gtx layout.Context, label string) layout.Dimensions {
-	return u.cam.quality.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		bg := colorAlpha(colText, 40)
-		if u.cam.quality.Hovered() {
-			bg = colorAlpha(colText, 70)
-		}
-		return panel(gtx, bg, 14, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 12, Right: 12, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := u.label(unit.Sp(13), colText, label)
-				l.Font.Weight = font.Bold
-				return l.Layout(gtx)
-			})
-		})
-	})
-}
-
-// toggleInfo opens (on the Info tab) or closes the camera panel.
-func (u *UI) toggleInfo() {
-	u.cam.infoOpen = !u.cam.infoOpen
-	if u.cam.infoOpen {
-		u.cam.panelTab = 0
+	bo.Pop()
+	if c.volDragging && !c.volume.Dragging() {
+		u.saveSettings()
 	}
+	c.volDragging = c.volume.Dragging()
+	watch(&c.back, &c.listBtn, &c.panelBtn, &c.listenBtn, &c.snap, &c.full)
+	for i := range c.qualitySeg.btns {
+		watch(&c.qualitySeg.btns[i])
+	}
+	for i := range c.ptz.arrows {
+		watch(&c.ptz.arrows[i])
+	}
+	if focus {
+		c.focusIn = true
+	}
+}
+
+// viewStatus is the camera view's status chip: Live, Connecting… or the
+// failure.
+func (u *UI) viewStatus() (Status, bool) {
+	if u.camFeed == nil {
+		return Status{}, false
+	}
+	switch st := u.camFeed.Status(); st.State {
+	case video.Playing:
+		return Status{Label: "Live", Icon: icOnline, Color: colLive}, true
+	case video.Failed:
+		return Status{Label: "Not playing", Icon: icOffline, Color: colError}, true
+	}
+	return Status{Label: "Connecting…", Icon: icSchedule, Color: colWarn}, true
 }

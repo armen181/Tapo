@@ -123,9 +123,9 @@ func TestLive_Screens(t *testing.T) {
 			sizes[name+" "+qualityLabel(q)] = sz
 			t.Logf("%s %s: %dx%d at %.1f fps", name, qualityLabel(q), sz.X, sz.Y, f.FrameRate())
 			if i == 0 && q == relay.QualityHD {
-				u.cam.infoOpen, u.cam.lastMove = true, time.Now()
+				u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab, u.cam.lastMove = true, true, tabInfo, time.Now()
 				shoot(t, u, 1280, 800, "live-camera-padest-hd")
-				u.cam.infoOpen = false
+				u.cam.panelOpen = false
 			}
 		}
 		if hd, sd := sizes[name+" HD"], sizes[name+" SD"]; hd.X <= sd.X {

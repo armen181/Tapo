@@ -4,20 +4,35 @@ import (
 	"image/color"
 	"testing"
 
-	"gioui.org/unit"
-
 	"tapo-go/internal/video"
 )
 
-func TestSidebarVisible(t *testing.T) {
-	for _, c := range []struct {
-		w    float32
-		full bool
-		want bool
-	}{{599, false, false}, {600, false, true}, {1280, false, true}, {1280, true, false}} {
-		if got := sidebarVisible(unit.Dp(c.w), c.full); got != c.want {
-			t.Errorf("sidebarVisible(%v, %v) = %v, want %v", c.w, c.full, got, c.want)
+func TestCamList_BesideOnlyWide(t *testing.T) {
+	u, a, _ := signedInUI(t, 4)
+	u.OpenCamera(a.cams[0].DeviceID)
+	for w, want := range map[int]bool{1920: true, 1600: true, 1599: false, 800: false} {
+		frame(u, w, 900)
+		if got := u.camListBeside(); got != want {
+			t.Errorf("width %d: beside %v, want %v", w, got, want)
 		}
+	}
+	u.setFullscreen(true)
+	frame(u, 1920, 1000)
+	if u.camListBeside() {
+		t.Error("fullscreen has no camera list beside the video")
+	}
+}
+
+func TestCamera_NextCameraWraps(t *testing.T) {
+	u, a, _ := signedInUI(t, 3)
+	u.OpenCamera(a.cams[2].DeviceID)
+	u.nextCamera(1)
+	if u.cameraID != a.cams[0].DeviceID {
+		t.Fatalf("after the last camera: %s", u.cameraID)
+	}
+	u.nextCamera(-1)
+	if u.cameraID != a.cams[2].DeviceID {
+		t.Fatalf("before the first camera: %s", u.cameraID)
 	}
 }
 
@@ -55,10 +70,10 @@ func TestSidebar_QuickSwitching(t *testing.T) {
 func TestDrawer_EscClosesFirst(t *testing.T) {
 	u, a, _ := signedInUI(t, 4)
 	u.OpenCamera(a.cams[0].DeviceID)
-	u.cam.drawerOpen = true
+	u.cam.listOpen = true
 	u.escape()
-	if u.cam.drawerOpen || u.Screen() != ScreenCamera {
-		t.Fatalf("drawer %v screen %v", u.cam.drawerOpen, u.Screen())
+	if u.cam.listOpen || u.Screen() != ScreenCamera {
+		t.Fatalf("drawer %v screen %v", u.cam.listOpen, u.Screen())
 	}
 	u.escape()
 	if u.Screen() != ScreenCameras {
@@ -78,8 +93,9 @@ func TestScreens_Sidebar(t *testing.T) {
 	cur := feeds.feed(a.cams[1].DeviceID)
 	u.OpenCamera(a.cams[1].DeviceID)
 	cur.frame, cur.status = testPicture(1280, 720, color.RGBA{60, 160, 220, 255}), video.Status{State: video.Playing}
-	shoot(t, u, 1280, 800, "camera-sidebar-1280")
-	u.cam.drawerOpen = true
+	shoot(t, u, 1920, 1000, "camera-list-1920")
+	u.cam.listOpen = true
+	u.cam.listFade = fade{on: true}
 	shoot(t, u, 400, 700, "camera-drawer-400")
 }
 
@@ -89,7 +105,7 @@ func TestSidebar_CurrentRowUsesVideoCache(t *testing.T) {
 	f := feeds.feed(id)
 	u.OpenCamera(id)
 	f.frame, f.status = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}
-	frame(u, 1280, 800)
+	frame(u, 1920, 1000) // the list is beside the video
 	if c := u.thumbs[id]; c != nil && c.src != nil {
 		t.Fatal("the current camera's row uploaded the live frame a second time (own picture cache)")
 	}
@@ -98,9 +114,9 @@ func TestSidebar_CurrentRowUsesVideoCache(t *testing.T) {
 func TestFullscreen_ClosesDrawer(t *testing.T) {
 	u, a, _ := signedInUI(t, 4)
 	u.OpenCamera(a.cams[0].DeviceID)
-	u.cam.drawerOpen = true
+	u.cam.listOpen = true
 	u.setFullscreen(true)
-	if u.cam.drawerOpen {
+	if u.cam.listOpen {
 		t.Fatal("the drawer stays open (hidden) in fullscreen")
 	}
 	u.escape()

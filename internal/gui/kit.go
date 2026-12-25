@@ -235,6 +235,7 @@ func (u *UI) focusRing(gtx layout.Context, tag event.Tag, size image.Point, r un
 func (u *UI) beginInput(gtx layout.Context) {
 	u.pressedThisFrame = false
 	u.ringTag = nil
+	u.typing, u.typingNext = u.typingNext, false
 	u.tip.shown = false
 	if u.refocus != nil {
 		gtx.Execute(key.FocusCmd{Tag: u.refocus})
