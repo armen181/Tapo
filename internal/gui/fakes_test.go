@@ -1,0 +1,157 @@
+package gui
+
+import (
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"sync"
+	"time"
+
+	"tapo-go/internal/account"
+	"tapo-go/internal/store"
+	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
+)
+
+// fakeAccount is a programmable Account; the password is "pw".
+type fakeAccount struct {
+	mu          sync.Mutex
+	restoreErr  error
+	signInDelay time.Duration
+	saved       bool
+	signedIn    bool
+	email       string
+	cams        []tapo.Device
+	calls       []string
+}
+
+func newFakeAccount(cams int) *fakeAccount {
+	a := &fakeAccount{restoreErr: store.ErrSignedOut, saved: true}
+	names := []string{"Padest", "ners", "avto", "varot", "hayat", "dem_aj", "dur_dzax", "verev_aj", "mejtex", "varot_durs"}
+	models := []string{"C100", "C100", "C216", "C100", "C100", "C120", "C120", "C216", "C216", "C120"}
+	for i := 0; i < cams; i++ {
+		a.cams = append(a.cams, tapo.Device{DeviceID: names[i] + "-id", DeviceType: "SMART.IPCAMERA", Alias: names[i], Model: models[i]})
+	}
+	return a
+}
+
+func (a *fakeAccount) log(s string) {
+	a.mu.Lock()
+	a.calls = append(a.calls, s)
+	a.mu.Unlock()
+}
+
+func (a *fakeAccount) Status() account.Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return account.Status{SignedIn: a.signedIn, Email: a.email, Saved: a.saved}
+}
+
+func (a *fakeAccount) Restore(context.Context) error {
+	a.log("restore")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.restoreErr == nil {
+		a.signedIn, a.email = true, "me@x"
+	}
+	return a.restoreErr
+}
+
+func (a *fakeAccount) SignIn(_ context.Context, email, pass string, remember bool) error {
+	a.log("signin " + email + " " + map[bool]string{true: "remember", false: "once"}[remember])
+	time.Sleep(a.signInDelay)
+	if pass != "pw" {
+		return &tapo.APIError{Where: "login", Code: -20601, Msg: "Incorrect email or password"}
+	}
+	a.mu.Lock()
+	a.signedIn, a.email = true, email
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *fakeAccount) SignOut() error {
+	a.log("signout")
+	a.mu.Lock()
+	a.signedIn = false
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *fakeAccount) Cameras() []tapo.Device {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.signedIn {
+		return nil
+	}
+	return append([]tapo.Device(nil), a.cams...)
+}
+
+// fakeFeed is a Feed with a fixed picture and state.
+type fakeFeed struct {
+	mu       sync.Mutex
+	acquired int
+	released int
+	frame    *image.RGBA
+	thumb    image.Image
+	status   video.Status
+}
+
+func (f *fakeFeed) Acquire() { f.mu.Lock(); f.acquired++; f.mu.Unlock() }
+func (f *fakeFeed) Release() { f.mu.Lock(); f.released++; f.mu.Unlock() }
+func (f *fakeFeed) Frame() *image.RGBA {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.frame
+}
+func (f *fakeFeed) Thumbnail() image.Image {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.frame != nil {
+		return f.frame
+	}
+	return f.thumb
+}
+func (f *fakeFeed) Status() video.Status {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.status
+}
+func (f *fakeFeed) counts() (int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.acquired, f.released
+}
+
+type fakeFeeds struct {
+	mu sync.Mutex
+	m  map[string]*fakeFeed
+}
+
+func newFakeFeeds() *fakeFeeds { return &fakeFeeds{m: map[string]*fakeFeed{}} }
+
+func (fs *fakeFeeds) Get(d tapo.Device) Feed { return fs.feed(d.DeviceID) }
+
+func (fs *fakeFeeds) feed(id string) *fakeFeed {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	f, ok := fs.m[id]
+	if !ok {
+		f = &fakeFeed{status: video.Status{State: video.Connecting}}
+		fs.m[id] = f
+	}
+	return f
+}
+
+// testPicture is a 16:9 gradient standing in for a camera frame.
+func testPicture(w, h int, tint color.RGBA) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{uint8(int(tint.R) * x / w), uint8(int(tint.G) * y / h), tint.B, 255})
+		}
+	}
+	return img
+}
+
+var errOffline = errors.New("relay: HTTP status 500: device offline (error -1007)")

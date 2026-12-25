@@ -1,0 +1,133 @@
+package gui
+
+import (
+	"image"
+	"strings"
+	"testing"
+	"time"
+
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"tapo-go/internal/store"
+	"tapo-go/internal/video"
+)
+
+func newTestUI(t *testing.T, a *fakeAccount) (*UI, *fakeFeeds) {
+	t.Helper()
+	feeds := newFakeFeeds()
+	u := NewUI(Deps{
+		Account:     a,
+		Feeds:       feeds,
+		Settings:    LoadSettings(t.TempDir() + "/settings.json"),
+		SnapshotDir: t.TempDir(),
+		Now:         time.Now,
+	})
+	return u, feeds
+}
+
+// frame lays the UI out once without a GPU (ops are only recorded).
+func frame(u *UI, w, h int) {
+	var ops op.Ops
+	gtx := layout.Context{
+		Ops:         &ops,
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Constraints: layout.Exact(image.Pt(w, h)),
+		Now:         time.Now(),
+	}
+	u.Layout(gtx)
+}
+
+func TestNav_RestoreSignedIn(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	u, _ := newTestUI(t, a)
+	u.Start()
+	if u.Screen() != ScreenStarting {
+		t.Fatalf("screen before restore finished = %v", u.Screen())
+	}
+	u.Drain()
+	if u.Screen() != ScreenCameras {
+		t.Fatalf("screen = %v", u.Screen())
+	}
+}
+
+func TestNav_RestoreSignedOut(t *testing.T) {
+	for _, err := range []error{store.ErrSignedOut, store.ErrKeychain} {
+		a := newFakeAccount(4)
+		a.restoreErr = err
+		u, _ := newTestUI(t, a)
+		u.Start()
+		u.Drain()
+		if u.Screen() != ScreenSignIn {
+			t.Fatalf("restore error %v → screen %v", err, u.Screen())
+		}
+	}
+}
+
+func TestNav_NoFFmpeg(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	u := NewUI(Deps{Account: a, Feeds: newFakeFeeds(), Settings: LoadSettings(t.TempDir() + "/s.json"),
+		FFmpegErr: video.ErrNoFFmpeg, Now: time.Now})
+	u.Start()
+	u.Drain()
+	if u.Screen() != ScreenNoFFmpeg {
+		t.Fatalf("screen = %v", u.Screen())
+	}
+}
+
+func TestNav_SignInFlow(t *testing.T) {
+	a := newFakeAccount(4)
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	u.SignIn("me@x", "bad", true)
+	u.Drain()
+	if u.Screen() != ScreenSignIn || !strings.Contains(u.signin.err, "Incorrect email or password") {
+		t.Fatalf("screen %v, error %q", u.Screen(), u.signin.err)
+	}
+	u.SignIn("me@x", "pw", true)
+	u.Drain()
+	if u.Screen() != ScreenCameras || u.signin.err != "" {
+		t.Fatalf("screen %v, error %q", u.Screen(), u.signin.err)
+	}
+	if last := a.calls[len(a.calls)-1]; last != "signin me@x remember" {
+		t.Fatalf("last call %q", last)
+	}
+}
+
+func TestNav_SignInDoesNotBlock(t *testing.T) {
+	a := newFakeAccount(4)
+	a.signInDelay = 2 * time.Second
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	start := time.Now()
+	u.SignIn("me@x", "pw", true)
+	frame(u, 800, 600)
+	if d := time.Since(start); d > 300*time.Millisecond {
+		t.Fatalf("SignIn + a frame took %v: the UI waited on the account", d)
+	}
+	if !u.signin.busy {
+		t.Fatal("the sign-in form isn't marked busy while signing in")
+	}
+	u.Drain()
+	if u.Screen() != ScreenCameras {
+		t.Fatalf("screen = %v", u.Screen())
+	}
+}
+
+func TestNav_SignOut(t *testing.T) {
+	a := newFakeAccount(4)
+	a.restoreErr = nil
+	u, _ := newTestUI(t, a)
+	u.Start()
+	u.Drain()
+	u.SignOut()
+	u.Drain()
+	if u.Screen() != ScreenSignIn || a.calls[len(a.calls)-1] != "signout" {
+		t.Fatalf("screen %v calls %v", u.Screen(), a.calls)
+	}
+}

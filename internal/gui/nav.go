@@ -1,0 +1,155 @@
+package gui
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"tapo-go/internal/store"
+	"tapo-go/internal/tapo"
+)
+
+// Screen is what the window shows.
+type Screen int
+
+const (
+	ScreenStarting Screen = iota
+	ScreenSignIn
+	ScreenCameras
+	ScreenCamera
+	ScreenGrid
+	ScreenNoFFmpeg
+)
+
+func (s Screen) String() string {
+	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg"}[s]
+}
+
+const savedNotice = "Couldn't save your sign-in to the system keychain; you'll sign in again next time."
+
+// Start begins: FFmpeg check, then restoring the saved session.
+func (u *UI) Start() {
+	if u.d.FFmpegErr != nil {
+		u.setScreen(ScreenNoFFmpeg)
+		return
+	}
+	u.restore()
+}
+
+func (u *UI) restore() {
+	u.setScreen(ScreenStarting)
+	u.run(func() func() {
+		err := u.d.Account.Restore(context.Background())
+		return func() {
+			switch {
+			case err == nil:
+				u.setScreen(ScreenCameras)
+			case errors.Is(err, store.ErrSignedOut), errors.Is(err, store.ErrKeychain):
+				u.setScreen(ScreenSignIn)
+			default:
+				u.signin.err = "Couldn't restore your session: " + friendly(err)
+				u.setScreen(ScreenSignIn)
+			}
+		}
+	})
+}
+
+// SignIn signs in in the background; the form shows a spinner meanwhile.
+func (u *UI) SignIn(email, pass string, remember bool) {
+	if u.signin.busy {
+		return
+	}
+	u.signin.busy, u.signin.err = true, ""
+	u.run(func() func() {
+		err := u.d.Account.SignIn(context.Background(), email, pass, remember)
+		return func() {
+			u.signin.busy = false
+			if err != nil {
+				u.signin.err = friendly(err)
+				return
+			}
+			u.signin.password.SetText("")
+			u.notice = ""
+			if !u.d.Account.Status().Saved {
+				u.notice = savedNotice
+			}
+			u.setScreen(ScreenCameras)
+		}
+	})
+}
+
+// SignOut returns to the sign-in screen at once and signs out behind it.
+func (u *UI) SignOut() {
+	u.bar.menuOpen = false
+	u.setScreen(ScreenSignIn)
+	u.run(func() func() {
+		_ = u.d.Account.SignOut()
+		return nil
+	})
+}
+
+// OpenCamera shows one camera full size.
+func (u *UI) OpenCamera(id string) {
+	if u.screen == ScreenCameras || u.screen == ScreenGrid {
+		u.back = u.screen
+	}
+	u.leave(u.screen)
+	u.cameraID = id
+	u.screen = ScreenCamera
+	u.enter(ScreenCamera)
+}
+
+// ShowGrid shows the 2x2 grid; ShowCameras the camera list.
+func (u *UI) ShowGrid()    { u.setScreen(ScreenGrid) }
+func (u *UI) ShowCameras() { u.setScreen(ScreenCameras) }
+
+// Back goes to the previous screen (Esc).
+func (u *UI) Back() {
+	switch u.screen {
+	case ScreenCamera:
+		if u.back == ScreenGrid {
+			u.setScreen(ScreenGrid)
+		} else {
+			u.setScreen(ScreenCameras)
+		}
+	case ScreenGrid:
+		u.setScreen(ScreenCameras)
+	}
+}
+
+func (u *UI) setScreen(s Screen) {
+	if u.screen == s {
+		return
+	}
+	u.leave(u.screen)
+	u.screen = s
+	u.enter(s)
+	u.redraw()
+}
+
+func (u *UI) enter(s Screen) {
+	if f := u.onEnter[s]; f != nil {
+		f()
+	}
+}
+
+func (u *UI) leave(s Screen) {
+	if f := u.onLeave[s]; f != nil {
+		f()
+	}
+}
+
+// friendly turns an error into a sentence for the user.
+func friendly(err error) string {
+	var apiErr *tapo.APIError
+	if errors.As(err, &apiErr) && apiErr.Msg != "" {
+		return apiErr.Msg
+	}
+	return err.Error()
+}
+
+// toastFor shows a short message at the bottom for d.
+func (u *UI) toastFor(msg string, d time.Duration) {
+	u.toast, u.toastUntil = msg, u.d.Now().Add(d)
+	u.redraw()
+}

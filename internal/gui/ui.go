@@ -1,0 +1,202 @@
+package gui
+
+import (
+	"context"
+	"image"
+	"sync"
+	"time"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+
+	"tapo-go/internal/account"
+	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
+)
+
+// Account is what the GUI needs from internal/account.
+type Account interface {
+	Status() account.Status
+	Restore(ctx context.Context) error
+	SignIn(ctx context.Context, email, pass string, remember bool) error
+	SignOut() error
+	Cameras() []tapo.Device
+}
+
+// Feed is one camera's live picture (internal/video.Feed).
+type Feed interface {
+	Acquire()
+	Release()
+	Frame() *image.RGBA
+	Thumbnail() image.Image
+	Status() video.Status
+}
+
+// Feeds gives each camera's feed.
+type Feeds interface {
+	Get(d tapo.Device) Feed
+}
+
+// Deps is everything the UI talks to.
+type Deps struct {
+	Account       Account
+	Feeds         Feeds
+	Settings      *Settings
+	FFmpegErr     error
+	RetryFFmpeg   func() error
+	SnapshotDir   string
+	Fullscreen    func(on bool)
+	SetInvalidate func(func())
+	Now           func() time.Time
+}
+
+// UI holds all app state; Layout draws it. Everything but the background
+// tasks runs on the window's goroutine.
+type UI struct {
+	d  Deps
+	th *material.Theme
+
+	mu      sync.Mutex
+	results []func()
+	pending sync.WaitGroup
+
+	invalidate func()
+
+	screen   Screen
+	back     Screen
+	cameraID string
+	onEnter  map[Screen]func()
+	onLeave  map[Screen]func()
+
+	signin     signinForm
+	bar        topBar
+	fullscreen bool
+	notice     string
+	toast      string
+	toastUntil time.Time
+}
+
+// NewUI builds the UI; call Start to begin.
+func NewUI(d Deps) *UI {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Settings == nil {
+		d.Settings = &Settings{}
+	}
+	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}}
+	u.signin.init()
+	return u
+}
+
+// Screen is the current screen.
+func (u *UI) Screen() Screen { return u.screen }
+
+// Layout draws the whole window.
+func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
+	u.applyPending()
+	u.handleKeys(gtx)
+	fill(gtx, colBg)
+	switch u.screen {
+	case ScreenStarting:
+		u.layoutStarting(gtx)
+	case ScreenSignIn:
+		u.layoutSignIn(gtx)
+	case ScreenNoFFmpeg:
+		u.layoutNoFFmpeg(gtx)
+	default:
+		u.layoutMain(gtx)
+	}
+	u.layoutToast(gtx)
+	return layout.Dimensions{Size: gtx.Constraints.Max}
+}
+
+func (u *UI) handleKeys(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(key.Filter{Name: key.NameEscape}, key.Filter{Name: "F"})
+		if !ok {
+			return
+		}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press {
+			continue
+		}
+		switch e.Name {
+		case key.NameEscape:
+			u.escape()
+		case "F":
+			if u.screen == ScreenCamera {
+				u.setFullscreen(!u.fullscreen)
+			}
+		}
+	}
+}
+
+func (u *UI) escape() {
+	switch {
+	case u.bar.menuOpen:
+		u.bar.menuOpen = false
+	case u.fullscreen:
+		u.setFullscreen(false)
+	default:
+		u.Back()
+	}
+}
+
+func (u *UI) setFullscreen(on bool) {
+	u.fullscreen = on
+	if u.d.Fullscreen != nil {
+		u.d.Fullscreen(on)
+	}
+	u.redraw()
+}
+
+func (u *UI) layoutStarting(gtx layout.Context) {
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Dp(40)))
+				l := material.Loader(u.th)
+				l.Color = colAccent
+				return l.Layout(gtx)
+			}),
+			layout.Rigid(layout.Spacer{Height: 16}.Layout),
+			layout.Rigid(u.label(unit.Sp(15), colTextDim, "Connecting to Tapo…").Layout),
+		)
+	})
+}
+
+// layoutMain is the top bar plus the cameras, camera or grid screen.
+func (u *UI) layoutMain(gtx layout.Context) {
+	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(u.layoutTopBar),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			switch u.screen {
+			case ScreenCamera:
+				return u.layoutCamera(gtx)
+			case ScreenGrid:
+				return u.layoutGrid(gtx)
+			}
+			return u.layoutCameras(gtx)
+		}),
+	)
+	u.layoutAccountMenu(gtx)
+}
+
+func (u *UI) layoutToast(gtx layout.Context) {
+	if u.toast == "" || !u.d.Now().Before(u.toastUntil) {
+		u.toast = ""
+		return
+	}
+	gtx.Execute(op.InvalidateCmd{At: u.toastUntil})
+	layout.S.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.UniformInset(24).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return panel(gtx, colSurfaceHover, 8, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 10, Bottom: 10, Left: 16, Right: 16}.Layout(gtx, u.label(unit.Sp(14), colText, u.toast).Layout)
+			})
+		})
+	})
+}
