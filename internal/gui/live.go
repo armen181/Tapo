@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -30,6 +31,9 @@ type liveView struct {
 	focusSearch bool // move the focus to the search at the next frame
 	view        Segmented
 	refresh     widget.Clickable
+	spin        bool      // the refresh glyph turns (a refresh the user asked for)
+	spinUntil   time.Time // at least one turn
+	spinAngle   float32   // last frame (tests)
 }
 
 // camStatus is a camera's status for tiles and lists: Live while playing,
@@ -162,7 +166,18 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 					}),
 					layout.Rigid(layout.Spacer{Width: gap1}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.iconBtn(gtx, &u.live.refresh, icRefresh, "Refresh cameras", IconOpts{Side: TipLeft})
+						o := IconOpts{Side: TipLeft}
+						if lv := &u.live; lv.spin {
+							now := u.d.Now()
+							if !u.listing && !now.Before(lv.spinUntil) || u.reduceMotion() {
+								lv.spin = false
+							} else {
+								o.Spin = float32(2 * math.Pi * float64(now.UnixMilli()%1000) / 1000)
+								lv.spinAngle = o.Spin
+								u.loop(gtx)
+							}
+						}
+						return u.iconBtn(gtx, &u.live.refresh, icRefresh, "Refresh cameras", o)
 					}),
 				)
 			}})
@@ -219,7 +234,9 @@ func (u *UI) refreshNow() {
 	if u.d.Refresher != nil && u.screen == ScreenCameras {
 		u.d.Refresher.Start(u.d.Account.Cameras())
 	}
-	u.toastFor("Refreshing cameras…", 2*time.Second)
+	// The button's glyph turns while the list refreshes (at least one turn).
+	u.live.spin, u.live.spinUntil = true, u.d.Now().Add(time.Second)
+	u.redraw()
 }
 
 // noticeCard is an informational card with a warning icon.

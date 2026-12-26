@@ -5,8 +5,12 @@ import (
 	"image"
 	"time"
 
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -34,6 +38,20 @@ type recentView struct {
 	right   widget.Clickable
 	fadeL   bool // more cards to the left (an edge fade and an arrow), last frame
 	fadeR   bool
+	arrows  fade    // the arrows show while the strip is hovered or focused
+	arrowsV float32 // their visibility last frame (tests)
+	hover   bool    // the pointer is over the strip
+	hoverT  bool    // the strip's hover area's tag
+	cardW   int     // a card and its gap, last frame
+	scroll  spring  // an arrow's smooth scroll: the target offset in px
+}
+
+// recentLift is the room above the cards for their hover lift.
+const recentLift = unit.Dp(4)
+
+// scrollX is the strip's scroll offset in pixels.
+func (r *recentView) scrollX() int {
+	return r.list.Position.First*r.cardW + r.list.Position.Offset
 }
 
 // reloadRecent fetches the newest events for the strip.
@@ -111,15 +129,43 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			r.list.Axis = layout.Horizontal
 			cardW := gtx.Dp(176) + gtx.Dp(gap3)
+			r.cardW = cardW
 			page := max(1, gtx.Constraints.Max.X/cardW-1)
+			maxX := max(0, len(r.items)*cardW-gtx.Dp(gap3)-gtx.Constraints.Max.X)
+			reduce := u.reduceMotion()
+			// The arrows scroll a page with a spring; a wheel or drag stops it.
+			if r.scroll.moving() && r.scrollX() != int(r.scroll.x+0.5) {
+				r.scroll = spring{}
+			}
+			go1 := func(dir int) {
+				from := r.scrollX()
+				r.scroll.snap(float32(from))
+				r.scroll.set(float32(min(max(from+dir*page*cardW, 0), maxX)))
+			}
 			if r.left.Clicked(gtx) {
-				r.list.ScrollTo(max(0, r.list.Position.First-page))
+				go1(-1)
 			}
 			if r.right.Clicked(gtx) {
-				r.list.ScrollTo(min(len(r.items)-1, r.list.Position.First+page))
+				go1(1)
+			}
+			if r.scroll.moving() {
+				x := int(r.scroll.value(gtx, springSmooth, reduce) + 0.5)
+				x = min(max(x, 0), maxX)
+				r.list.Position.First, r.list.Position.Offset = x/cardW, x%cardW
+				r.scroll.x = float32(x)
+			}
+			for {
+				ev, ok := gtx.Event(pointer.Filter{Target: &r.hoverT, Kinds: pointer.Enter | pointer.Move | pointer.Leave | pointer.Cancel})
+				if !ok {
+					break
+				}
+				if e, ok := ev.(pointer.Event); ok {
+					r.hover = e.Kind == pointer.Enter || e.Kind == pointer.Move
+				}
 			}
 			d := r.list.Layout(gtx, len(r.items), func(gtx layout.Context, i int) layout.Dimensions {
-				return layout.Inset{Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				// Headroom: the list clips, and a hovered card lifts 2 dp.
+				return layout.Inset{Right: gap3, Top: recentLift}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return u.recentCardView(gtx, r.items[i])
 				})
 			})
@@ -137,8 +183,26 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 				paint.PaintOp{}.Add(gtx.Ops)
 				st.Pop()
 			}
+			hs := clip.Rect{Max: d.Size}.Push(gtx.Ops)
+			hp := pointer.PassOp{}.Push(gtx.Ops)
+			event.Op(gtx.Ops, &r.hoverT)
+			hp.Pop()
+			hs.Pop()
+			focused := gtx.Focused(&r.left) || gtx.Focused(&r.right)
+			for _, e := range r.items {
+				if gtx.Focused(u.recentCard(e.ID)) {
+					focused = true
+				}
+			}
+			r.arrows.set(r.hover || focused, gtx.Now)
+			av := r.arrows.value(gtx, 120*time.Millisecond, reduce)
+			r.arrowsV = av
 			arrow := func(b *widget.Clickable, ic *Icon, tip string, x int) {
-				layoutAt(gtx, image.Pt(x, (ph-gtx.Dp(28))/2), func(gtx layout.Context) layout.Dimensions {
+				if av <= 0 {
+					return
+				}
+				layoutAt(gtx, image.Pt(x, gtx.Dp(recentLift)+(ph-gtx.Dp(28))/2), func(gtx layout.Context) layout.Dimensions {
+					defer paint.PushOpacity(gtx.Ops, av).Pop()
 					return u.iconBtn(gtx, b, ic, tip, IconOpts{OnVideo: true, Size: 28})
 				})
 			}
@@ -178,30 +242,65 @@ func eventWhen(t, now time.Time) string {
 
 func (u *UI) recentCardView(gtx layout.Context, e tapo.Event) layout.Dimensions {
 	b := u.recentCard(e.ID)
-	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	a := u.anim(b)
+	w := gtx.Dp(176)
+	ph := w * 9 / 16
+	size := image.Pt(w, ph+gtx.Dp(10)+gtx.Sp(tsCallout.Line+tsCaption.Line))
+	gtx.Constraints = layout.Exact(size)
+	// The clickable only takes the input: it clips what it draws, and a
+	// hovered card lifts out of its box.
+	var hovered, pressed bool
+	dims := b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(eventKind(e).Label + " at " + e.Camera).Add(gtx.Ops)
-		w := gtx.Dp(176)
-		ph := w * 9 / 16
-		gtx.Constraints = layout.Exact(image.Pt(w, ph+gtx.Dp(10)+gtx.Sp(tsCallout.Line+tsCaption.Line)))
-		pic := gtx
-		pic.Constraints = layout.Exact(image.Pt(w, ph))
-		u.snapBox(pic, e, unit.Dp(float32(w)/gtx.Metric.PxPerDp), unit.Dp(float32(ph)/gtx.Metric.PxPerDp))
-		layoutAt(gtx, image.Pt(gtx.Dp(6), gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min = image.Point{}
-			return u.statusChip(gtx, eventKind(e))
-		})
-		layoutAt(gtx, image.Pt(0, ph+gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Sp(tsCallout.Line+tsCaption.Line))}
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(u.text(tsCallout, colText, e.Camera).Layout),
-				layout.Rigid(u.text(tsCaption, colTextSecondary, eventWhen(e.Time, u.d.Now())).Layout),
-			)
-		})
-		if b.Hovered() {
-			paint.FillShape(gtx.Ops, colorAlpha(rgb(0xFFFFFF), 40), clip.Stroke{Path: clip.UniformRRect(image.Rect(0, 0, w, ph), gtx.Dp(rGroup)).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
-		}
-		u.focusRing(gtx, b, image.Pt(w, ph), rGroup)
-		return layout.Dimensions{Size: gtx.Constraints.Max}
+		hovered, pressed = b.Hovered(), b.Pressed()
+		return layout.Dimensions{Size: size}
 	})
+	// Hover lifts the picture 2 dp onto a shadow; a press shrinks it.
+	if !a.Pos.init {
+		a.Pos.snap(0)
+	}
+	if hovered {
+		a.Pos.set(1)
+	} else {
+		a.Pos.set(0)
+	}
+	reduce := u.reduceMotion()
+	lift := a.Pos.value(gtx, springSmooth, reduce)
+	scale := u.pressScale(gtx, a, pressed, 0.98)
+	dy := -int(lift*float32(gtx.Dp(2)) + 0.5)
+	r := gtx.Dp(8) // the picture's radius
+	pm := op.Record(gtx.Ops)
+	pic := gtx
+	pic.Constraints = layout.Exact(image.Pt(w, ph))
+	u.snapBox(pic, e, unit.Dp(float32(w)/gtx.Metric.PxPerDp), unit.Dp(float32(ph)/gtx.Metric.PxPerDp))
+	layoutAt(gtx, image.Pt(gtx.Dp(6), gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min = image.Point{}
+		return u.statusChip(gtx, eventKind(e))
+	})
+	if lift > 0.01 { // a crisp hairline on the picture's edge pixels
+		lw := max(1, gtx.Dp(1))
+		h := float32(lw) / 2
+		tr := op.Affine(f32.AffineId().Offset(f32.Pt(h, h))).Push(gtx.Ops)
+		paint.FillShape(gtx.Ops, colorAlpha(colControlEdge, uint8(255*lift)), clip.Stroke{Path: clip.UniformRRect(image.Rect(0, 0, w-lw, ph-lw), r).Path(gtx.Ops), Width: float32(lw)}.Op())
+		tr.Pop()
+	}
+	pc := pm.Stop()
+	off := op.Offset(image.Pt(0, dy)).Push(gtx.Ops)
+	if lift > 0.01 {
+		opa := paint.PushOpacity(gtx.Ops, lift)
+		u.shadow(gtx, image.Pt(w, ph), 8, u.shadowMd())
+		opa.Pop()
+	}
+	scaledCall(gtx, pc, image.Pt(w, ph), scale)
+	off.Pop()
+	layoutAt(gtx, image.Pt(0, ph+gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Sp(tsCallout.Line+tsCaption.Line))}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(u.text(tsCallout, colText, e.Camera).Layout),
+			layout.Rigid(u.text(tsCaption, colTextSecondary, eventWhen(e.Time, u.d.Now())).Layout),
+		)
+	})
+	u.focusRing(gtx, b, image.Pt(w, ph), 8)
+	return dims
 }

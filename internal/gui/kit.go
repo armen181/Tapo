@@ -208,7 +208,8 @@ type IconOpts struct {
 	Size              unit.Dp // 0 → 32 dp
 	Side              TipSide // where the tooltip goes
 	Color             color.NRGBA
-	Filled            bool // the icon's filled variant
+	Filled            bool    // the icon's filled variant
+	Spin              float32 // the glyph's rotation in radians (a refresh in progress)
 }
 
 // iconBtn is a round icon button. Every icon button has a tooltip.
@@ -265,7 +266,9 @@ func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *Icon, tip stri
 		}
 		is := s * 9 / 16
 		off := op.Offset(image.Pt((s-is)/2, (s-is)/2)).Push(gtx.Ops)
+		rot := op.Affine(f32.AffineId().Rotate(f32.Pt(float32(is)/2, float32(is)/2), o.Spin)).Push(gtx.Ops)
 		drawIcon(gtx, ic, is, fg, o.Filled || o.Toggled)
+		rot.Pop()
 		off.Pop()
 		scaledCall(gtx, m.Stop(), sz, scale)
 		u.focusRing(gtx, b, sz, size/2)

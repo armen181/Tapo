@@ -256,6 +256,10 @@ func TestRecent_ArrowScrollsPage(t *testing.T) {
 	u.Drain()
 	x.frame(u, 1280, 860)
 	first := u.recent.list.Position.First
+	e := u.recent.items[1] // stage 7c: the arrows show while the strip is hovered
+	x.send(pointer.Move, centre(t, &x, eventKind(e).Label+" at "+e.Camera), 0)
+	x.frame(u, 1280, 860)
+	x.frame(u, 1280, 860)
 	x.click(centre(t, &x, "Scroll right"))
 	x.frame(u, 1280, 860)
 	x.frame(u, 1280, 860)
