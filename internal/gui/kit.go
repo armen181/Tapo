@@ -122,7 +122,17 @@ func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o Btn
 						}
 						return layout.Dimensions{}
 					}),
-					layout.Rigid(u.text(ts, fg, label).Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						// The label truncates; the icons keep their room.
+						if o.Icon != nil || o.Busy {
+							gtx.Constraints.Max.X -= gtx.Dp(16 + 6)
+						}
+						if o.Trail != nil {
+							gtx.Constraints.Max.X -= gtx.Dp(14 + 6)
+						}
+						gtx.Constraints.Max.X = max(gtx.Constraints.Max.X, 0)
+						return u.text(ts, fg, label).Layout(gtx)
+					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if o.Trail == nil {
 							return layout.Dimensions{}

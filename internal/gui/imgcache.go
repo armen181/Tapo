@@ -2,6 +2,7 @@ package gui
 
 import (
 	"image"
+	"time"
 
 	"gioui.org/op/paint"
 )
@@ -46,7 +47,13 @@ type tileState struct {
 	f       fade
 	graySrc image.Image
 	grayOp  paint.ImageOp
+
+	noPicSince time.Time // when the tile was first drawn without a picture
 }
+
+// shimmerFor is how long a tile shimmers while waiting for its first
+// picture.
+const shimmerFor = 8 * time.Second
 
 func (u *UI) tileCache(id string) *tileState {
 	if u.tiles == nil {

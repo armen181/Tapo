@@ -286,3 +286,15 @@ func groupDivider(gtx layout.Context) layout.Dimensions {
 	paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 40}, clip.Rect(image.Rect(m, 0, m+w, h)).Op())
 	return layout.Dimensions{Size: image.Pt(2*m+w, h)}
 }
+
+// onAccentDim is secondary text on an accent fill.
+// It is the full text colour: dimmed, it falls below 4.5:1 on the fill.
+func onAccentDim() color.NRGBA { return colOnAccent }
+
+// sliderTrack is a slider's unfilled track.
+// It must show (≥ 1.5:1) on surfaces, panel groups and panels alike.
+func sliderTrack() color.NRGBA { return pick(curPalette.Dark, rgb(0x5A5A60), rgb(0xBDBDC3)) }
+
+// appMarkGlyph is the camera on the app mark.
+// It is the accent's own text colour, so it shows on yellow and green too.
+func appMarkGlyph() color.NRGBA { return colOnAccent }

@@ -650,7 +650,7 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool, h int
 		}
 		tc, sc, kc := colText, colTextSecondary, k.Color
 		if selected {
-			tc, sc, kc = colOnAccent, colorAlpha(colOnAccent, 210), colOnAccent
+			tc, sc, kc = colOnAccent, onAccentDim(), colOnAccent
 		}
 		g := gtx
 		g.Constraints = layout.Exact(size)

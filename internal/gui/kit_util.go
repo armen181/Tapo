@@ -37,7 +37,7 @@ func appMark(gtx layout.Context, size unit.Dp) layout.Dimensions {
 	st.Pop()
 	in := d * 9 / 40
 	off := op.Offset(image.Pt(in, in)).Push(gtx.Ops)
-	drawIcon(gtx, icCamera, d-2*in, rgb(0xFFFFFF), true)
+	drawIcon(gtx, icCamera, d-2*in, appMarkGlyph(), true)
 	off.Pop()
 	return layout.Dimensions{Size: image.Pt(d, d)}
 }

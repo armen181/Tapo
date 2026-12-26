@@ -120,6 +120,9 @@ func TestLive_SearchNoMatch(t *testing.T) {
 
 func TestTile_StatusPill(t *testing.T) {
 	u, a, feeds := signedInUI(t, 3)
+	for _, d := range a.cams[:2] { // they showed a picture: online
+		feeds.feed(d.DeviceID).avail = video.Online
+	}
 	f := feeds.feed(a.cams[2].DeviceID)
 	f.avail, f.availAt = video.Offline, time.Now().Add(-time.Hour)
 	u.recordTexts = true
@@ -142,6 +145,7 @@ func TestTile_PictureAgeAfterMinute(t *testing.T) {
 	u, a, feeds := signedInUI(t, 2)
 	f := feeds.feed(a.cams[0].DeviceID)
 	f.thumb, f.thumbAt = testPicture(320, 180, colorRGBA(200, 100, 50)), u.d.Now().Add(-3*time.Minute)
+	f.avail = video.Online
 	u.recordTexts = true
 	frame(u, 1280, 800)
 	if !slices.Contains(u.lastTexts, "Online · 3 min ago") {

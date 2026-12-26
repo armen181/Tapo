@@ -47,6 +47,7 @@ type cameraView struct {
 	panelTag    bool // a floating panel swallows the pointer
 	infoList    widget.List
 
+	floatW   int              // the floating inspector's width (and margins) over the video, last frame
 	camsBtn  widget.Clickable // shows the sidebar (its cameras)
 	padBtn   widget.Clickable // shows the pan & tilt pad
 	pad      bool
@@ -237,11 +238,15 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		videoW = size.X - pw - 2*in
 	}
 	u.cam.videoRect = image.Rectangle{Min: u.contentOrigin, Max: u.contentOrigin.Add(image.Pt(videoW, size.Y))}
+	want := u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel
+	u.cam.floatW = 0
+	if cl.panelFloat && want { // the controls keep out from under the panel
+		u.cam.floatW = pw + 2*in
+	}
 	vg := main
 	vg.Constraints = layout.Exact(image.Pt(videoW, size.Y))
 	u.layoutVideo(vg)
 	// The inspector: a floating glass panel.
-	want := u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel
 	if cl.panel || cl.panelFloat || !cl.panelSheet && u.cam.panelSheet.f.on {
 		if !cl.panelSheet {
 			u.cam.panelSheet.set(want, gtx.Now)
@@ -383,7 +388,7 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	fill(gtx, colBlack)
 	size := gtx.Constraints.Max
 	if u.camFeed == nil {
-		return layout.Center.Layout(gtx, u.text(tsBody, colTextSecondary, "Camera not found").Layout)
+		return layout.Center.Layout(gtx, u.text(tsBody, rgb(0xAEAEB2), "Camera not found").Layout) // on black in both appearances
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	u.handleVideoInput(gtx, size)
@@ -444,6 +449,7 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	if !visible {
 		pp = pointer.PassOp{}.Push(g.Ops)
 	}
+	g.Constraints = layout.Exact(image.Pt(max(size.X-c.floatW, gtx.Dp(200)), size.Y))
 	u.layoutControls(g, picRect, c.ovDrift)
 	if !visible {
 		pp.Pop()

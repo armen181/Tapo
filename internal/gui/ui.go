@@ -196,6 +196,7 @@ func NewUI(d Deps) *UI {
 	}
 	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}}
 	u.signin.init()
+	u.live.search.SingleLine = true
 	u.onEnter[ScreenSignIn] = func() { u.signin.focused = false } // focus again each time
 	u.connectRefresher()
 	u.initCameras()
@@ -351,7 +352,7 @@ func (u *UI) escape() {
 	case u.closeDialog():
 	case u.closePrefs():
 	case u.closeSidebarOverlay():
-	case u.screen == ScreenCamera && u.cam.sheetShown && (u.cam.panelOpen || u.cam.fullPanel):
+	case u.screen == ScreenCamera && (u.cam.sheetShown || u.cam.panelFloat) && (u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel):
 		u.togglePanel()
 	case u.fullscreen:
 		u.setFullscreen(false)

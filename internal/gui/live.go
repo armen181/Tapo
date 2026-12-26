@@ -293,12 +293,28 @@ func (u *UI) layoutCameras(gtx layout.Context) layout.Dimensions {
 			}),
 		)
 	}
+	head-- // the header is pinned above the list
 	u.tileRows = head
+	headH := 0
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			d := u.liveHeader(gtx, nil)
+			headH = d.Size.Y
+			return d
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			d := u.liveTiles(gtx, cams, rows, head, cols, strip, pad, gap)
+			u.scrollEdge(gtx, 0, u.camList.Position.First > 0 || u.camList.Position.Offset > 0)
+			_ = headH
+			return d
+		}),
+	)
+}
+
+// liveTiles is the scrolling part of Live: the recent strip and the tiles.
+func (u *UI) liveTiles(gtx layout.Context, cams []tapo.Device, rows, head, cols int, strip bool, pad, gap unit.Dp) layout.Dimensions {
 	return material.List(u.th, &u.camList).Layout(gtx, rows+head, func(gtx layout.Context, i int) layout.Dimensions {
-		switch {
-		case i == 0:
-			return u.liveHeader(gtx, nil)
-		case i == 1 && strip:
+		if i == 0 && strip {
 			return layout.Inset{Left: pad, Right: pad, Bottom: gap6}.Layout(gtx, u.layoutRecent)
 		}
 		start := (i - head) * cols
@@ -406,7 +422,19 @@ func (u *UI) tileContent(gtx layout.Context, d tapo.Device, feed Feed, size imag
 			return u.icon(gtx, icOffline, 36, colTextTertiary, false)
 		})
 	case img == nil:
-		u.shimmer(gtx, size, rGroup)
+		// Shimmer while a first picture may still come; then a still glyph
+		// (a camera that never answers mustn't keep the window redrawing).
+		if ts.noPicSince.IsZero() {
+			ts.noPicSince = gtx.Now
+		}
+		if gtx.Now.Sub(ts.noPicSince) < shimmerFor {
+			u.shimmer(gtx, size, rGroup)
+		} else {
+			paint.FillShape(gtx.Ops, colSurface, clip.Rect{Max: size}.Op())
+			layout.Center.Layout(pg, func(gtx layout.Context) layout.Dimensions {
+				return u.icon(gtx, icCamera, 36, colTextTertiary, false)
+			})
+		}
 	case offline:
 		widget.Image{Src: ts.gray(img), Fit: widget.Cover, Position: layout.Center}.Layout(pg)
 		paint.FillShape(gtx.Ops, color.NRGBA{A: 0x50}, clip.Rect{Max: size}.Op())
@@ -431,12 +459,21 @@ func (u *UI) tileContent(gtx layout.Context, d tapo.Device, feed Feed, size imag
 		widget.Image{Src: ts.curOp, Fit: widget.Cover, Position: layout.Center}.Layout(pg)
 		opa.Pop()
 	}
-	// The pill: name, then status (and the picture's age when over a minute).
-	status, dot, dc := "Online", icOnline, darkPalette.Live // the pill is dark in both appearances
-	if offline {
+	if img != nil {
+		ts.noPicSince = time.Time{}
+	}
+	// The pill: name, then status (and the picture's age when over a
+	// minute). Online only once the camera has shown a picture; nothing
+	// while that isn't known.
+	status, dot, dc := "", icOnline, darkPalette.Live // the pill is dark in both appearances
+	switch av, _ := feed.Availability(); {
+	case offline:
 		status, dot, dc = st.Label, icOffline, rgb(0xD1D1D6)
-	} else if at := feed.ThumbTime(); !at.IsZero() && u.d.Now().Sub(at) >= time.Minute {
-		status += " · " + humanAgo(u.d.Now().Sub(at))
+	case av == video.Online:
+		status = "Online"
+		if at := feed.ThumbTime(); !at.IsZero() && u.d.Now().Sub(at) >= time.Minute {
+			status += " · " + humanAgo(u.d.Now().Sub(at))
+		}
 	}
 	mg := gtx.Dp(gap2)
 	g := gtx
@@ -446,6 +483,9 @@ func (u *UI) tileContent(gtx layout.Context, d tapo.Device, feed Feed, size imag
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(u.text(tsHeadline, rgb(0xFFFFFF), d.Name()).Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if status == "" {
+					return layout.Dimensions{}
+				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Right: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

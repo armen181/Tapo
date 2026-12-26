@@ -287,7 +287,7 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 	cams := u.d.Account.Cameras()
 	shown := make([]tapo.Device, 0, len(cams))
 	for _, d := range cams {
-		if u.cameraMatches(d.Name()) {
+		if u.screen != ScreenCameras || u.cameraMatches(d.Name()) { // the search shows only on Cameras
 			shown = append(shown, d)
 		}
 	}
@@ -334,12 +334,24 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		a.Hover.set(b.Hovered(), gtx.Now)
 		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
+		offline := false
+		if cam != nil {
+			a, _ := u.d.Feeds.Get(*cam, relay.QualitySD).Availability()
+			offline = a == video.Offline
+		}
 		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(label).Add(gtx.Ops)
+		if offline {
+			semantic.LabelOp(label + ", offline").Add(gtx.Ops)
+		} else {
+			semantic.LabelOp(label).Add(gtx.Ops)
+		}
 		semantic.SelectedOp(selected).Add(gtx.Ops)
 		size := gtx.Constraints.Max
 		rect := image.Rectangle{Max: size}
 		fg, icc := colText, colAccentText
+		if offline && !selected {
+			fg = colTextSecondary
+		}
 		if selected {
 			fg, icc = colOnAccent, colOnAccent
 			if cam != nil { // camera rows highlight on their own (they scroll)
@@ -353,11 +365,15 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 		layout.Inset{Left: gap2, Right: gap2}.Layout(g, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if cam != nil && offline { // a glyph, not only a colour
+						c := colOffline
+						if selected {
+							c = colOnAccent
+						}
+						return u.icon(gtx, icOffline, 18, c, false)
+					}
 					if cam != nil {
 						c := colLive
-						if a, _ := u.d.Feeds.Get(*cam, relay.QualitySD).Availability(); a == video.Offline {
-							c = colOffline
-						}
 						if selected {
 							c = colOnAccent
 						}

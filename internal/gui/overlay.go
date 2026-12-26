@@ -215,10 +215,11 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 	// Top right: Cameras (when the sidebar is hidden) · Inspector.
 	u.videoGroup(gtx, &c.glass, video, func(sz image.Point) image.Point { return image.Pt(size.X-mg-sz.X, mg-drift) },
 		func(gtx layout.Context) layout.Dimensions {
+			tip := "Cameras"
 			if u.sidebarDocked() {
-				return layout.Dimensions{}
+				tip = "Hide the sidebar"
 			}
-			return u.iconBtn(gtx, &c.camsBtn, icSidebar, "Cameras", plain)
+			return u.iconBtn(gtx, &c.camsBtn, icSidebar, tip, plain)
 		},
 		func(gtx layout.Context) layout.Dimensions {
 			o := plain

@@ -186,16 +186,18 @@ func shortcutKey(k string) string {
 type shortcut struct{ Keys, What, Where string }
 
 var shortcuts = []shortcut{
-	{"Ctrl+1", "Live", "Everywhere"},
-	{"Ctrl+2", "Events", "Everywhere"},
-	{"Ctrl+3 or Ctrl+,", "Settings", "Everywhere"},
-	{"Ctrl+\\", "Show or hide the sidebar", "Everywhere"},
+	{shortcutKey("1"), "Live", "Everywhere"},
+	{shortcutKey("2"), "Events", "Everywhere"},
+	{shortcutKey("3") + " or " + shortcutKey(","), "Preferences", "Everywhere"},
+	{shortcutKey("\\"), "Show or hide the sidebar", "Everywhere"},
+	{shortcutKey("F"), "Search cameras", "Live"},
+	{"Shift+F10", "The menu of the focused camera, cell or event", "Everywhere"},
 	{"Esc", "Close or go back", "Everywhere"},
 	{"? or F1", "This list", "Everywhere"},
 	{"Tab / Shift+Tab", "Move between controls", "Everywhere"},
 	{"Enter or Space", "Press the focused control", "Everywhere"},
 	{"Arrow keys", "Move between camera tiles", "Live"},
-	{"Ctrl+arrow", "Swap the focused grid cell", "Grid"},
+	{shortcutKey("arrow"), "Swap the focused grid cell", "Grid"},
 	{"Arrow keys", "Pan and tilt (hold)", "Camera"},
 	{"1 … 9", "Go to a saved position", "Camera"},
 	{"F", "Fullscreen", "Camera"},

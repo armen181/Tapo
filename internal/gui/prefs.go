@@ -151,7 +151,7 @@ type prefsState struct {
 	liveView Segmented
 	transp   widget.Clickable
 	keysList widget.Clickable // Show keyboard shortcuts
-	opener   any
+	opener   event.Tag        // had the keyboard focus when Preferences opened
 }
 
 // openPrefs opens Preferences at a tab.
@@ -160,6 +160,10 @@ func (u *UI) openPrefs(tab int) {
 		tab = prefsGeneral
 	}
 	if !u.prefs.open {
+		u.prefs.opener = nil
+		if u.kbd {
+			u.prefs.opener = u.lastFocused
+		}
 		u.lookupSystem()
 		u.prefs.f, u.prefs.open = fade{}, true
 		u.prefs.sc.snap(0.96)
@@ -176,6 +180,9 @@ func (u *UI) closePrefs() bool {
 		return false
 	}
 	u.prefs.open = false
+	if u.prefs.opener != nil {
+		u.refocus = u.prefs.opener
+	}
 	u.redraw()
 	return true
 }

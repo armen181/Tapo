@@ -290,7 +290,7 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 	case video.ClipLoading:
 		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 36, colTextSecondary) })
 	case video.ClipFailed:
-		layout.Center.Layout(gtx, u.text(tsBody, colText, "Couldn't play the clip: "+friendly(c.Err())).Layout)
+		layout.Center.Layout(gtx, u.text(tsBody, rgb(0xFFFFFF), "Couldn't play the clip: "+friendly(c.Err())).Layout) // on black in both appearances
 	}
 	if state == video.ClipPlaying || state == video.ClipLoading {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(250 * time.Millisecond)}) // the time moves on

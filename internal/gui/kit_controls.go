@@ -464,7 +464,7 @@ func (u *UI) slider(gtx layout.Context, f *widget.Float, label string) (layout.D
 	cx := kr + int(f.Value*length+0.5)
 	ty := h/2 - gtx.Dp(2)
 	track := image.Rect(kr, ty, w-kr, ty+gtx.Dp(4))
-	active, inactive := colAccent, colControlPressed
+	active, inactive := colAccent, sliderTrack()
 	if !gtx.Enabled() {
 		active = colControlEdge
 	}

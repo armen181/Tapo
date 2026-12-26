@@ -616,6 +616,11 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		}
 		u.toolbarGroup(pg, true, &g.backs[i], video.Sub(at),
 			func(gtx layout.Context) layout.Dimensions {
+				btns := gtx.Dp(32 + 4) // Open, and the insets
+				if size.X >= gtx.Dp(200) {
+					btns += gtx.Dp(32) // More
+				}
+				gtx.Constraints.Max.X = max(gtx.Constraints.Max.X-btns, gtx.Dp(48))
 				d := u.cellName(gtx, i, f)
 				u.menuAnchor(gtx, &g.head[i], d.Size)
 				return d
@@ -684,6 +689,7 @@ func (u *UI) cellName(gtx layout.Context, i int, f Feed) layout.Dimensions {
 			}
 		}
 		m := op.Record(gtx.Ops)
+		nameMax := gtx.Constraints.Max.X - gtx.Dp(10+6) - gtx.Dp(14) - gtx.Dp(17) // insets, dot, chevron
 		d := layout.Inset{Left: 10, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -692,7 +698,10 @@ func (u *UI) cellName(gtx layout.Context, i int, f Feed) layout.Dimensions {
 						paint.FillShape(gtx.Ops, dot, clip.Ellipse{Max: image.Pt(s, s)}.Op(gtx.Ops))
 						return layout.Dimensions{Size: image.Pt(s+gtx.Dp(7), s)}
 					}),
-					layout.Rigid(u.text(tsCallout, rgb(0xFFFFFF), g.cells[i].Name()).Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Max.X = max(nameMax, gtx.Dp(24))
+						return u.text(tsCallout, rgb(0xFFFFFF), g.cells[i].Name()).Layout(gtx)
+					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return u.icon(gtx, icDropDown, 14, rgb(0xD1D1D6), false)

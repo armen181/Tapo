@@ -292,7 +292,7 @@ func (u *UI) menuRow(gtx layout.Context, m *menuState, i int) layout.Dimensions 
 		fg, sc := colText, colTextSecondary
 		switch {
 		case hot:
-			fg, sc = colOnAccent, colorAlpha(colOnAccent, 200)
+			fg, sc = colOnAccent, onAccentDim()
 		case it.Danger:
 			fg = colError
 		case it.Disabled:

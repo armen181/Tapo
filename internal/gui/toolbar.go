@@ -37,11 +37,15 @@ func (u *UI) toolbar(gtx layout.Context, t Toolbar) layout.Dimensions {
 	return layout.Inset{Top: unitPx(gtx, top), Left: unitPx(gtx, pad), Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if u.sidebarDocked() || t.NoSidebarBtn {
+				if t.NoSidebarBtn {
 					return layout.Dimensions{}
 				}
+				tip := "Show the sidebar"
+				if u.sidebarDocked() {
+					tip = "Hide the sidebar"
+				}
 				return layout.Inset{Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return u.iconBtn(gtx, &u.side.toggle, icSidebar, "Show the sidebar", IconOpts{})
+					return u.iconBtn(gtx, &u.side.toggle, icSidebar, tip, IconOpts{})
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

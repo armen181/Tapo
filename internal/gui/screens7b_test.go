@@ -22,6 +22,7 @@ func TestScreens_Stage7b(t *testing.T) {
 		for i, d := range a.cams {
 			f := feeds.feed(d.DeviceID)
 			f.thumb, f.thumbAt = testPicture(640, 360, tints[i%len(tints)]), time.Now().Add(-time.Duration(i)*40*time.Second)
+			f.avail = video.Online
 			if i == 2 {
 				f.avail, f.availAt = video.Offline, time.Now().Add(-2*time.Hour)
 			}
