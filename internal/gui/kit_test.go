@@ -17,6 +17,9 @@ import (
 )
 
 // kitUI is a signed-in UI drawing only w (tests only), with a test clock.
+// The kit panics on misuse in tests (strictKit).
+func init() { strictKit = true }
+
 func kitUI(t *testing.T, w func(u *UI, gtx layout.Context)) (*UI, *clock) {
 	t.Helper()
 	u, _, _ := signedInUI(t, 2)

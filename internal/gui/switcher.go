@@ -133,9 +133,7 @@ func (u *UI) pickSwitch(it switchItem, inGrid bool) {
 	switch {
 	case it.cam != nil && inGrid:
 		u.showInGrid(it.cam.DeviceID)
-	case it.cam != nil && u.screen == ScreenCamera: // stay in the view (and fullscreen)
-		u.switchCamera(it.cam.DeviceID)
-	case it.cam != nil:
+	case it.cam != nil: // on the camera view this switches in place
 		u.OpenCamera(it.cam.DeviceID)
 	case it.dest == "live":
 		u.ShowCameras()

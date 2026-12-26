@@ -66,3 +66,7 @@ func capsuleR(gtx layout.Context, h int) unit.Dp { return unit.Dp(float32(h) / 2
 func hairline(gtx layout.Context) int { return max(1, gtx.Dp(1)) }
 
 func clamp01(v float32) float32 { return min(max(v, 0), 1) }
+
+// strictKit makes kit misuse (an icon button without a tooltip, a status
+// without an icon) panic; tests turn it on.
+var strictKit bool

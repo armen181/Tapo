@@ -105,7 +105,6 @@ type widgetAnim struct {
 	Press spring // the press scale
 	Focus fade   // the focus ring settling in
 	Pos   spring // a position (switch knob, tick)
-	N     int    // a count it showed last (a badge pops when it rises)
 
 	origin    image.Point // where the control is in the window (from the pointer)
 	hasOrigin bool

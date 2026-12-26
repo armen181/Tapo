@@ -127,6 +127,10 @@ func (u *UI) SignOut() {
 
 // OpenCamera shows one camera full size.
 func (u *UI) OpenCamera(id string) {
+	if u.screen == ScreenCamera { // already watching: switch in place (keeps fullscreen, cross-fades)
+		u.switchCamera(id)
+		return
+	}
 	switch u.screen {
 	case ScreenCameras, ScreenGrid, ScreenEvents, ScreenEvent:
 		u.back = u.screen

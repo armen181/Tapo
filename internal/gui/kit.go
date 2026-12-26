@@ -4,7 +4,6 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"testing"
 	"time"
 
 	"gioui.org/f32"
@@ -213,7 +212,7 @@ type IconOpts struct {
 
 // iconBtn is a round icon button. Every icon button has a tooltip.
 func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *Icon, tip string, o IconOpts) layout.Dimensions {
-	if tip == "" && testing.Testing() {
+	if tip == "" && strictKit {
 		panic("iconBtn without a tooltip")
 	}
 	if o.Disabled {

@@ -37,7 +37,7 @@ const (
 type sidebarState struct {
 	live, events, account widget.Clickable
 	toggle                widget.Clickable // the toolbar's sidebar button
-	badge                 int              // the Events count pill's motion key
+	badge                 badgeState       // the Events count pill (it pops when the count rises)
 	hlRect                image.Rectangle  // the selection highlight, last frame (tests)
 	dock                  spring           // 1 docked, 0 hidden (the content origin follows)
 	dockWas, dockInit     bool
@@ -129,11 +129,7 @@ func (u *UI) sidebarClicks(gtx layout.Context) {
 	for id, b := range s.cams {
 		if b.Clicked(gtx) {
 			u.closeSidebarOverlay()
-			if u.screen == ScreenCamera {
-				u.switchCamera(id) // in place, cross-fading
-			} else {
-				u.OpenCamera(id)
-			}
+			u.OpenCamera(id)
 		}
 	}
 }
@@ -145,11 +141,7 @@ func (u *UI) cameraMenu(id string) ([]MenuItem, func(int)) {
 			u.closeSidebarOverlay()
 			switch i {
 			case 0:
-				if u.screen == ScreenCamera {
-					u.switchCamera(id)
-				} else {
-					u.OpenCamera(id)
-				}
+				u.OpenCamera(id)
 			case 1:
 				u.showInGrid(id)
 			case 2:
@@ -223,6 +215,8 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 		off.Pop()
 		y += gtx.Sp(tsSmall.Line) + gtx.Dp(6)
 	}
+
+	s.badge.track(u.newEvents)
 
 	// The library, with a highlight that slides between its rows.
 	section("Library")
@@ -425,13 +419,6 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if count <= 0 {
-						if b == &u.side.events { // kept alive at 0, so the next new event pops
-							a := u.anim(&u.side.badge)
-							if !a.Press.init {
-								a.Press.snap(1)
-							}
-							a.N = 0
-						}
 						return layout.Dimensions{}
 					}
 					return u.countPill(gtx, &u.side.badge, count, selected && !u.unfocused)
@@ -446,17 +433,9 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 // countPill is a small red capsule with a count (unseen events).
 // It is centred in its row and pops (springs down from 1.25) when the
 // count rises.
-func (u *UI) countPill(gtx layout.Context, tag any, n int, onAccent bool) layout.Dimensions {
+func (u *UI) countPill(gtx layout.Context, b *badgeState, n int, onAccent bool) layout.Dimensions {
 	gtx.Constraints.Min = image.Point{} // a row passes its height on
-	a := u.anim(tag)
-	if !a.Press.init { // the first draw doesn't pop
-		a.Press.snap(1)
-	} else if n > a.N {
-		a.Press.snap(1.25)
-		a.Press.set(1)
-	}
-	a.N = n
-	s := a.Press.value(gtx, springBouncy, u.reduceMotion())
+	s := b.pop.value(gtx, springBouncy, u.reduceMotion())
 	m := op.Record(gtx.Ops)
 	l := u.text(tsSmall, rgb(0xFFFFFF), badgeText(n))
 	l.Font.Weight = font.SemiBold
@@ -635,4 +614,24 @@ func (u *UI) windowConfigFocus(focused bool) {
 	if u.sawFocus {
 		u.setWindowFocused(focused)
 	}
+}
+
+// badgeState is a count pill's motion: it pops (springs down from 1.25)
+// when the count rises, except on the first look.
+type badgeState struct {
+	n    int
+	seen bool
+	pop  spring
+}
+
+// track takes this frame's count (call it every frame, even at 0).
+func (b *badgeState) track(n int) {
+	switch {
+	case !b.seen:
+		b.pop.snap(1)
+	case n > b.n:
+		b.pop.snap(1.25)
+		b.pop.set(1)
+	}
+	b.seen, b.n = true, n
 }

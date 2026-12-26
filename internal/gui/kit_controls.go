@@ -4,7 +4,6 @@ import (
 	"image"
 	"image/color"
 	"strconv"
-	"testing"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -56,7 +55,7 @@ type Status struct {
 // statusChip shows a status on a dark glass pill (it sits on pictures and
 // video, so it is dark in both appearances).
 func (u *UI) statusChip(gtx layout.Context, s Status) layout.Dimensions {
-	if s.Icon == nil && testing.Testing() {
+	if s.Icon == nil && strictKit {
 		panic("status without an icon: " + s.Label)
 	}
 	ic := onVideo(s.Color) // the chip is dark glass in both appearances
