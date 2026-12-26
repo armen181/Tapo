@@ -40,6 +40,7 @@ type zoomState struct {
 	pressed      bool
 	panned       bool       // the press became a pan: its click doesn't count
 	panFrom      [2]float32 // the centre when the press began
+	wheelAcc     float32    // small (touchpad) scroll, until it makes a step
 }
 
 func (z *zoomState) level() float32 {
@@ -125,8 +126,28 @@ func (u *UI) zoomInput(gtx layout.Context) {
 		}
 		switch e.Kind {
 		case pointer.Scroll:
-			if e.Scroll.Y != 0 { // 40 px of wheel per step, smooth on a touchpad
-				u.zoomBy(float32(math.Pow(zoomStep, float64(-e.Scroll.Y/40))), e.Position)
+			// A wheel notch (10 px on X11, 100+ elsewhere) is one step; a
+			// touchpad's small scrolls add up, 40 px a step.
+			dy := e.Scroll.Y
+			steps := 0
+			switch {
+			case dy <= -10:
+				steps, z.wheelAcc = 1, 0
+			case dy >= 10:
+				steps, z.wheelAcc = -1, 0
+			default:
+				z.wheelAcc += dy
+				for z.wheelAcc <= -40 {
+					steps++
+					z.wheelAcc += 40
+				}
+				for z.wheelAcc >= 40 {
+					steps--
+					z.wheelAcc -= 40
+				}
+			}
+			if steps != 0 {
+				u.zoomBy(float32(math.Pow(zoomStep, float64(steps))), e.Position)
 			}
 		case pointer.Press:
 			if e.Buttons.Contain(pointer.ButtonPrimary) {

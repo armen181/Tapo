@@ -443,7 +443,10 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 		g.Constraints = layout.Exact(box.Size())
 		widget.Image{Src: src, Fit: widget.Contain, Position: layout.Center}.Layout(g)
 	}
-	if c.prevOK { // the camera's last picture (or the last camera's frame) until the first frame cross-fades in
+	st := u.camFeed.Status()
+	av, since := u.camAvailability()
+	offline := av == video.Offline && st.State != video.Playing && img == nil
+	if c.prevOK && !offline { // the camera's last picture (or the last camera's frame) until the first frame cross-fades in
 		if img != nil && !c.newSeen {
 			c.newSeen = true
 			c.prevFade.set(true, gtx.Now)
@@ -471,10 +474,8 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	}
 	c.picRect = picRect
 	u.layoutFlash(gtx, picRect)
-	st := u.camFeed.Status()
-	av, since := u.camAvailability()
-	poster := img != nil || c.prevOK
-	if av == video.Offline && st.State != video.Playing && !poster {
+	poster := img != nil || c.prevOK && !offline
+	if offline {
 		poster = u.grayPoster(gtx, u.cameraID) // the last picture, in grey
 	}
 	vs := videoState{st: st, avail: av, since: since, hasPic: poster, retryBtn: &c.tryNow}
@@ -560,7 +561,7 @@ func (u *UI) videoOverlay(gtx layout.Context, vs videoState) {
 	small := TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}
 	offline := vs.avail == video.Offline
 	tryNow := func(gtx layout.Context) layout.Dimensions {
-		if vs.retryBtn == nil || vs.retry == nil || (vs.st.State != video.Failed && !offline) {
+		if vs.retryBtn == nil || vs.retry == nil || vs.st.State != video.Failed { // retrying now: nothing to cut short
 			return layout.Dimensions{}
 		}
 		return layout.Inset{Top: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

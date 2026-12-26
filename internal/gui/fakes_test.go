@@ -31,6 +31,7 @@ type fakeAccount struct {
 	onRefresh    []tapo.Device // cameras that appear at the next Refresh
 	lastEmail    string        // the saved (maybe expired) session's email
 	refreshHook  func()        // runs inside Refresh (e.g. to block it)
+	refreshErr   error         // Refresh fails with it
 	calls        []string
 }
 
@@ -102,6 +103,9 @@ func (a *fakeAccount) Refresh(context.Context) error {
 	a.log("refresh")
 	if h := a.refreshHook; h != nil {
 		h()
+	}
+	if a.refreshErr != nil {
+		return a.refreshErr
 	}
 	a.mu.Lock()
 	a.cams, a.onRefresh = append(a.cams, a.onRefresh...), nil

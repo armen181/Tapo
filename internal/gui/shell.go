@@ -224,8 +224,10 @@ var shortcuts = []shortcut{
 	{"I", "Show or hide the inspector", "Camera"},
 	{"P", "Show or hide the pan & tilt pad", "Camera"},
 	{"[ and ]", "Previous / next camera", "Camera"},
-	{"Up / Down", "Previous / next event", "Events"},
+	{"+ / - / 0", "Zoom in / out / whole picture (or scroll)", "Camera"},
+	{"Up / Down, J / K", "Newer / older event", "Events"},
 	{"Space", "Play / pause", "Event clip"},
+	{"F or double-click", "Clip fullscreen", "Event clip"},
 	{"← / →", "Back / forward 5 seconds", "Event clip"},
 }
 

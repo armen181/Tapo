@@ -759,16 +759,19 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool, h int
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										d := gtx.Dp(6)
+										box := image.Pt(d+gtx.Dp(5), gtx.Dp(15))
+										if u.evs.seenBefore.IsZero() {
+											return layout.Dimensions{} // no dots this visit: no gutter
+										}
 										if !u.evs.unseenEvent(e) {
-											return layout.Dimensions{}
+											return layout.Dimensions{Size: box} // the same gutter: rows stay aligned
 										}
 										u.evs.dotsDrawn++
 										c := colAccent // a Mail-style dot: new since the last visit
 										if selected && !u.unfocused {
 											c = colOnAccent
 										}
-										d := gtx.Dp(6)
-										box := image.Pt(d+gtx.Dp(5), gtx.Dp(15))
 										paint.FillShape(gtx.Ops, c, clip.Ellipse{Min: image.Pt(0, (box.Y-d)/2), Max: image.Pt(d, (box.Y+d)/2)}.Op(gtx.Ops))
 										return layout.Dimensions{Size: box}
 									}),

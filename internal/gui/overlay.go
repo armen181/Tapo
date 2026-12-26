@@ -59,6 +59,9 @@ func (u *UI) onVideoClicks(n int) {
 func (u *UI) setWindowMode(fullscreen bool) {
 	if u.fullscreen != fullscreen {
 		u.fullscreen = fullscreen
+		if !fullscreen {
+			u.ev.full = false
+		}
 		u.redraw()
 	}
 }

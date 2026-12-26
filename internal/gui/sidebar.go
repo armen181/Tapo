@@ -439,6 +439,13 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if count <= 0 {
+						if b == &u.side.events { // kept alive at 0, so the next new event pops
+							a := u.anim(&u.side.badge)
+							if !a.Press.init {
+								a.Press.snap(1)
+							}
+							a.N = 0
+						}
 						return layout.Dimensions{}
 					}
 					return u.countPill(gtx, &u.side.badge, count, selected && !u.unfocused)
@@ -456,10 +463,9 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 func (u *UI) countPill(gtx layout.Context, tag any, n int, onAccent bool) layout.Dimensions {
 	gtx.Constraints.Min = image.Point{} // a row passes its height on
 	a := u.anim(tag)
-	if !a.Press.init {
+	if !a.Press.init { // the first draw doesn't pop
 		a.Press.snap(1)
-	}
-	if n > a.N && a.N > 0 {
+	} else if n > a.N {
 		a.Press.snap(1.25)
 		a.Press.set(1)
 	}

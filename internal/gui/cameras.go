@@ -53,6 +53,9 @@ func (u *UI) refreshList() {
 		err := u.d.Account.Refresh(context.Background())
 		return func() {
 			u.listing = false
+			if err != nil && u.live.spin { // a refresh the user asked for
+				u.toastErr("Couldn't refresh the cameras: " + friendly(err))
+			}
 			if err != nil || u.screen != ScreenCameras {
 				return
 			}

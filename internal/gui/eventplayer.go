@@ -52,6 +52,7 @@ type eventView struct {
 	paneOrigin image.Point      // where the detail pane is in the window
 	videoWin   image.Rectangle  // the video, in the window, last frame (tests)
 	tV         float32          // the transport's visibility last frame (tests)
+	full       bool             // the clip is fullscreen (F or a double-click), not just the window
 	newer      widget.Clickable // the toolbar's ↑
 	older      widget.Clickable // the toolbar's ↓
 	replay     widget.Clickable // after the clip ends
@@ -85,6 +86,24 @@ func (u *UI) neighbourEvent(dir int) *tapo.Event {
 		return &shown[0] // nothing selected: ↓ starts at the top
 	}
 	return nil
+}
+
+// focusEventRow moves the keyboard focus to the next (+1) or previous (-1)
+// row of the narrow Events list (or the first row when none has it).
+func (u *UI) focusEventRow(gtx layout.Context, dir int) {
+	shown := u.evs.shown
+	if len(shown) == 0 {
+		return
+	}
+	j := 0
+	for i, e := range shown {
+		if gtx.Focused(u.rowButton(e.ID)) {
+			j = min(max(i+dir, 0), len(shown)-1)
+		}
+	}
+	u.kbd = true
+	ensureVisible(&u.evs.list, eventRowIndex(eventRows(shown, u.d.Now()), shown[j].ID))
+	u.focusTo(gtx, u.rowButton(shown[j].ID))
 }
 
 // olderEvent is the event after the shown one in the list (nil at the end).
@@ -122,19 +141,28 @@ func (u *UI) eventStepKeys(gtx layout.Context) {
 		if !ok || e.State != key.Press || u.modal() || u.typing {
 			continue
 		}
+		dir := 0
 		switch e.Name {
 		case key.NameUpArrow:
-			u.stepEvent(-1)
+			dir = -1
 		case key.NameDownArrow:
-			u.stepEvent(1)
+			dir = 1
 		case "K":
 			if u.singleKeysOn() {
-				u.stepEvent(-1)
+				dir = -1
 			}
 		case "J":
 			if u.singleKeysOn() {
-				u.stepEvent(1)
+				dir = 1
 			}
+		}
+		if dir == 0 {
+			continue
+		}
+		if u.screen == ScreenEvents && !eventsSplit(u.winW) {
+			u.focusEventRow(gtx, dir) // no player here: move through the rows
+		} else {
+			u.stepEvent(dir)
 		}
 	}
 }
@@ -180,6 +208,16 @@ func (u *UI) enterEvent() {
 			c.Play()
 		}
 	}
+	if u.ev.full && u.ev.clip == nil { // a fullscreen clip, then an event without one
+		u.setFullscreen(false)
+	}
+}
+
+// toggleClipFullscreen shows the clip alone, window-fullscreen, or ends it.
+func (u *UI) toggleClipFullscreen() {
+	on := !(u.fullscreen && u.ev.full)
+	u.setFullscreen(on)
+	u.ev.full = on
 }
 
 func (u *UI) leaveEvent() {
@@ -228,6 +266,7 @@ func (u *UI) playerKeys(gtx layout.Context) {
 		if !ok || e.State != key.Press || u.modal() || u.typing {
 			continue
 		}
+		u.ev.lastMove = u.d.Now() // the transport shows what the key did
 		switch e.Name {
 		case key.NameSpace:
 			u.toggleClip()
@@ -237,7 +276,7 @@ func (u *UI) playerKeys(gtx layout.Context) {
 			u.seekBy(5 * time.Second)
 		case "F":
 			if u.singleKeysOn() && u.ev.clip != nil {
-				u.setFullscreen(!u.fullscreen)
+				u.toggleClipFullscreen()
 			}
 		}
 		u.redraw()
@@ -384,7 +423,7 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 			break
 		}
 		if e.Kind == gesture.KindClick && e.NumClicks == 2 {
-			u.setFullscreen(!u.fullscreen)
+			u.toggleClipFullscreen()
 		}
 	}
 	for { // moves bring the transport back

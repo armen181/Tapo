@@ -25,6 +25,8 @@ func TestScreens_Stage7c(t *testing.T) {
 		f.canRetry = true
 		u.OpenCamera(a.cams[0].DeviceID)
 		frame(u, 1280, 800)
+		u.Drain() // the grey copy is made in the background
+		frame(u, 1280, 800)
 		shoot(t, u, 1280, 800, "7c-offline-camera-"+look)
 		g := feeds.feed(a.cams[1].DeviceID)
 		g.status = video.Status{State: video.Failed, RetryAt: time.Now().Add(9 * time.Second)}

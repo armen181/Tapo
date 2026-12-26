@@ -34,6 +34,7 @@ type scrollState struct {
 	seen      bool
 	hovered   bool            // the pointer is over the track
 	thumb     image.Rectangle // last frame, in the list's coordinates (tests)
+	wheel     bool            // the track's scroll handler (the drag area blocks the list's own)
 	fadeShown bool            // the bottom fade was drawn last frame (tests)
 }
 
@@ -104,6 +105,19 @@ func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.Lis
 		return dims
 	}
 
+	// The wheel over the shown track scrolls the list (the track's drag area
+	// would otherwise take it).
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &s.wheel, Kinds: pointer.Scroll, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Scroll.Y != 0 && n > 0 && l.Position.Length > 0 {
+			per := float32(l.Position.Length) / float32(n)
+			l.List.ScrollBy(e.Scroll.Y / per)
+			s.lastAct = gtx.Now
+		}
+	}
 	// The track takes drags and page clicks only while the thumb shows.
 	edge := gtx.Dp(3)
 	tg := gtx
@@ -112,6 +126,7 @@ func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.Lis
 	l.Scrollbar.Update(tg, layout.Vertical, start, end)
 	area := clip.Rect{Max: tg.Constraints.Max}.Push(gtx.Ops)
 	l.Scrollbar.AddDrag(gtx.Ops)
+	event.Op(gtx.Ops, &s.wheel)
 	pp = pointer.PassOp{}.Push(gtx.Ops)
 	l.Scrollbar.AddTrack(gtx.Ops)
 	pp.Pop()

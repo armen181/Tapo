@@ -129,7 +129,7 @@ func TestAppearanceRing_NotClipped(t *testing.T) {
 	if !ok {
 		t.Fatal("no System look")
 	}
-	y := b.Min.Y + 26
+	y := b.Min.Y + 5 + 26 // the preview is inset 5 dp in its button (the ring fits inside)
 	has := func(x0, x1 int) bool {
 		for x := x0; x <= x1; x++ {
 			if nearColour(img.RGBAAt(x, y), colAccent, 40) {
@@ -138,7 +138,7 @@ func TestAppearanceRing_NotClipped(t *testing.T) {
 		}
 		return false
 	}
-	if !has(b.Min.X-5, b.Min.X-1) || !has(b.Max.X, b.Max.X+4) {
+	if !has(b.Min.X, b.Min.X+4) || !has(b.Max.X-5, b.Max.X-1) {
 		t.Fatalf("the selected look's ring is missing at its sides (bounds %v)", b)
 	}
 }

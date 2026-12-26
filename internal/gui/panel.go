@@ -169,7 +169,7 @@ func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 		return u.emptyState(gtx, icBell, "No events", "Nothing in the last 7 days.", nil, "")
 	}
 	if v.showAll.Clicked(gtx) { // this camera's events on the Events screen
-		u.evs.filter, u.evs.stale = u.cameraID, true
+		u.evs.filter, u.evs.kind, u.evs.stale = u.cameraID, 0, true
 		u.ShowEvents()
 		return layout.Dimensions{}
 	}

@@ -47,6 +47,9 @@ type switcherState struct {
 	focus bool            // move the focus to the field at the next frame
 	rect  image.Rectangle // the popover, last frame (tests)
 	list  widget.List     // the results (they scroll when the window is short)
+	ptr   image.Point     // the pointer last frame: a hover selects only after it moves
+	moved bool            // the pointer moved since last frame
+	lastQ string          // the query last frame: a new one selects the best match
 }
 
 // switchMatches is the items matching q, best first: names that start
@@ -109,7 +112,7 @@ func (u *UI) openSwitcher() {
 	u.closeMenu()
 	s.q.SingleLine, s.q.Submit = true, true
 	s.q.SetText("")
-	s.open, s.sel, s.focus = true, 0, true
+	s.open, s.sel, s.focus, s.lastQ, s.ptr = true, 0, true, "", u.lastPtr
 	s.f = fade{}
 	s.sc.snap(0.96)
 	s.sc.set(1)
@@ -131,6 +134,8 @@ func (u *UI) pickSwitch(it switchItem, inGrid bool) {
 	switch {
 	case it.cam != nil && inGrid:
 		u.showInGrid(it.cam.DeviceID)
+	case it.cam != nil && u.screen == ScreenCamera: // stay in the view (and fullscreen)
+		u.switchCamera(it.cam.DeviceID)
 	case it.cam != nil:
 		u.OpenCamera(it.cam.DeviceID)
 	case it.dest == "live":
@@ -152,6 +157,11 @@ func (u *UI) layoutSwitcher(gtx layout.Context) {
 		return
 	}
 	s.items = switchMatches(u.switchItems(), s.q.Text())
+	if q := s.q.Text(); q != s.lastQ {
+		s.lastQ, s.sel = q, 0 // typing: the best match again
+	}
+	s.moved = u.lastPtr != s.ptr
+	s.ptr = u.lastPtr
 	s.sel = min(max(s.sel, 0), max(len(s.items)-1, 0))
 	// The field's keys, read before the editor so ↑ ↓ and Enter are ours.
 	for {
@@ -260,8 +270,8 @@ func (u *UI) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(it.label).Add(gtx.Ops)
 		semantic.SelectedOp(sel).Add(gtx.Ops)
-		if b.Hovered() && !sel {
-			s.sel = i // the pointer picks, as the arrows do
+		if b.Hovered() && !sel && s.moved {
+			s.sel = i // a moving pointer picks, as the arrows do (a resting one doesn't)
 		}
 		fg, sub := colText, colTextSecondary
 		if sel {

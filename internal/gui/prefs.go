@@ -640,19 +640,21 @@ func (u *UI) appearanceRow(gtx layout.Context) layout.Dimensions {
 					semantic.SelectedOp(i == cur).Add(gtx.Ops)
 					return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							// The preview sits inset in the clickable, which clips
+							// its content: the ring around it fits inside, so it
+							// scrolls, clips and fades with the panel.
 							pw, ph := gtx.Dp(80), gtx.Dp(52)
+							g := gtx.Dp(3)
+							pad := g + gtx.Dp(2)
+							off := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
 							u.lookPreview(gtx, image.Pt(pw, ph), i)
 							if i == cur {
-								// Deferred: the clickable clips its content to
-								// its size, which would cut the ring's sides off.
-								g := gtx.Dp(3)
 								rr := image.Rect(-g, -g, pw+g, ph+g)
-								m := op.Record(gtx.Ops)
 								paint.FillShape(gtx.Ops, colAccent, clip.Stroke{Path: clip.UniformRRect(rr, gtx.Dp(8)+g).Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
-								op.Defer(gtx.Ops, m.Stop())
 							}
 							u.focusRing(gtx, b, image.Pt(pw, ph), 8)
-							return layout.Dimensions{Size: image.Pt(pw, ph)}
+							off.Pop()
+							return layout.Dimensions{Size: image.Pt(pw+2*pad, ph+2*pad)}
 						}),
 						layout.Rigid(layout.Spacer{Height: 6}.Layout),
 						layout.Rigid(u.text(tsCaption, colText, names[i]).Layout),

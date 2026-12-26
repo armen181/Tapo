@@ -383,6 +383,9 @@ func (u *UI) Stop() { u.stop() }
 
 func (u *UI) setFullscreen(on bool) {
 	u.fullscreen = on
+	if !on {
+		u.ev.full = false
+	}
 	u.cam.fullPanel = false
 	if u.d.Fullscreen != nil {
 		u.d.Fullscreen(on)
@@ -409,7 +412,7 @@ func (u *UI) layoutMain(gtx layout.Context) {
 		u.layoutCamera(gtx)
 		return
 	}
-	if (u.screen == ScreenEvent || u.screen == ScreenEvents) && u.fullscreen && u.ev.clip != nil {
+	if (u.screen == ScreenEvent || u.screen == ScreenEvents) && u.fullscreen && u.ev.full && u.ev.clip != nil {
 		// A fullscreen clip: the player alone.
 		u.navRects = u.navRects[:0]
 		u.ev.paneOrigin, u.ev.videoWin = image.Point{}, image.Rectangle{Max: gtx.Constraints.Max}
