@@ -47,7 +47,9 @@ type gridView struct {
 	leftAt   [gridMax]time.Time // when the pointer left each cell
 	backs    [gridMax]backdrop  // the blurred picture behind each pill
 	anims    map[string]*cellAnim
-	dragFrom image.Point // where a drag began (grid-area coordinates)
+	dragFrom image.Point            // where a drag began (grid-area coordinates)
+	clicks   [gridMax]gesture.Click // a double-click opens the cell's camera
+	area     image.Point            // the cells' area last frame: a resize snaps the cells
 }
 
 // cellAnim moves a camera's cell to its place in the layout (layout
@@ -374,7 +376,8 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 	header := func(gtx layout.Context) layout.Dimensions {
 		return u.liveHeader(gtx, func(gtx layout.Context) layout.Dimensions {
 			sel := map[int]int{1: 0, 4: 1, 9: 2}[u.gridLayout()]
-			d, p := u.segmented(gtx, &g.layouts, []string{"1", "4", "9"}, nil, sel)
+			g.layouts.IconOnly = true // grid glyphs; the labels are the tooltips
+			d, p := u.segmented(gtx, &g.layouts, []string{"1 camera", "4 cameras", "9 cameras"}, []*Icon{icGrid1, icGrid, icGrid9}, sel)
 			if p >= 0 && p != sel {
 				u.setGridLayout(gridLayouts[p])
 			}
@@ -460,22 +463,46 @@ func (u *UI) layoutGridCells(gtx layout.Context, padDp unit.Dp) layout.Dimension
 	defer op.Offset(image.Pt(pad, 0)).Push(gtx.Ops).Pop()
 	u.handleGridDrags(gtx)
 	reduce := u.reduceMotion()
+	resized := g.area != area // a window or sidebar resize: the cells follow at once
+	g.area = area
+	target := -1 // the cell a drag hovers: it moves into the dragged cell's slot (a preview of the swap)
+	if g.drag >= 0 && g.drag < len(g.rects) {
+		if t := cellAt(g.rects, g.dragPos); t >= 0 && t != g.drag {
+			target = t
+		}
+	}
 	drawn := make([]image.Rectangle, len(g.rects))
 	for i, r := range g.rects {
 		if i >= len(g.cells) {
 			break
 		}
+		want := r
+		if i == target {
+			want = g.rects[g.drag]
+		}
 		a := g.anim(g.cells[i].DeviceID)
-		a.x.set(float32(r.Min.X))
-		a.y.set(float32(r.Min.Y))
-		a.w.set(float32(r.Dx()))
-		a.h.set(float32(r.Dy()))
+		if resized {
+			a.x.snap(float32(want.Min.X))
+			a.y.snap(float32(want.Min.Y))
+			a.w.snap(float32(want.Dx()))
+			a.h.snap(float32(want.Dy()))
+		}
+		a.x.set(float32(want.Min.X))
+		a.y.set(float32(want.Min.Y))
+		a.w.set(float32(want.Dx()))
+		a.h.set(float32(want.Dy()))
 		x, y := a.x.value(gtx, springSmooth, reduce), a.y.value(gtx, springSmooth, reduce)
 		w, h := a.w.value(gtx, springSmooth, reduce), a.h.value(gtx, springSmooth, reduce)
 		drawn[i] = image.Rect(int(x+0.5), int(y+0.5), int(x+w+0.5), int(y+h+0.5))
 		if i == g.drag {
-			// Drawn last, lifted; its drag keeps listening where the cell
-			// is in the layout, so the pointer positions stay in grid terms.
+			// Its slot shows a placeholder; the cell is drawn last, lifted.
+			// Its drag keeps listening where the cell is in the layout, so
+			// the pointer positions stay in grid terms.
+			if target < 0 {
+				rr := clip.UniformRRect(r, gtx.Dp(rGroup))
+				paint.FillShape(gtx.Ops, colControl, rr.Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+			}
 			st := clip.Rect(r).Push(gtx.Ops)
 			g.drags[i].Add(gtx.Ops)
 			st.Pop()
@@ -573,8 +600,19 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		f = g.feeds[i]
 	}
 	if draggable {
+		for {
+			e, ok := g.clicks[i].Update(gtx.Source)
+			if !ok {
+				break
+			}
+			if e.Kind == gesture.KindClick && e.NumClicks == 2 && i < len(g.cells) {
+				id := g.cells[i].DeviceID
+				defer u.openCameraFrom(id) // after the cell is drawn
+			}
+		}
 		st := clip.Rect{Max: size}.Push(gtx.Ops)
 		g.drags[i].Add(gtx.Ops)
+		g.clicks[i].Add(gtx.Ops)
 		pointer.CursorGrab.Add(gtx.Ops)
 		st.Pop()
 	}
