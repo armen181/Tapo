@@ -19,6 +19,7 @@ import (
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
 )
 
 const gridMax = 9 // the largest layout, 3x3
@@ -30,6 +31,7 @@ type gridView struct {
 	head    [gridMax]widget.Clickable // the name: opens the camera picker
 	more    [gridMax]widget.Clickable // the cell menu (open, swap with …)
 	expand  [gridMax]widget.Clickable
+	tryNow  [gridMax]widget.Clickable // Try now on a failed or offline cell
 	videos  [gridMax]imgCache
 	drags   [gridMax]gesture.Drag // drag a cell's name bar to swap cells
 	layouts Segmented             // the 1 / 4 / 9 switch
@@ -577,15 +579,25 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		st.Pop()
 	}
 	var img *image.RGBA
-	video := image.Rectangle{}
+	vrect := image.Rectangle{}
 	if f == nil {
 		layout.Center.Layout(gtx, u.text(tsCaption, rgb(0xAEAEB2), "Starting…").Layout)
 	} else {
 		if img = f.Frame(); img != nil {
 			widget.Image{Src: g.videos[i].get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
-			video = containRect(img.Bounds().Size(), size)
+			vrect = containRect(img.Bounds().Size(), size)
 		}
-		u.videoOverlay(gtx, f.Status(), img != nil, true)
+		st := f.Status()
+		av, since := f.Availability()
+		poster := img != nil
+		if av == video.Offline && st.State != video.Playing && !poster {
+			poster = u.grayPoster(gtx, g.cells[i].DeviceID)
+		}
+		vs := videoState{st: st, avail: av, since: since, hasPic: poster, small: true}
+		if r, ok := f.(retrier); ok && size.X >= gtx.Dp(200) {
+			vs.retryBtn, vs.retry = &g.tryNow[i], r.RetryNow
+		}
+		u.videoOverlay(gtx, vs)
 	}
 	// The pill.
 	menuOpen := u.menu.owner == &g.head[i] || u.menu.owner == &g.more[i] || u.menu.ctx == &g.head[i]
@@ -613,7 +625,7 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		if !show {
 			pp = pointer.PassOp{}.Push(gtx.Ops)
 		}
-		u.toolbarGroup(pg, true, &g.backs[i], video.Sub(at),
+		u.toolbarGroup(pg, true, &g.backs[i], vrect.Sub(at),
 			func(gtx layout.Context) layout.Dimensions {
 				btns := gtx.Dp(32 + 4) // Open, and the insets
 				if size.X >= gtx.Dp(200) {

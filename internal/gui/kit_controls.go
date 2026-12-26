@@ -62,7 +62,7 @@ func (u *UI) statusChip(gtx layout.Context, s Status) layout.Dimensions {
 	if s.Icon == nil && testing.Testing() {
 		panic("status without an icon: " + s.Label)
 	}
-	ic := s.Color
+	ic := onVideo(s.Color) // the chip is dark glass in both appearances
 	if s.Pulse && !u.reduceMotion() {
 		ph := float64(gtx.Now.UnixMilli()%2000) / 2000
 		ic.A = uint8(float64(ic.A) * (0.55 + 0.45*(0.5+0.5*math.Cos(ph*2*math.Pi))))

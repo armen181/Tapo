@@ -437,3 +437,27 @@ func TestFeed_DecoderClosesInput(t *testing.T) {
 		t.Fatalf("error %v, want it to name the video decoder", err)
 	}
 }
+
+// Try now (stage 7c): a failed feed waiting out its backoff starts its next
+// session at once.
+func TestFeed_RetryNowStartsAtOnce(t *testing.T) {
+	r := &testRelay{mode: "offline"}
+	f, _ := newTestFeed(t, r.hub(t), func(c *FeedConfig) {
+		c.Backoff = []time.Duration{10 * time.Second}
+	})
+	f.Acquire()
+	eventually(t, 3*time.Second, "failed state", func() bool { return f.Status().State == Failed })
+	n := r.negotiations.Load()
+	f.RetryNow()
+	eventually(t, 2*time.Second, "a new session", func() bool { return r.negotiations.Load() > n })
+}
+
+func TestFeed_RetryNowIdleIsNoOp(t *testing.T) {
+	r := &testRelay{mode: "offline"}
+	f, _ := newTestFeed(t, r.hub(t), nil)
+	f.RetryNow() // not acquired: nothing starts
+	time.Sleep(100 * time.Millisecond)
+	if st := f.Status(); st.State != Idle {
+		t.Fatalf("status %v after RetryNow on an idle feed", st.State)
+	}
+}

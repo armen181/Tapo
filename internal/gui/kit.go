@@ -464,3 +464,24 @@ func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
 }
 
 func (u *UI) reduceMotion() bool { return u.d.Settings.ReduceMotion }
+
+// glassButton is a small capsule for use over video: white text on
+// translucent white (video is dark in both appearances).
+func (u *UI) glassButton(gtx layout.Context, b *widget.Clickable, label string) layout.Dimensions {
+	a := u.anim(b)
+	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		semantic.Button.Add(gtx.Ops)
+		semantic.LabelOp(label).Add(gtx.Ops)
+		a.Hover.set(b.Hovered(), gtx.Now)
+		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
+		gtx.Constraints.Min = image.Point{}
+		m := op.Record(gtx.Ops)
+		d := layout.Inset{Left: gap3, Right: gap3, Top: 5, Bottom: 5}.Layout(gtx, u.text(tsCallout, rgb(0xFFFFFF), label).Layout)
+		c := m.Stop()
+		d.Size.Y = max(d.Size.Y, gtx.Dp(28))
+		paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, uint8(28 + 22*hv)}, clip.UniformRRect(image.Rectangle{Max: d.Size}, d.Size.Y/2).Op(gtx.Ops))
+		c.Add(gtx.Ops)
+		u.focusRing(gtx, b, d.Size, unit.Dp(float32(d.Size.Y)/2/gtx.Metric.PxPerDp))
+		return d
+	})
+}

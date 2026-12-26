@@ -69,6 +69,7 @@ type Feed struct {
 	status  Status
 	decoder *Decoder
 	closed  bool
+	retry   chan struct{} // RetryNow: cut a failed run's wait short
 }
 
 const (
@@ -93,7 +94,7 @@ func NewFeed(cfg FeedConfig) *Feed {
 	if cfg.thumbs == nil {
 		cfg.thumbs = newThumbStore(cfg.ThumbPath, cfg.Invalidate)
 	}
-	return &Feed{cfg: cfg, status: Status{State: Idle}}
+	return &Feed{cfg: cfg, status: Status{State: Idle}, retry: make(chan struct{}, 1)}
 }
 
 // Acquire marks the feed as shown; the first Acquire starts it.
@@ -139,6 +140,21 @@ func (f *Feed) ReleaseNow() {
 	if f.refs == 0 && f.running {
 		f.stopGen++
 		f.stopLocked(errStopNow)
+	}
+}
+
+// RetryNow starts a failed feed's next session at once instead of after its
+// backoff ("Try now"). It does nothing unless the feed is shown and failed.
+func (f *Feed) RetryNow() {
+	f.mu.Lock()
+	ok := f.running && f.status.State == Failed
+	f.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case f.retry <- struct{}{}:
+	default: // one is already waiting
 	}
 }
 
@@ -264,11 +280,16 @@ func (f *Feed) run(ctx context.Context, done chan struct{}) {
 		delay := f.cfg.Backoff[min(failures, len(f.cfg.Backoff)-1)]
 		failures++
 		f.cfg.Logf("feed: %v (retry in %v)", err, delay)
+		select { // a Try now left over from an earlier wait doesn't count
+		case <-f.retry:
+		default:
+		}
 		f.setStatusFor(done, Status{State: Failed, Err: err, RetryAt: time.Now().Add(delay)})
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(delay):
+		case <-f.retry:
 		}
 		f.setStatusFor(done, Status{State: Connecting})
 	}

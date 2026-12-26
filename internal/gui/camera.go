@@ -24,6 +24,7 @@ import (
 
 type cameraView struct {
 	back, snap, full widget.Clickable
+	tryNow           widget.Clickable // Try now on a failed or offline camera
 	qualitySeg       Segmented
 	video            imgCache
 
@@ -417,7 +418,16 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 		opa.Pop()
 	}
 	st := u.camFeed.Status()
-	u.videoOverlay(gtx, st, img != nil || c.prevOK, false)
+	av, since := u.camAvailability()
+	poster := img != nil || c.prevOK
+	if av == video.Offline && st.State != video.Playing && !poster {
+		poster = u.grayPoster(gtx, u.cameraID) // the last picture, in grey
+	}
+	vs := videoState{st: st, avail: av, since: since, hasPic: poster, retryBtn: &c.tryNow}
+	if r, ok := u.camFeed.(retrier); ok {
+		vs.retry = r.RetryNow
+	}
+	u.videoOverlay(gtx, vs)
 	now := u.d.Now()
 	visible := u.overlayVisible(now)
 	c.focusIn = false // set again below while the focus is on a control
@@ -461,55 +471,120 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
-// videoOverlay shows connecting / failed states over a video area. small
-// is used for grid cells.
-func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small bool) {
-	if st.State == video.Playing {
+// videoState is what a video area's overlay shows while it isn't playing.
+type videoState struct {
+	st       video.Status
+	avail    video.Availability
+	since    time.Time
+	hasPic   bool              // a picture is drawn below (the overlay dims it)
+	small    bool              // a grid cell
+	retryBtn *widget.Clickable // Try now (with retry); nil hides it
+	retry    func()
+}
+
+// videoOverlay shows the offline, failed and connecting states over a video
+// area, in dark-glass colours (video is dark in both appearances).
+func (u *UI) videoOverlay(gtx layout.Context, vs videoState) {
+	if vs.st.State == video.Playing {
 		return
 	}
-	if hasPicture {
+	if vs.retryBtn != nil && vs.retry != nil && vs.retryBtn.Clicked(gtx) {
+		vs.retry()
+	}
+	if vs.hasPic {
 		paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	}
-	textSize, spin := unit.Sp(15), unit.Dp(36)
-	if small {
-		textSize, spin = 13, 24
+	textSize, glyph := unit.Sp(15), unit.Dp(36)
+	if vs.small {
+		textSize, glyph = 13, 24
+	}
+	big := TypeStyle{textSize, textSize + 6, tsBody.Weight}
+	small := TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}
+	offline := vs.avail == video.Offline
+	tryNow := func(gtx layout.Context) layout.Dimensions {
+		if vs.retryBtn == nil || vs.retry == nil || (vs.st.State != video.Failed && !offline) {
+			return layout.Dimensions{}
+		}
+		return layout.Inset{Top: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return u.glassButton(gtx, vs.retryBtn, "Try now")
+		})
 	}
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min = image.Point{}
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(440))
-		switch st.State {
-		case video.Failed:
+		centred := func(ts TypeStyle, c color.NRGBA, s string) layout.Widget {
+			return func(gtx layout.Context) layout.Dimensions {
+				l := u.text(ts, c, s)
+				l.Alignment, l.MaxLines = text.Middle, 3
+				return l.Layout(gtx)
+			}
+		}
+		icon := func(ic *Icon, c color.NRGBA) layout.Widget {
+			return func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(glyph), gtx.Dp(glyph)))
+				return ic.Layout(gtx, c)
+			}
+		}
+		switch {
+		case offline:
+			since := ""
+			if !vs.since.IsZero() {
+				since = sinceLabel(vs.since, u.d.Now())
+			}
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(icon(icOffline, darkPalette.Offline)),
+				layout.Rigid(layout.Spacer{Height: 10}.Layout),
+				layout.Rigid(centred(big, rgb(0xFFFFFF), "Offline")),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if since == "" {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Top: 4}.Layout(gtx, centred(small, darkPalette.TextSecondary, since))
+				}),
+				layout.Rigid(tryNow),
+			)
+		case vs.st.State == video.Failed:
 			now := u.d.Now()
 			retry := "Retrying…"
-			if wait := st.RetryAt.Sub(now); wait > 0 {
+			if wait := vs.st.RetryAt.Sub(now); wait > 0 {
 				retry = fmt.Sprintf("Retrying in %d s", int(math.Ceil(wait.Seconds())))
 				gtx.Execute(op.InvalidateCmd{At: now.Add(time.Second)})
 			}
 			msg := "The camera stopped"
-			if st.Err != nil {
-				msg = friendly(st.Err)
+			if vs.st.Err != nil {
+				msg = friendly(vs.st.Err)
 			}
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(spin), gtx.Dp(spin)))
-					return icWarning.Layout(gtx, colWarn)
-				}),
+				layout.Rigid(icon(icWarning, darkPalette.Warn)),
 				layout.Rigid(layout.Spacer{Height: 10}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					l := u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, rgb(0xFFFFFF), msg)
-					l.Alignment, l.MaxLines = text.Middle, 3
-					return l.Layout(gtx)
-				}),
+				layout.Rigid(centred(big, rgb(0xFFFFFF), msg)),
 				layout.Rigid(layout.Spacer{Height: 6}.Layout),
-				layout.Rigid(u.text(TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}, rgb(0xAEAEB2), retry).Layout),
+				layout.Rigid(centred(small, darkPalette.TextSecondary, retry)),
+				layout.Rigid(tryNow),
 			)
 		default:
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, spin, rgb(0xAEAEB2)) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, glyph, darkPalette.TextSecondary) }),
 				layout.Rigid(layout.Spacer{Height: 12}.Layout),
-				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, rgb(0xAEAEB2), "Connecting…").Layout),
+				layout.Rigid(centred(big, darkPalette.TextSecondary, "Connecting…")),
 			)
 		}
 	})
+}
+
+// grayPoster draws a camera's last picture in grey, contain-fit; false when
+// it has none.
+func (u *UI) grayPoster(gtx layout.Context, id string) bool {
+	d, ok := u.device(id)
+	if !ok {
+		return false
+	}
+	thumb := u.d.Feeds.Get(d, relay.QualitySD).Thumbnail()
+	if thumb == nil {
+		return false
+	}
+	widget.Image{Src: u.tileCache(id).gray(thumb), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+	return true
 }
 
 // cameraQuality is the camera view's quality for a camera (default HD).

@@ -158,7 +158,8 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 	if c.back.Clicked(gtx) {
 		u.Back()
 	}
-	if c.snap.Clicked(gtx) {
+	live := u.camLive()
+	if c.snap.Clicked(gtx) && live {
 		u.snapshot()
 	}
 	if c.panelBtn.Clicked(gtx) {
@@ -282,7 +283,9 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 			return dims
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			return u.iconBtn(gtx, &c.snap, icSnapshot, "Snapshot (S)", above)
+			o := above
+			o.Disabled = !live // nothing to save yet
+			return u.iconBtn(gtx, &c.snap, icSnapshot, "Snapshot (S)", o)
 		},
 		func(gtx layout.Context) layout.Dimensions {
 			if !u.ptzVisible() {
@@ -318,10 +321,8 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 
 // statusDot is a status as a coloured dot and its word, for dark glass.
 func (u *UI) statusDot(gtx layout.Context, st Status) layout.Dimensions {
-	col := st.Color
-	if col == colLive {
-		col = darkPalette.Live
-	}
+	gtx.Constraints.Min = image.Point{}
+	col := onVideo(st.Color)
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			s := gtx.Dp(7)
@@ -332,17 +333,39 @@ func (u *UI) statusDot(gtx layout.Context, st Status) layout.Dimensions {
 	)
 }
 
-// viewStatus is the camera view's status chip: Live, Connecting… or the
-// failure.
+// viewStatus is the camera view's status chip: Live, Offline, Connecting…
+// or Not playing. Its colours are for dark glass, and match the overlay.
 func (u *UI) viewStatus() (Status, bool) {
 	if u.camFeed == nil {
 		return Status{}, false
 	}
-	switch st := u.camFeed.Status(); st.State {
-	case video.Playing:
-		return Status{Label: "Live", Icon: icOnline, Color: colLive}, true
-	case video.Failed:
-		return Status{Label: "Not playing", Icon: icOffline, Color: colError}, true
+	st := u.camFeed.Status()
+	if st.State == video.Playing {
+		return Status{Label: "Live", Icon: icOnline, Color: darkPalette.Live}, true
 	}
-	return Status{Label: "Connecting…", Icon: icSchedule, Color: colWarn}, true
+	if av, _ := u.camAvailability(); av == video.Offline {
+		return Status{Label: "Offline", Icon: icOffline, Color: darkPalette.Offline}, true
+	}
+	if st.State == video.Failed {
+		return Status{Label: "Not playing", Icon: icWarning, Color: darkPalette.Warn}, true
+	}
+	return Status{Label: "Connecting…", Icon: icSchedule, Color: darkPalette.Warn}, true
 }
+
+// camAvailability is what is known about the open camera streaming (the
+// SD feed keeps it, as for tiles and the sidebar).
+func (u *UI) camAvailability() (video.Availability, time.Time) {
+	d, ok := u.device(u.cameraID)
+	if !ok {
+		return video.Unknown, time.Time{}
+	}
+	return u.d.Feeds.Get(d, relay.QualitySD).Availability()
+}
+
+// camLive reports a live picture in the camera view (something to save).
+func (u *UI) camLive() bool {
+	return u.camFeed != nil && u.camFeed.Frame() != nil && u.camFeed.Status().State == video.Playing
+}
+
+// retrier is a feed that can cut its retry wait short (Try now).
+type retrier interface{ RetryNow() }

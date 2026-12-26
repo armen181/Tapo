@@ -255,3 +255,19 @@ func (u *UI) checkAppearance() {
 		}
 	})
 }
+
+// onVideo is a colour for drawing on video glass or videoTint, which are
+// dark in both appearances: a current-palette colour's dark twin.
+func onVideo(c color.NRGBA) color.NRGBA {
+	p, d := curPalette, darkPalette
+	for _, pair := range [...][2]color.NRGBA{
+		{p.Live, d.Live}, {p.Warn, d.Warn}, {p.Error, d.Error}, {p.Offline, d.Offline},
+		{p.Person, d.Person}, {p.Motion, d.Motion},
+		{p.Text, d.Text}, {p.TextSecondary, d.TextSecondary}, {p.TextTertiary, d.TextTertiary},
+	} {
+		if c == pair[0] {
+			return pair[1]
+		}
+	}
+	return c
+}

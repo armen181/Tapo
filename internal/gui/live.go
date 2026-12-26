@@ -44,15 +44,19 @@ func camStatus(f Feed, now time.Time) (Status, bool) {
 	}
 	label := "Offline"
 	if !at.IsZero() {
-		y1, m1, d1 := at.Date()
-		y2, m2, d2 := now.Date()
-		if y1 == y2 && m1 == m2 && d1 == d2 {
-			label += " · since " + at.Format("15:04")
-		} else {
-			label += " · since " + at.Format("Mon 2 Jan")
-		}
+		label += " · " + sinceLabel(at, now)
 	}
 	return Status{Label: label, Icon: icOffline, Color: colOffline}, true
+}
+
+// sinceLabel is "since 18:30" today, else "since Fri 25 Dec".
+func sinceLabel(at, now time.Time) string {
+	y1, m1, d1 := at.Date()
+	y2, m2, d2 := now.Date()
+	if y1 == y2 && m1 == m2 && d1 == d2 {
+		return "since " + at.Format("15:04")
+	}
+	return "since " + at.Format("Mon 2 Jan")
 }
 
 // liveSummary is "10 cameras · 8 online".
