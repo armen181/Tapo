@@ -40,6 +40,7 @@ func Run(d Deps) error {
 			return e.Err
 		case app.ConfigEvent:
 			u.setWindowMode(e.Config.Mode == app.Fullscreen)
+			u.windowConfigFocus(e.Config.Focused)
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.Layout(gtx)

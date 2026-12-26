@@ -74,10 +74,26 @@ func (u *UI) layoutShell(gtx layout.Context, content layout.Widget) layout.Dimen
 	if docked {
 		u.side.overlayOpen = false
 	}
-	u.contentOrigin = image.Point{}
+	// Docking or hiding the sidebar with its button or Ctrl+\ springs the
+	// sidebar and the content; a resize or a screen change snaps.
+	s := &u.side
+	target := float32(0)
 	if docked {
-		u.contentOrigin = image.Pt(gtx.Dp(u.sidebarW())+2*gtx.Dp(sidebarInset), 0)
+		target = 1
 	}
+	switch {
+	case !s.dockInit:
+		s.dock.snap(target)
+		s.dockInit = true
+	case docked != s.dockWas && s.dockAnim:
+		s.dock.set(target)
+	case docked != s.dockWas || s.dock.moving() && s.dock.target() != target:
+		s.dock.snap(target)
+	}
+	s.dockWas, s.dockAnim = docked, false
+	s.dockV = min(max(s.dock.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
+	full := gtx.Dp(u.sidebarW()) + 2*gtx.Dp(sidebarInset)
+	u.contentOrigin = image.Pt(int(float32(full)*s.dockV+0.5), 0)
 	cg := gtx
 	cg.Constraints = layout.Exact(image.Pt(size.X-u.contentOrigin.X, size.Y))
 	off := op.Offset(u.contentOrigin).Push(gtx.Ops)

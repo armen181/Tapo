@@ -16,6 +16,7 @@ type Palette struct {
 	Separator, ControlEdge                     color.NRGBA
 	Text, TextSecondary, TextTertiary          color.NRGBA
 	Live, Warn, Error, Offline, Person, Motion color.NRGBA
+	SelInactive                                color.NRGBA // a selection while the window isn't focused
 	Dark                                       bool
 }
 
@@ -26,7 +27,8 @@ var darkPalette = Palette{
 	Text: rgb(0xF5F5F7), TextSecondary: rgb(0xA1A1A8), TextTertiary: rgb(0x6C6C72),
 	Live: rgb(0x30D158), Warn: rgb(0xFFD60A), Error: rgb(0xFF7E76), Offline: rgb(0x98989D),
 	Person: rgb(0xFF9F0A), Motion: rgb(0x64D2FF),
-	Dark: true,
+	SelInactive: rgb(0x3A3A3C),
+	Dark:        true,
 }
 
 var lightPalette = Palette{
@@ -36,6 +38,7 @@ var lightPalette = Palette{
 	Text: rgb(0x1D1D1F), TextSecondary: rgb(0x636368), TextTertiary: rgb(0xA1A1A6),
 	Live: rgb(0x1A7F37), Warn: rgb(0x946B00), Error: rgb(0xC00013), Offline: rgb(0x6E6E73),
 	Person: rgb(0xA85A00), Motion: rgb(0x0071A4),
+	SelInactive: rgb(0xDCDCE0),
 }
 
 // Accent is one accent colour choice.

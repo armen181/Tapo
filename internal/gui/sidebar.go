@@ -39,6 +39,11 @@ type sidebarState struct {
 	live, events, account widget.Clickable
 	toggle                widget.Clickable // the toolbar's sidebar button
 	badge                 int              // the Events count pill's motion key
+	hlRect                image.Rectangle  // the selection highlight, last frame (tests)
+	dock                  spring           // 1 docked, 0 hidden (the content origin follows)
+	dockWas, dockInit     bool
+	dockAnim              bool    // the next docking change animates (a toggle, not a resize)
+	dockV                 float32 // the docked sidebar's progress this frame (0 hidden, 1 docked)
 	cams                  map[string]*widget.Clickable
 	list                  widget.List
 	hlY, hlH              spring // the library highlight
@@ -99,11 +104,11 @@ func (u *UI) toggleSidebar() {
 		u.side.overlayOpen = !u.side.overlayOpen
 	case u.screen == ScreenCamera:
 		u.d.Settings.SidebarInCamera = !u.d.Settings.SidebarInCamera
-		u.side.overlayOpen = false
+		u.side.overlayOpen, u.side.dockAnim = false, true
 		u.saveSettings()
 	default:
 		u.d.Settings.HideSidebar = !u.d.Settings.HideSidebar
-		u.side.overlayOpen = false
+		u.side.overlayOpen, u.side.dockAnim = false, true
 		u.saveSettings()
 	}
 	u.redraw()
@@ -264,18 +269,7 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 		y += rowH + gtx.Dp(2)
 	}
 	rows := rec.Stop()
-	if sel >= 0 {
-		row := s.rows[sel]
-		s.hlY.set(float32(row.Min.Y))
-		s.hlH.set(float32(row.Dy()))
-		reduce := u.reduceMotion()
-		hy, hh := s.hlY.value(gtx, springSmooth, reduce), s.hlH.value(gtx, springSmooth, reduce)
-		hl := image.Rect(pad, int(hy+0.5), pad+rowW, int(hy+hh+0.5))
-		paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(hl, gtx.Dp(8)).Op(gtx.Ops))
-	} else if len(s.rows) > 0 {
-		s.hlY.snap(float32(libY))
-	}
-	rows.Add(gtx.Ops)
+	libBand := image.Rect(0, libY, size.X, y)
 	u.navRects = u.navRects[:0]
 	for _, rr := range s.rows {
 		u.navRects = append(u.navRects, rr.Add(u.sidebarAt))
@@ -293,7 +287,16 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 			shown = append(shown, d)
 		}
 	}
+	camSel := -1
+	for i, d := range shown {
+		if u.screen == ScreenCamera && u.cameraID == d.DeviceID {
+			camSel = i
+		}
+	}
+	var listOps op.CallOp
+	listBand := image.Rect(0, y, size.X, y+max(listH, 0))
 	if listH > 0 {
+		lrec := op.Record(gtx.Ops)
 		off := op.Offset(image.Pt(pad, y)).Push(gtx.Ops)
 		g := gtx
 		g.Constraints = layout.Exact(image.Pt(rowW, listH))
@@ -310,6 +313,51 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 			return dims
 		})
 		off.Pop()
+		listOps = lrec.Stop()
+	}
+
+	// One selection highlight slides between all rows, Library and cameras
+	// (drawn under them, clipped to their two bands).
+	target, hasTarget := image.Rectangle{}, false
+	switch {
+	case sel >= 0:
+		target, hasTarget = s.rows[sel], true
+	case camSel >= 0 && listH > 0:
+		pos := s.list.Position
+		step := rowH + gtx.Dp(2)
+		if camSel >= pos.First && camSel < pos.First+max(pos.Count, 1) {
+			ty := listBand.Min.Y + (camSel-pos.First)*step - pos.Offset
+			target, hasTarget = image.Rect(pad, ty, pad+rowW, ty+rowH), true
+		}
+	}
+	s.hlRect = image.Rectangle{}
+	if hasTarget {
+		reduce := u.reduceMotion()
+		if !s.hlY.init {
+			s.hlY.snap(float32(target.Min.Y))
+			s.hlH.snap(float32(target.Dy()))
+		}
+		s.hlY.set(float32(target.Min.Y))
+		s.hlH.set(float32(target.Dy()))
+		hy, hh := s.hlY.value(gtx, springSmooth, reduce), s.hlH.value(gtx, springSmooth, reduce)
+		hl := image.Rect(pad, int(hy+0.5), pad+rowW, int(hy+hh+0.5))
+		s.hlRect = hl
+		fill := colAccent
+		if u.unfocused {
+			fill = curPalette.SelInactive
+		}
+		for _, band := range []image.Rectangle{libBand, listBand} {
+			st := clip.Rect(band).Push(gtx.Ops)
+			paint.FillShape(gtx.Ops, fill, clip.UniformRRect(hl, gtx.Dp(8)).Op(gtx.Ops))
+			st.Pop()
+		}
+	} else {
+		s.hlY = spring{} // nothing selected (or scrolled away): it appears in place next time
+		s.hlH = spring{}
+	}
+	rows.Add(gtx.Ops)
+	if listH > 0 {
+		listOps.Add(gtx.Ops)
 	}
 
 	// The account.
@@ -354,12 +402,9 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 		if offline && !selected {
 			fg = colTextSecondary
 		}
-		if selected {
+		if selected && !u.unfocused { // on the accent highlight (layoutSidebar draws it)
 			fg, icc = colOnAccent, colOnAccent
-			if cam != nil { // camera rows highlight on their own (they scroll)
-				paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(rect, gtx.Dp(8)).Op(gtx.Ops))
-			}
-		} else if hv > 0 {
+		} else if !selected && hv > 0 {
 			paint.FillShape(gtx.Ops, colorAlpha(colControlHover, uint8(200*hv)), clip.UniformRRect(rect, gtx.Dp(8)).Op(gtx.Ops))
 		}
 		g := gtx
@@ -367,16 +412,17 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 		layout.Inset{Left: gap2, Right: gap2}.Layout(g, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					onAccent := selected && !u.unfocused
 					if cam != nil && offline { // a glyph, not only a colour
 						c := colOffline
-						if selected {
+						if onAccent {
 							c = colOnAccent
 						}
 						return u.icon(gtx, icOffline, 18, c, false)
 					}
 					if cam != nil {
 						c := colLive
-						if selected {
+						if onAccent {
 							c = colOnAccent
 						}
 						d := gtx.Dp(8)
@@ -386,7 +432,7 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 						off.Pop()
 						return layout.Dimensions{Size: image.Pt(box, box)}
 					}
-					return u.icon(gtx, ic, 18, icc, selected)
+					return u.icon(gtx, ic, 18, icc, onAccent)
 				}),
 				layout.Rigid(layout.Spacer{Width: gap2}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -396,7 +442,7 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 					if count <= 0 {
 						return layout.Dimensions{}
 					}
-					return u.countPill(gtx, &u.side.badge, count, selected)
+					return u.countPill(gtx, &u.side.badge, count, selected && !u.unfocused)
 				}),
 			)
 		})
@@ -535,10 +581,17 @@ func (u *UI) sidebarLayer(gtx layout.Context, docked bool) {
 	sw := gtx.Dp(u.sidebarW())
 	in := gtx.Dp(sidebarInset)
 	size := image.Pt(sw, gtx.Constraints.Max.Y-2*in)
-	if docked {
-		u.sidebarAt = image.Pt(in, in)
+	if d := s.dockV; docked || d > 0 && !s.overlayOpen {
+		// Docked, or sliding in or out with the content (inert going out).
+		u.sidebarAt = image.Pt(in-int(float32(sw+2*in)*(1-d)+0.5), in)
 		off := op.Offset(u.sidebarAt).Push(gtx.Ops)
-		u.layoutSidebar(gtx, size)
+		if docked {
+			u.layoutSidebar(gtx, size)
+		} else {
+			pp := pointer.PassOp{}.Push(gtx.Ops)
+			u.layoutSidebar(gtx.Disabled(), size)
+			pp.Pop()
+		}
 		off.Pop()
 		return
 	}
@@ -572,4 +625,25 @@ func (u *UI) sidebarLayer(gtx layout.Context, docked bool) {
 	opa.Pop()
 	off.Pop()
 	_ = f32.Point{}
+}
+
+// setWindowFocused records whether the window has the focus: while it
+// hasn't, selections use a neutral fill (as on macOS).
+func (u *UI) setWindowFocused(f bool) {
+	if u.unfocused != !f {
+		u.unfocused = !f
+		u.redraw()
+	}
+}
+
+// windowConfigFocus takes the window's focus from the system. Unfocused
+// counts only once the system has reported focus at all: a platform that
+// never reports it keeps the accent.
+func (u *UI) windowConfigFocus(focused bool) {
+	if focused {
+		u.sawFocus = true
+	}
+	if u.sawFocus {
+		u.setWindowFocused(focused)
+	}
 }

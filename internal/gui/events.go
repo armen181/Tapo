@@ -540,7 +540,11 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 		v.hlY.set(float32(itemY(sel)))
 		hy := int(v.hlY.value(gtx, springSmooth, u.reduceMotion())+0.5) - scroll
 		st := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
-		paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(image.Rect(pd, hy, w-pd, hy+rh-gtx.Dp(4)), gtx.Dp(10)).Op(gtx.Ops))
+		fill := colAccent
+		if u.unfocused {
+			fill = curPalette.SelInactive
+		}
+		paint.FillShape(gtx.Ops, fill, clip.UniformRRect(image.Rect(pd, hy, w-pd, hy+rh-gtx.Dp(4)), gtx.Dp(10)).Op(gtx.Ops))
 		st.Pop()
 	}
 	list.Add(gtx.Ops)
@@ -648,7 +652,7 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool, h int
 			paint.FillShape(gtx.Ops, colorAlpha(colControlHover, uint8(200*hv)), clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(10)).Op(gtx.Ops))
 		}
 		tc, sc, kc := colText, colTextSecondary, k.Color
-		if selected {
+		if selected && !u.unfocused {
 			tc, sc, kc = colOnAccent, onAccentDim(), colOnAccent
 		}
 		g := gtx
