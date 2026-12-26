@@ -47,9 +47,23 @@ func TestScreens_Stage7b(t *testing.T) {
 		frame(u, 1280, 820)
 		u.Drain()
 		shoot(t, u, 1280, 820, "7b-events-1280-"+look)
+		for i, d := range a.cams {
+			f := feeds.feed(d.DeviceID)
+			f.frame = testPicture(1280, 720, tints[i%len(tints)])
+			if i != 2 {
+				f.status = video.Status{State: video.Playing}
+			}
+		}
 		u.ShowGrid()
 		u.Drain()
+		now := time.Now()
+		u.d.Now = func() time.Time { return now.Add(10 * time.Second) } // every cell started
 		frame(u, 1280, 820)
 		shoot(t, u, 1280, 820, "7b-grid-1280-"+look)
+		u.kbd = true // the keyboard is in use: every cell's pill shows
+		frame(u, 1280, 820)
+		shoot(t, u, 1280, 820, "7b-grid-1280-pills-"+look)
+		u.kbd = false
+		u.d.Now = time.Now
 	}
 }

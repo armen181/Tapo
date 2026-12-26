@@ -147,10 +147,12 @@ func TestScreens_Grid(t *testing.T) {
 	shoot(t, u, 1280, 800, "grid-picker")
 }
 
-func TestGridCellRects_VideoBelowHeader(t *testing.T) {
-	head, vid := gridCellRects(image.Pt(600, 400), 36)
-	if head != image.Rect(0, 0, 600, 36) || vid != image.Rect(0, 36, 600, 400) {
-		t.Fatalf("header %v video %v: the header must not cover the picture (camera clock overlay)", head, vid)
+func TestContainRect_Letterboxes(t *testing.T) {
+	if r := containRect(image.Pt(1280, 720), image.Pt(600, 400)); r != image.Rect(0, 31, 600, 369) {
+		t.Fatalf("16:9 in 600×400 at %v, want centred bars above and below", r)
+	}
+	if r := containRect(image.Pt(1280, 720), image.Pt(800, 300)); r.Dy() != 300 || r.Min.X <= 0 {
+		t.Fatalf("16:9 in 800×300 at %v, want bars at the sides", r)
 	}
 }
 

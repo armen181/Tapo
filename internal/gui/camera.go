@@ -340,18 +340,18 @@ func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small
 				}),
 				layout.Rigid(layout.Spacer{Height: 10}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					l := u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colText, msg)
+					l := u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, rgb(0xFFFFFF), msg)
 					l.Alignment, l.MaxLines = text.Middle, 3
 					return l.Layout(gtx)
 				}),
 				layout.Rigid(layout.Spacer{Height: 6}.Layout),
-				layout.Rigid(u.text(TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}, colTextSecondary, retry).Layout),
+				layout.Rigid(u.text(TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}, rgb(0xAEAEB2), retry).Layout),
 			)
 		default:
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, spin, colTextSecondary) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, spin, rgb(0xAEAEB2)) }),
 				layout.Rigid(layout.Spacer{Height: 12}.Layout),
-				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colTextSecondary, "Connecting…").Layout),
+				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, rgb(0xAEAEB2), "Connecting…").Layout),
 			)
 		}
 	})
