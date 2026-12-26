@@ -64,17 +64,22 @@ func TestHumanAgo(t *testing.T) {
 	}
 }
 
-func TestBadge(t *testing.T) {
+func TestCamStatus(t *testing.T) {
+	now := time.Date(2026, 12, 26, 15, 0, 0, 0, time.Local)
 	live := &fakeFeed{status: video.Status{State: video.Playing}}
-	if l, c, ok := badge(live); !ok || l != "Live" || c != colAccent {
-		t.Fatalf("playing: %q %v %v", l, c, ok)
+	if s, ok := camStatus(live, now); !ok || s.Label != "Live" || s.Color != colLive || s.Icon == nil {
+		t.Fatalf("playing: %+v %v", s, ok)
 	}
-	off := &fakeFeed{avail: video.Offline}
-	if l, _, ok := badge(off); !ok || l != "Offline" {
-		t.Fatalf("offline: %q %v", l, ok)
+	off := &fakeFeed{avail: video.Offline, availAt: time.Date(2026, 12, 26, 14, 32, 0, 0, time.Local)}
+	if s, ok := camStatus(off, now); !ok || s.Label != "Offline · since 14:32" || s.Color != colOffline || s.Icon == nil {
+		t.Fatalf("offline: %+v %v", s, ok)
 	}
-	if _, _, ok := badge(&fakeFeed{}); ok {
-		t.Fatal("unknown camera got a badge")
+	off.availAt = now.Add(-30 * time.Hour)
+	if s, _ := camStatus(off, now); s.Label != "Offline · since Fri 25 Dec" {
+		t.Fatalf("offline since an earlier day: %q", s.Label)
+	}
+	if _, ok := camStatus(&fakeFeed{}, now); ok {
+		t.Fatal("unknown camera got a status")
 	}
 }
 

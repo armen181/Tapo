@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"image"
 	"image/color"
 	"slices"
 	"testing"
@@ -80,12 +79,12 @@ func TestPTZ_GotoAndSavePreset(t *testing.T) {
 	u.gotoPreset("2")
 	u.openSavePreset()
 	u.cam.presetName.SetText("door")
-	u.savePreset()
+	u.confirmDialog()
 	u.Drain()
 	if got := ctl.log(); !slices.Equal(got, []string{"goto 2", "save door"}) {
 		t.Fatalf("calls %v", got)
 	}
-	if u.cam.saveOpen {
+	if u.dlg.d != nil {
 		t.Fatal("the save dialog stayed open")
 	}
 }
@@ -94,11 +93,12 @@ func TestPTZ_RouterPressRelease(t *testing.T) {
 	u, _, feeds, ctl, _ := ptzUI(t)
 	f := feeds.feed(u.cameraID)
 	f.frame, f.status = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}
+	u.cam.pad = true // the pan & tilt pad over the video (P)
 	u.pointerMoved()
 	var x routed
 	x.frame(u, 1280, 800)
-	r := u.cam.arrowRects[dirRight]                        // set by layout, relative to the video area
-	p := r.Min.Add(r.Size().Div(2)).Add(image.Pt(260, 56)) // video area: right of the sidebar, under the bar
+	r := u.cam.arrowRects[dirRight]                          // set by layout, relative to the video area
+	p := r.Min.Add(r.Size().Div(2)).Add(u.cam.videoRect.Min) // arrows are relative to the video area
 	pt := f32.Pt(float32(p.X), float32(p.Y))
 	x.send(pointer.Press, pt, pointer.ButtonPrimary)
 	x.frame(u, 1280, 800)

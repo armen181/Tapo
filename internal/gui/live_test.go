@@ -52,7 +52,13 @@ func TestLive_Screens(t *testing.T) {
 		10*time.Minute, 20*time.Second, time.Now)
 	defer refresher.Stop()
 	u := NewUI(Deps{Account: acc, Feeds: liveFeeds{feeds}, Settings: LoadSettings(t.TempDir() + "/s.json"),
-		SnapshotDir: t.TempDir(), Refresher: refresher})
+		SnapshotDir: t.TempDir(), Refresher: refresher,
+		Events: func() Events {
+			if e := acc.Events(); e != nil {
+				return e
+			}
+			return nil
+		}})
 	u.Start()
 	u.Drain()
 	if u.Screen() != ScreenCameras {
@@ -123,9 +129,9 @@ func TestLive_Screens(t *testing.T) {
 			sizes[name+" "+qualityLabel(q)] = sz
 			t.Logf("%s %s: %dx%d at %.1f fps", name, qualityLabel(q), sz.X, sz.Y, f.FrameRate())
 			if i == 0 && q == relay.QualityHD {
-				u.cam.infoOpen, u.cam.lastMove = true, time.Now()
+				u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab, u.cam.lastMove = true, true, tabInfo, time.Now()
 				shoot(t, u, 1280, 800, "live-camera-padest-hd")
-				u.cam.infoOpen = false
+				u.cam.panelOpen = false
 			}
 		}
 		if hd, sd := sizes[name+" HD"], sizes[name+" SD"]; hd.X <= sd.X {
@@ -159,7 +165,26 @@ func TestLive_Screens(t *testing.T) {
 		}
 	}
 	shoot(t, u, 1280, 800, "live-grid-9")
+	// Events side by side (pictures only: no clip player in this run).
+	u.ShowEvents()
+	u.Drain()
+	frame(u, 1280, 800)
+	u.Drain()
+	if len(u.evs.items) > 0 {
+		u.selectEvent(u.evs.items[0])
+		for i := 0; i < 20; i++ { // the visible pictures download
+			frame(u, 1280, 800)
+			u.Drain()
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Logf("events: %d listed, first %s at %s", len(u.evs.items), u.evs.items[0].Camera, u.evs.items[0].Time.Format("15:04"))
+		shoot(t, u, 1280, 800, "live-events-split")
+	}
 	u.ShowCameras()
+	u.Drain()
+	frame(u, 1280, 860)
+	u.Drain()
+	shoot(t, u, 1280, 860, "live-cameras-stage7")
 	refresher.Stop()
 	feeds.Close()
 	time.Sleep(time.Second)

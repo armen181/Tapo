@@ -30,6 +30,8 @@ type fakeAccount struct {
 	cams         []tapo.Device
 	onRefresh    []tapo.Device // cameras that appear at the next Refresh
 	lastEmail    string        // the saved (maybe expired) session's email
+	refreshHook  func()        // runs inside Refresh (e.g. to block it)
+	refreshErr   error         // Refresh fails with it
 	calls        []string
 }
 
@@ -99,6 +101,12 @@ func (a *fakeAccount) LastEmail() string {
 
 func (a *fakeAccount) Refresh(context.Context) error {
 	a.log("refresh")
+	if h := a.refreshHook; h != nil {
+		h()
+	}
+	if a.refreshErr != nil {
+		return a.refreshErr
+	}
 	a.mu.Lock()
 	a.cams, a.onRefresh = append(a.cams, a.onRefresh...), nil
 	a.mu.Unlock()
@@ -128,7 +136,14 @@ type fakeFeed struct {
 	availAt     time.Time
 	fps         float64
 	status      video.Status
+	canRetry    bool // Get returns it with RetryNow (Try now)
+	retries     int
 }
+
+// retryingFeed is a fake feed that supports Try now.
+type retryingFeed struct{ *fakeFeed }
+
+func (r retryingFeed) RetryNow() { r.mu.Lock(); r.retries++; r.mu.Unlock() }
 
 func (f *fakeFeed) Acquire() { f.mu.Lock(); f.acquired++; f.mu.Unlock() }
 func (f *fakeFeed) Release() { f.mu.Lock(); f.released++; f.mu.Unlock() }
@@ -202,7 +217,11 @@ func (fs *fakeFeeds) Get(d tapo.Device, q relay.Quality) Feed {
 	}
 	f.mu.Lock()
 	f.qualities = append(f.qualities, q)
+	retry := f.canRetry
 	f.mu.Unlock()
+	if retry {
+		return retryingFeed{f}
+	}
 	return f
 }
 

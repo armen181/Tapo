@@ -29,5 +29,3 @@ func (p *pacer) tick() (Frame, bool) {
 	p.q = append(p.q[:0], p.q[1:]...)
 	return f, true
 }
-
-func (p *pacer) reset() { p.q = p.q[:0] }

@@ -62,7 +62,6 @@ func TestPoller_LateArrivalAlerts(t *testing.T) {
 	}
 }
 
-
 type stuckCloud struct{ *fakeCloud }
 
 func (c stuckCloud) Events(ctx context.Context, s *tapo.Session, base string, ids []string, start, end time.Time, n int, from string) (tapo.EventPage, error) {

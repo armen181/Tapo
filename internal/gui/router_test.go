@@ -18,8 +18,17 @@ import (
 // routed lays the UI out through Gio's real input router, so tests can send
 // pointer events and see what the widgets make of them.
 type routed struct {
-	r input.Router
-	t time.Duration
+	r   input.Router
+	t   time.Duration
+	now time.Time // the frame clock; zero: the wall clock
+}
+
+// advance moves the frame clock on (starting from the wall clock).
+func (x *routed) advance(d time.Duration) {
+	if x.now.IsZero() {
+		x.now = time.Now()
+	}
+	x.now = x.now.Add(d)
 }
 
 func (x *routed) frame(u *UI, w, h int) {
@@ -28,8 +37,11 @@ func (x *routed) frame(u *UI, w, h int) {
 		Ops:         &ops,
 		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Constraints: layout.Exact(image.Pt(w, h)),
-		Now:         time.Now(),
+		Now:         x.now,
 		Source:      x.r.Source(),
+	}
+	if gtx.Now.IsZero() {
+		gtx.Now = time.Now()
 	}
 	u.Layout(gtx)
 	x.r.Frame(&ops)
@@ -52,7 +64,8 @@ func TestInfoSheet_AbsorbsClicks(t *testing.T) {
 	f := feeds.feed(a.cams[0].DeviceID)
 	u.OpenCamera(a.cams[0].DeviceID)
 	f.frame, f.status = testPicture(1280, 720, colorRGBA(40, 140, 200)), video.Status{State: video.Playing}
-	u.cam.infoOpen = true
+	u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab = true, true, tabInfo
+	u.cam.panelSheet = sheetState{on: true, wasOn: true, f: fade{on: true}}
 	var x routed
 	x.frame(u, 400, 700)
 	p := f32.Pt(200, 690) // inside the bottom sheet, over the video
@@ -70,7 +83,7 @@ func TestGridDrag_IgnoresJitter(t *testing.T) {
 	u.ShowGrid()
 	var x routed
 	x.frame(u, 1280, 800)
-	name := f32.Pt(45, 135) // the first cell's camera name
+	name := centre(t, &x, "Camera in cell 1: Padest") // the first cell's camera name (its pill)
 	x.send(pointer.Press, name, pointer.ButtonPrimary)
 	x.frame(u, 1280, 800)
 	x.send(pointer.Move, name.Add(f32.Pt(1, 0)), pointer.ButtonPrimary) // a hand's tremor
@@ -81,8 +94,8 @@ func TestGridDrag_IgnoresJitter(t *testing.T) {
 	x.send(pointer.Release, name.Add(f32.Pt(1, 0)), 0)
 	x.frame(u, 1280, 800)
 	x.frame(u, 1280, 800)
-	if u.grid.open != 0 {
-		t.Fatalf("the click didn't open the picker (open = %d)", u.grid.open)
+	if u.gridPickerOpen() != 0 {
+		t.Fatalf("the click didn't open the picker (open = %d)", u.gridPickerOpen())
 	}
 }
 
@@ -91,8 +104,10 @@ func TestGridDrag_RealDragSwaps(t *testing.T) {
 	u.ShowGrid()
 	var x routed
 	x.frame(u, 1280, 800)
-	from := f32.Pt(45, 135)
-	to := f32.Pt(900, 500) // over the last cell
+	o := u.grid.origin.Add(u.grid.rects[0].Min).Add(u.grid.rects[0].Size().Div(2))
+	from := f32.Pt(float32(o.X), float32(o.Y)) // the first cell's video: the whole cell drags
+	last := u.grid.origin.Add(u.grid.rects[3].Min).Add(u.grid.rects[3].Size().Div(2))
+	to := f32.Pt(float32(last.X), float32(last.Y)) // over the last cell
 	x.send(pointer.Press, from, pointer.ButtonPrimary)
 	x.frame(u, 1280, 800)
 	for _, p := range []f32.Point{from.Add(f32.Pt(40, 20)), from.Add(f32.Pt(300, 150)), to} {

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/io/key"
+
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
@@ -142,14 +144,16 @@ func TestScreens_Grid(t *testing.T) {
 	c.advance(5 * time.Second)
 	shoot(t, u, 1280, 800, "grid-1280")
 	shoot(t, u, 400, 800, "grid-400")
-	u.grid.open = 1
+	u.openGridPicker(1)
 	shoot(t, u, 1280, 800, "grid-picker")
 }
 
-func TestGridCellRects_VideoBelowHeader(t *testing.T) {
-	head, vid := gridCellRects(image.Pt(600, 400), 36)
-	if head != image.Rect(0, 0, 600, 36) || vid != image.Rect(0, 36, 600, 400) {
-		t.Fatalf("header %v video %v: the header must not cover the picture (camera clock overlay)", head, vid)
+func TestContainRect_Letterboxes(t *testing.T) {
+	if r := containRect(image.Pt(1280, 720), image.Pt(600, 400)); r != image.Rect(0, 31, 600, 369) {
+		t.Fatalf("16:9 in 600×400 at %v, want centred bars above and below", r)
+	}
+	if r := containRect(image.Pt(1280, 720), image.Pt(800, 300)); r.Dy() != 300 || r.Min.X <= 0 {
+		t.Fatalf("16:9 in 800×300 at %v, want bars at the sides", r)
 	}
 }
 
@@ -278,11 +282,11 @@ func TestGridPickExistingSwaps(t *testing.T) {
 	u.ShowGrid()
 	c.advance(5 * time.Second)
 	frame(u, 1280, 800)
-	u.grid.open = 0
-	u.pickGridCamera(0, a.cams[2].DeviceID)
+	u.openGridPicker(0)
+	u.chooseMenu(2) // the third camera, shown in cell 2
 	got := ids(u.grid.cells)
-	if got[0] != a.cams[2].DeviceID || got[2] != a.cams[0].DeviceID || u.grid.open != -1 {
-		t.Fatalf("cells %v open %d", got, u.grid.open)
+	if got[0] != a.cams[2].DeviceID || got[2] != a.cams[0].DeviceID || u.gridPickerOpen() != -1 {
+		t.Fatalf("cells %v open %d", got, u.gridPickerOpen())
 	}
 	for _, d := range a.cams[:4] {
 		if acq, rel := feeds.feed(d.DeviceID).counts(); acq != 1 || rel != 0 {
@@ -294,10 +298,10 @@ func TestGridPickExistingSwaps(t *testing.T) {
 func TestGrid_EscClosesPicker(t *testing.T) {
 	u, _, _, _ := gridUI(t)
 	u.ShowGrid()
-	u.grid.open = 1
+	u.openGridPicker(1)
 	u.escape()
-	if u.grid.open != -1 || u.Screen() != ScreenGrid {
-		t.Fatalf("open %d screen %v", u.grid.open, u.Screen())
+	if u.gridPickerOpen() != -1 || u.Screen() != ScreenGrid {
+		t.Fatalf("open %d screen %v", u.gridPickerOpen(), u.Screen())
 	}
 }
 
@@ -321,4 +325,74 @@ func TestScreens_GridLayouts(t *testing.T) {
 	shoot(t, u, 400, 800, "grid-layout-9-400")
 	u.grid.drag, u.grid.dragPos = 0, image.Pt(700, 430)
 	shoot(t, u, 1280, 800, "grid-drag")
+}
+
+func TestGrid_PickerIsMenu(t *testing.T) {
+	u, a, _, c := gridUI(t)
+	u.ShowGrid()
+	c.advance(5 * time.Second)
+	frame(u, 1280, 800)
+	u.openGridPicker(1)
+	if u.gridPickerOpen() != 1 || len(u.menu.items) != len(a.cams) {
+		t.Fatalf("open %d items %d", u.gridPickerOpen(), len(u.menu.items))
+	}
+	for k, it := range u.menu.items {
+		if it.Selected != (a.cams[k].DeviceID == u.grid.cells[1].DeviceID) || it.Label != a.cams[k].Name() {
+			t.Fatalf("item %d %+v", k, it)
+		}
+	}
+	u.chooseMenu(len(a.cams) - 1) // a camera not shown yet
+	if u.grid.cells[1].DeviceID != a.cams[len(a.cams)-1].DeviceID {
+		t.Fatalf("cell 1 shows %s", u.grid.cells[1].DeviceID)
+	}
+}
+
+func TestGrid_SwapWithMenu(t *testing.T) {
+	u, _, _, c := gridUI(t)
+	u.ShowGrid()
+	c.advance(5 * time.Second)
+	frame(u, 1280, 800)
+	before := ids(u.grid.cells)
+	items := u.cellMenuItems(0)
+	if items[0].Label != "Open camera" || items[2].Label != "Swap with "+u.grid.cells[2].Name() || len(items) != len(u.grid.cells) {
+		t.Fatalf("items %+v", items)
+	}
+	u.pickCellMenu(0, 2) // the item for cell 2
+	if got := ids(u.grid.cells); got[0] != before[2] || got[2] != before[0] {
+		t.Fatalf("cells %v, want 0 and 2 swapped from %v", got, before)
+	}
+	u.pickCellMenu(1, 0) // Open camera
+	if u.Screen() != ScreenCamera || u.cameraID != before[1] {
+		t.Fatalf("screen %v camera %s", u.Screen(), u.cameraID)
+	}
+}
+
+func TestGrid_CtrlArrowSwaps(t *testing.T) {
+	u, _, _, c := gridUI(t)
+	u.ShowGrid()
+	c.advance(5 * time.Second)
+	var x routed
+	x.frame(u, 1280, 800)
+	for i := 0; i < 20 && u.ringTag != &u.grid.head[0]; i++ {
+		x.r.MoveFocus(key.FocusForward)
+		x.frame(u, 1280, 800)
+	}
+	if u.ringTag != &u.grid.head[0] {
+		t.Fatalf("Tab never reached cell 0's name (ring on %v)", u.ringTag)
+	}
+	before := ids(u.grid.cells)
+	x.key(key.NameRightArrow, key.ModShortcut)
+	x.frame(u, 1280, 800)
+	x.frame(u, 1280, 800)
+	if got := ids(u.grid.cells); got[0] != before[1] || got[1] != before[0] {
+		t.Fatalf("cells %v, want 0 and 1 swapped from %v", got, before)
+	}
+	if u.ringTag != &u.grid.head[1] {
+		t.Fatalf("focus must follow the moved camera to cell 1 (ring on %v)", u.ringTag)
+	}
+	x.key(key.NameDownArrow, key.ModShortcut) // 2×2: cell 1 → cell 3
+	x.frame(u, 1280, 800)
+	if got := ids(u.grid.cells); got[3] != before[0] {
+		t.Fatalf("cells %v: Ctrl+Down moved it to cell 3", got)
+	}
 }

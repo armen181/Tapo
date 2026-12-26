@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -30,8 +31,9 @@ func shoot(t *testing.T, u *UI, w, h int, name string) {
 	}
 	defer win.Release()
 	var ops op.Ops
+	var r input.Router // a real source: widgets draw enabled, as in the app
 	gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Exact(image.Pt(w, h)), Now: time.Now()}
+		Constraints: layout.Exact(image.Pt(w, h)), Now: time.Now(), Source: r.Source()}
 	u.Layout(gtx)
 	if err := win.Frame(&ops); err != nil {
 		t.Fatal(err)
@@ -45,6 +47,39 @@ func shoot(t *testing.T, u *UI, w, h int, name string) {
 		t.Fatal(err)
 	}
 	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// shootRouted is shoot with the router's source, so focus shows as in the app.
+func shootRouted(t *testing.T, u *UI, x *routed, w, h int, name string) {
+	t.Helper()
+	if os.Getenv("TAPO_SCREENSHOTS") != "1" {
+		t.Skip("set TAPO_SCREENSHOTS=1 to render screenshots")
+	}
+	win, err := headless.NewWindow(w, h)
+	if err != nil {
+		t.Skipf("no headless GPU: %v", err)
+	}
+	defer win.Release()
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Constraints: layout.Exact(image.Pt(w, h)), Now: time.Now(), Source: x.r.Source()}
+	u.Layout(gtx)
+	x.r.Frame(&ops)
+	if err := win.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	if err := win.Screenshot(img); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join("testdata", "screens", name+".png"))
 	if err != nil {
 		t.Fatal(err)
 	}

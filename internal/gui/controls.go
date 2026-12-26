@@ -2,19 +2,11 @@ package gui
 
 import (
 	"context"
-	"image"
-	"image/color"
+	"slices"
 	"time"
 
-	"gioui.org/font"
-	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
-	"gioui.org/text"
-	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/camctl"
 	"tapo-go/internal/tapo"
@@ -57,10 +49,8 @@ type ctlState struct {
 
 	led, privacy, motion widget.Clickable
 	alerts               widget.Clickable // the app's own switch, not the camera's
-	sens, night          [3]widget.Clickable
+	sensSeg, nightSeg    Segmented
 	restart, retry       widget.Clickable
-	yes, no              widget.Clickable // restart dialog
-	scrim, dialog        widget.Clickable // dialog backdrop and body: they take the pointer
 	list                 widget.List
 	tail                 chan struct{} // changes reach the camera in the order made
 }
@@ -179,11 +169,13 @@ func (u *UI) setNight(mode string) {
 		func(ctx context.Context, c Controls, d tapo.Device) error { return c.SetNight(ctx, d, mode) })
 }
 
-func (u *UI) askRestart() { u.cam.confirmRestart = true; u.redraw() }
+func (u *UI) askRestart() {
+	d, _ := u.device(u.cameraID)
+	u.openDialog(Dialog{Title: "Restart " + d.Name() + "?", Text: "The camera goes offline for about a minute.", Confirm: "Restart", Danger: true, OnConfirm: u.confirmRestart})
+}
 
 // confirmRestart restarts the camera after the user said yes.
 func (u *UI) confirmRestart() {
-	u.cam.confirmRestart = false
 	ctl := u.controls()
 	d, ok := u.device(u.cameraID)
 	if ctl == nil || !ok {
@@ -236,16 +228,6 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	if c.motion.Clicked(gtx) {
 		u.toggleMotion()
 	}
-	for i := range sensitivities {
-		if c.sens[i].Clicked(gtx) {
-			u.setSensitivity(sensitivities[i])
-		}
-	}
-	for i := range nightModes {
-		if c.night[i].Clicked(gtx) {
-			u.setNight(nightModes[i])
-		}
-	}
 	if c.restart.Clicked(gtx) {
 		u.askRestart()
 	}
@@ -257,232 +239,92 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	}
 	switch {
 	case u.controls() == nil:
-		return u.panelNote(gtx, "Not available")
+		return u.panelNote(gtx, "Camera controls aren't available.")
 	case c.loading:
-		return layout.Inset{Top: 24, Bottom: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(28), gtx.Dp(28)))
-				l := material.Loader(u.th)
-				l.Color = colAccent
-				return l.Layout(gtx)
-			})
+		return layout.Inset{Top: gap6, Bottom: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 28, colTextSecondary) })
 		})
 	case c.err != nil:
-		return layout.Inset{Left: 20, Right: 20, Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: gap4, Right: gap4, Top: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(u.wrapLabel(unit.Sp(14), colTextDim, "Couldn't reach the camera: "+friendly(c.err), text.Start).Layout),
-				layout.Rigid(layout.Spacer{Height: 10}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return u.smallButton(gtx, &c.retry, "Try again", false)
+					l := u.text(tsBody, colTextSecondary, "Couldn't reach the camera: "+friendly(c.err))
+					l.MaxLines = 4
+					return l.Layout(gtx)
+				}),
+				layout.Rigid(layout.Spacer{Height: gap3}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return u.button(gtx, &c.retry, "Try again", BtnOpts{Variant: Secondary, Small: true})
 				}),
 			)
 		})
 	}
 	st := c.st
-	var rows []layout.Widget
-	if st.Known["led"] {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.led, "Status LED", "The light on the camera", st.LED)
+	type section struct {
+		title string
+		rows  []layout.Widget
+	}
+	var secs []section
+	add := func(w layout.Widget) { secs[len(secs)-1].rows = append(secs[len(secs)-1].rows, w) }
+	choice := func(label string, seg *Segmented, names, values []string, current string, set func(string)) {
+		add(func(gtx layout.Context) layout.Dimensions {
+			return u.formRow(gtx, label, "", func(gtx layout.Context) layout.Dimensions {
+				sel := slices.Index(values, current)
+				d, p := u.segmented(gtx, seg, names, nil, sel)
+				if p >= 0 {
+					set(values[p])
+				}
+				return d
+			})
 		})
 	}
-	if st.Known["privacy"] {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.privacy, "Privacy mode", "Covers the lens; no video", st.Privacy)
-		})
+	sw := func(b *widget.Clickable, title, desc string, on bool) {
+		add(func(gtx layout.Context) layout.Dimensions { return u.switchRow(gtx, b, title, desc, on) })
+	}
+	if st.Known["led"] || st.Known["privacy"] {
+		secs = append(secs, section{title: "Camera"})
+		if st.Known["led"] {
+			sw(&c.led, "Status LED", "The light on the camera", st.LED)
+		}
+		if st.Known["privacy"] {
+			sw(&c.privacy, "Privacy mode", "Covers the lens; no video", st.Privacy)
+		}
 	}
 	if st.Known["motion"] {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.motion, "Motion detection", "", st.Motion)
-		})
+		secs = append(secs, section{title: "Detection"})
+		sw(&c.motion, "Motion detection", "Records and alerts on motion", st.Motion)
 		if st.Motion {
-			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-				return u.choiceRow(gtx, "Sensitivity", []string{"Low", "Medium", "High"}, sensitivities, st.Sensitivity, c.sens[:])
-			})
+			choice("Sensitivity", &c.sensSeg, []string{"Low", "Medium", "High"}, sensitivities, st.Sensitivity, u.setSensitivity)
 		}
 	}
 	if st.Known["night"] {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.choiceRow(gtx, "Night vision", []string{"Auto", "On", "Off"}, nightModes, st.Night, c.night[:])
-		})
+		secs = append(secs, section{title: "Night vision"})
+		choice("Mode", &c.nightSeg, []string{"Auto", "On", "Off"}, nightModes, st.Night, u.setNight)
 	}
 	if u.d.Alerts != nil {
+		secs = append(secs, section{title: "Alerts"})
+		sw(&c.alerts, "Desktop alerts", "Notify me about this camera's events", u.d.Settings.AlertOn(u.cameraID))
+	}
+	var rows []layout.Widget
+	for _, s := range secs {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return u.switchRow(gtx, &c.alerts, "Desktop alerts", "Notify me about this camera's events", u.d.Settings.AlertOn(u.cameraID))
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap3, Bottom: 6}.Layout(gtx, u.text(tsCallout, colTextSecondary, s.title).Layout)
+		}, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap3, Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.groupFill(gtx, panelGroupFill(), s.rows...)
+			})
 		})
 	}
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: 20, Right: 20, Top: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = 0
-			return u.smallButton(gtx, &c.restart, "Restart camera", true)
+		return layout.Inset{Left: gap3, Right: gap3, Top: gap5, Bottom: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return u.button(gtx, &c.restart, "Restart camera", BtnOpts{Variant: Danger, Icon: icRestart, Wide: true})
 		})
 	})
-	c.list.Axis = layout.Vertical
-	list := material.List(u.th, &c.list)
-	list.AnchorStrategy = material.Overlay
-	return list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
+	d := u.scrollList(gtx, &c.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
+	u.bottomFade(gtx, &c.list, len(rows), d.Size, colElevated)
+	return d
 }
 
 func (u *UI) panelNote(gtx layout.Context, msg string) layout.Dimensions {
-	return layout.Inset{Left: 20, Right: 20, Top: 12, Bottom: 12}.Layout(gtx, u.label(unit.Sp(14), colTextDim, msg).Layout)
-}
-
-// switchRow is a label (and hint) with an on/off switch; the whole row clicks.
-func (u *UI) switchRow(gtx layout.Context, btn *widget.Clickable, label, hint string, on bool) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		return layout.Inset{Left: 20, Right: 20, Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(u.label(unit.Sp(14), colText, label).Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if hint == "" {
-								return layout.Dimensions{}
-							}
-							return u.label(unit.Sp(12), colTextDim, hint).Layout(gtx)
-						}),
-					)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawSwitch(gtx, on) }),
-			)
-		})
-	})
-}
-
-// drawSwitch draws a pill switch: accent and knob right when on.
-func drawSwitch(gtx layout.Context, on bool) layout.Dimensions {
-	w, h := gtx.Dp(40), gtx.Dp(22)
-	track := colBorder
-	if on {
-		track = colAccent
-	}
-	paint.FillShape(gtx.Ops, track, clip.UniformRRect(image.Rectangle{Max: image.Pt(w, h)}, h/2).Op(gtx.Ops))
-	k, pad := gtx.Dp(16), gtx.Dp(3)
-	x := pad
-	if on {
-		x = w - pad - k
-	}
-	knob := image.Rectangle{Min: image.Pt(x, pad), Max: image.Pt(x+k, pad+k)}
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 0xF5, G: 0xF5, B: 0xF5, A: 0xFF}, clip.Ellipse(knob).Op(gtx.Ops))
-	return layout.Dimensions{Size: image.Pt(w, h)}
-}
-
-// choiceRow is a label with a small segmented choice.
-func (u *UI) choiceRow(gtx layout.Context, label string, names, values []string, current string, btns []widget.Clickable) layout.Dimensions {
-	return layout.Inset{Left: 20, Right: 20, Top: 8, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(u.label(unit.Sp(13), colTextDim, label).Layout),
-			layout.Rigid(layout.Spacer{Height: 6}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = 0 // as wide as the choices, not the panel
-				return panel(gtx, rgb(0x23272E), 16, func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(3).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						children := make([]layout.FlexChild, len(names))
-						for i := range names {
-							children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return u.choice(gtx, &btns[i], names[i], values[i] == current)
-							})
-						}
-						return layout.Flex{}.Layout(gtx, children...)
-					})
-				})
-			}),
-		)
-	})
-}
-
-func (u *UI) choice(gtx layout.Context, btn *widget.Clickable, name string, selected bool) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		bg, fg := color.NRGBA{}, colTextDim
-		switch {
-		case selected:
-			bg, fg = colAccent, colOnAccent
-		case btn.Hovered():
-			bg = colSurfaceHover
-		}
-		return panel(gtx, bg, 13, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 12, Right: 12, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := u.label(unit.Sp(13), fg, name)
-				l.Font.Weight = font.Medium
-				return l.Layout(gtx)
-			})
-		})
-	})
-}
-
-// smallButton is an outlined (or, warn, reddish) text button.
-func (u *UI) smallButton(gtx layout.Context, btn *widget.Clickable, label string, warn bool) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		bg, fg := rgb(0x23272E), colText
-		if warn {
-			fg = rgb(0xFF8A80)
-		}
-		if btn.Hovered() {
-			bg = colBorder
-		}
-		return panel(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 8}.Layout(gtx, u.label(unit.Sp(14), fg, label).Layout)
-		})
-	})
-}
-
-// layoutRestartDialog asks before restarting the camera.
-func (u *UI) layoutRestartDialog(gtx layout.Context) {
-	c := &u.cam.ctl
-	if c.no.Clicked(gtx) || c.scrim.Clicked(gtx) {
-		u.cam.confirmRestart = false
-		return
-	}
-	if c.yes.Clicked(gtx) {
-		u.confirmRestart()
-		return
-	}
-	d, _ := u.device(u.cameraID)
-	modalBackdrop(gtx, &c.scrim)
-	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		w := min(gtx.Dp(360), gtx.Constraints.Max.X-gtx.Dp(32))
-		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
-		return modalPanel(gtx, &c.dialog, func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						l := u.label(unit.Sp(17), colText, "Restart "+d.Name()+"?")
-						l.Font.Weight = font.Medium
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(layout.Spacer{Height: 8}.Layout),
-					layout.Rigid(u.wrapLabel(unit.Sp(14), colTextDim, "It will be offline for about a minute.", text.Start).Layout),
-					layout.Rigid(layout.Spacer{Height: 18}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.smallButton(gtx, &c.no, "Cancel", false) }),
-							layout.Rigid(layout.Spacer{Width: 10}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.smallButton(gtx, &c.yes, "Restart", true) }),
-						)
-					}),
-				)
-			})
-		})
-	})
-}
-
-// modalBackdrop dims the window and takes every click outside the dialog
-// (a click there cancels it), so nothing underneath reacts.
-func modalBackdrop(gtx layout.Context, scrim *widget.Clickable) {
-	full := gtx.Constraints.Max
-	scrim.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: full}.Op())
-		return layout.Dimensions{Size: full}
-	})
-}
-
-// modalPanel is the dialog body; it takes clicks that miss its buttons.
-func modalPanel(gtx layout.Context, body *widget.Clickable, w layout.Widget) layout.Dimensions {
-	return body.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return panel(gtx, colSurface, 14, w)
-	})
+	return layout.Inset{Left: gap4, Right: gap4, Top: gap3, Bottom: gap3}.Layout(gtx, u.text(tsBody, colTextSecondary, msg).Layout)
 }

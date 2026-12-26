@@ -21,6 +21,9 @@ func Run(d Deps) error {
 			}
 		}
 	}
+	if d.SetTitle == nil {
+		d.SetTitle = func(s string) { w.Option(app.Title(s)) }
+	}
 	if d.Raise == nil {
 		d.Raise = func() { w.Perform(system.ActionRaise) }
 	}
@@ -34,9 +37,11 @@ func Run(d Deps) error {
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
+			u.Stop()
 			return e.Err
 		case app.ConfigEvent:
 			u.setWindowMode(e.Config.Mode == app.Fullscreen)
+			u.windowConfigFocus(e.Config.Focused)
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.Layout(gtx)

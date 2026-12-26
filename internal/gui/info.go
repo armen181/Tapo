@@ -2,23 +2,21 @@ package gui
 
 import (
 	"fmt"
-	"image"
+	"io"
+	"strings"
+	"time"
 
-	"gioui.org/io/pointer"
+	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
-	"gioui.org/unit"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
 )
-
-const infoWidth unit.Dp = 300
 
 type infoRow struct{ Label, Value string }
 
@@ -65,96 +63,87 @@ func qualityLabel(q relay.Quality) string {
 
 // infoBeside: the info panel sits beside the video on wide windows; below
 // that it is a bottom sheet, so the video keeps its room.
-func infoBeside(w unit.Dp) bool { return sizeClass(w) == Wide }
 
-// layoutInfoPanel is the info panel beside the video (wide windows).
-func (u *UI) layoutInfoPanel(gtx layout.Context) layout.Dimensions {
-	size := image.Pt(gtx.Dp(infoWidth), gtx.Constraints.Max.Y)
-	gtx.Constraints = layout.Exact(size)
-	paint.FillShape(gtx.Ops, colSurface, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, colBorder, clip.Rect{Max: image.Pt(gtx.Dp(1), size.Y)}.Op())
-	gtx.Constraints.Min = image.Point{}
-	layout.Inset{Left: 1}.Layout(gtx, u.infoContent)
-	return layout.Dimensions{Size: size}
-}
+// copyable is the Info rows whose value copies with a click.
+var copyable = map[string]bool{"MAC": true, "Device ID": true, "IP": true}
 
-// layoutInfoSheet is the info panel as a bottom sheet (compact and medium).
-func (u *UI) layoutInfoSheet(gtx layout.Context) {
-	full := gtx.Constraints.Max
-	c := gtx
-	c.Constraints = layout.Constraints{Min: image.Pt(full.X, 0), Max: image.Pt(full.X, full.Y*6/10)}
-	m := op.Record(gtx.Ops)
-	dims := u.infoContent(c)
-	call := m.Stop()
-	h := dims.Size.Y
-	defer op.Offset(image.Pt(0, full.Y-h)).Push(gtx.Ops).Pop()
-	r := gtx.Dp(16)
-	sheet := gtx
-	sheet.Constraints = layout.Exact(image.Pt(full.X, h))
-	// The sheet takes the pointer: clicks and the cursor never reach the video.
-	u.cam.sheetPanel.Layout(sheet, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorDefault.Add(gtx.Ops)
-		paint.FillShape(gtx.Ops, colSurface, clip.RRect{Rect: image.Rect(0, 0, full.X, h+r), NW: r, NE: r}.Op(gtx.Ops))
-		call.Add(gtx.Ops)
-		return layout.Dimensions{Size: image.Pt(full.X, h)}
-	})
-}
-
-// infoContent: header with a close button, then label / value rows.
-func (u *UI) infoContent(gtx layout.Context) layout.Dimensions {
-	if u.cam.closeInfo.Clicked(gtx) {
-		u.cam.infoOpen = false
-	}
-	for i := range u.cam.tabs {
-		if u.cam.tabs[i].Clicked(gtx) {
-			u.cam.panelTab = i
+// infoBody is the Info tab: the camera, its connection and the stream, as
+// inset groups of label / value rows; MAC, IP and Device ID copy on a click.
+func (u *UI) infoBody(gtx layout.Context) layout.Dimensions {
+	d, _ := u.device(u.cameraID)
+	all := infoRows(d, u.camFeed, u.cameraQuality(d.DeviceID))
+	for _, r := range all {
+		if b := u.cam.copyBtns[r.Label]; b != nil && b.Clicked(gtx) && r.Value != "—" {
+			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(r.Value))})
+			u.toastFor("Copied", 2*time.Second)
 		}
 	}
-	d, _ := u.device(u.cameraID)
-	rows := infoRows(d, u.camFeed, u.cameraQuality(d.DeviceID))
-	if u.cam.ctl.id == d.DeviceID {
-		rows = append(rows, statusRows(u.cam.ctl.st)...)
+	type section struct {
+		title string
+		rows  []infoRow
 	}
-	u.cam.infoList.Axis = layout.Vertical
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Inset{Left: 20, Right: 8, Top: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	secs := []section{{"Camera", all[:len(all)-1]}}
+	if u.cam.ctl.id == d.DeviceID {
+		if rows := statusRows(u.cam.ctl.st); len(rows) > 0 {
+			secs = append(secs, section{"Connection", rows})
+		}
+	}
+	secs = append(secs, section{"Stream", all[len(all)-1:]})
+	var items []layout.Widget
+	for _, sec := range secs {
+		items = append(items, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap4 + gap1, Right: gap4, Top: gap4, Bottom: 6}.Layout(gtx, u.text(tsCallout, colTextSecondary, sec.title).Layout)
+		})
+		rows := make([]layout.Widget, len(sec.rows))
+		for i, r := range sec.rows {
+			rows[i] = u.infoRowView(r)
+		}
+		items = append(items, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap3, Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.groupFill(gtx, panelGroupFill(), rows...)
+			})
+		})
+	}
+	items = append(items, layout.Spacer{Height: gap4}.Layout)
+	return u.scrollList(gtx, &u.cam.infoList, len(items), func(gtx layout.Context, i int) layout.Dimensions { return items[i](gtx) })
+}
+
+// infoRowView is one label / value row; copyable values are a button.
+func (u *UI) infoRowView(r infoRow) layout.Widget {
+	value := func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(240))
+		l := u.text(tsBody, colTextSecondary, r.Value)
+		l.MaxLines, l.Alignment = 2, text.End
+		return l.Layout(gtx)
+	}
+	if !copyable[r.Label] || r.Value == "—" {
+		return func(gtx layout.Context) layout.Dimensions { return u.formRow(gtx, r.Label, "", value) }
+	}
+	b := lazy(&u.cam.copyBtns, r.Label)
+	return func(gtx layout.Context) layout.Dimensions {
+		a := u.anim(b)
+		var hovered bool
+		d := b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			semanticButton(gtx, "Copy "+r.Label)
+			hovered = b.Hovered()
+			a.Hover.set(hovered, gtx.Now)
+			m := op.Record(gtx.Ops)
+			d := u.formRow(gtx, r.Label, "", func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.segment(gtx, &u.cam.tabs[0], icInfo, "Info", u.cam.panelTab == 0, false)
-					}),
-					layout.Rigid(layout.Spacer{Width: 4}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.segment(gtx, &u.cam.tabs[1], icTune, "Controls", u.cam.panelTab == 1, false)
-					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return iconButton(gtx, &u.cam.closeInfo, icClose, colTextDim, 20)
-					}),
+					layout.Rigid(value),
+					layout.Rigid(layout.Spacer{Width: gap1}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.icon(gtx, icCopy, 14, colTextTertiary, false) }),
 				)
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.cam.panelTab == 1 {
-				return u.layoutControlsTab(gtx)
+			c := m.Stop()
+			if hv := a.Hover.value(gtx, hoverDur, u.reduceMotion()); hv > 0 {
+				paint.FillShape(gtx.Ops, colorAlpha(colControlHover, uint8(160*hv)), clip.Rect{Max: d.Size}.Op())
 			}
-			list := material.List(u.th, &u.cam.infoList)
-			list.AnchorStrategy = material.Overlay
-			return list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
-				return layout.Inset{Left: 20, Right: 20, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(88), gtx.Dp(20)))
-							return u.label(unit.Sp(13), colTextDim, rows[i].Label).Layout(gtx)
-						}),
-						layout.Flexed(1, u.wrapLabel(unit.Sp(14), colText, rows[i].Value, text.Start).Layout),
-					)
-				})
-			})
-		}),
-		layout.Rigid(layout.Spacer{Height: 12}.Layout),
-	)
+			c.Add(gtx.Ops)
+			u.focusRing(gtx, b, d.Size, 6)
+			return d
+		})
+		u.tooltip(gtx, b, "Copy", TipLeft, d.Size)
+		return d
+	}
 }

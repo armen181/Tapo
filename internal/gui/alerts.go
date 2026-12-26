@@ -52,6 +52,9 @@ func (u *UI) handleNewEvents(evs []tapo.Event) {
 	if len(mine) == 0 {
 		return
 	}
+	if u.screen == ScreenCameras {
+		u.reloadRecent()
+	}
 	if u.screen == ScreenEvents {
 		u.addNewestEvents() // they show up on top; loaded pages stay
 	} else {

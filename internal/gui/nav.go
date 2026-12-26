@@ -35,6 +35,7 @@ const savedNotice = "Couldn't save your sign-in to the system keychain; you'll s
 
 // Start begins: FFmpeg check, then restoring the saved session.
 func (u *UI) Start() {
+	u.checkAppearance()
 	if u.d.FFmpegErr != nil {
 		u.setScreen(ScreenNoFFmpeg)
 		return
@@ -103,7 +104,8 @@ func (u *UI) SignIn(email, pass string, remember bool) {
 
 // SignOut returns to the sign-in screen at once and signs out behind it.
 func (u *UI) SignOut() {
-	u.bar.menuOpen = false
+	u.closeMenu()
+	u.closeDialog()
 	u.stopAlerts()
 	u.signGen++
 	u.newEvents = 0
@@ -125,13 +127,22 @@ func (u *UI) SignOut() {
 
 // OpenCamera shows one camera full size.
 func (u *UI) OpenCamera(id string) {
-	if u.screen == ScreenCameras || u.screen == ScreenGrid {
+	if u.screen == ScreenCamera { // already watching: switch in place (keeps fullscreen, cross-fades)
+		u.switchCamera(id)
+		return
+	}
+	switch u.screen {
+	case ScreenCameras, ScreenGrid, ScreenEvents, ScreenEvent:
 		u.back = u.screen
 	}
 	u.leave(u.screen)
 	u.cameraID = id
-	u.screen = ScreenCamera
+	if u.screen != ScreenCamera {
+		u.startTransition(u.screen, ScreenCamera)
+	}
+	u.lastScreen, u.screen = u.screen, ScreenCamera
 	u.enter(ScreenCamera)
+	u.updateTitle()
 }
 
 // ShowGrid shows the 2x2 grid; ShowCameras the camera list.
@@ -142,9 +153,12 @@ func (u *UI) ShowCameras() { u.setScreen(ScreenCameras) }
 func (u *UI) Back() {
 	switch u.screen {
 	case ScreenCamera:
-		if u.back == ScreenGrid {
+		switch u.back {
+		case ScreenGrid:
 			u.setScreen(ScreenGrid)
-		} else {
+		case ScreenEvents, ScreenEvent: // "Open live view": back to the events
+			u.setScreen(ScreenEvents)
+		default:
 			u.setScreen(ScreenCameras)
 		}
 	case ScreenGrid, ScreenEvents:
@@ -159,8 +173,11 @@ func (u *UI) setScreen(s Screen) {
 		return
 	}
 	u.leave(u.screen)
+	u.startTransition(u.screen, s)
 	u.lastScreen, u.screen = u.screen, s
+	u.rememberLiveView(s)
 	u.enter(s)
+	u.updateTitle()
 	u.redraw()
 }
 
@@ -194,6 +211,6 @@ func friendly(err error) string {
 
 // toastFor shows a short message at the bottom for d.
 func (u *UI) toastFor(msg string, d time.Duration) {
-	u.toast, u.toastUntil = msg, u.d.Now().Add(d)
+	u.toast, u.toastUntil, u.toastIsErr = msg, u.d.Now().Add(d), false
 	u.redraw()
 }

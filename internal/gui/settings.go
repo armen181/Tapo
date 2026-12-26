@@ -4,15 +4,31 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Settings persist between runs (spec: <UserConfigDir>/tapo-go/settings.json).
 type Settings struct {
-	Grid       []string          `json:"grid"`              // device ids of the grid cells
-	GridLayout int               `json:"gridLayout"`        // 1, 4 or 9 cells
-	Quality    map[string]string `json:"quality,omitempty"` // device id → "HD" / "VGA"
-	Vol        *float64          `json:"volume,omitempty"`  // listening volume 0..1 (nil: full)
-	Alerts     map[string]bool   `json:"alerts,omitempty"`  // device id → false when alerts are off
+	Grid               []string          `json:"grid"`                // device ids of the grid cells
+	GridLayout         int               `json:"gridLayout"`          // 1, 4 or 9 cells
+	Quality            map[string]string `json:"quality,omitempty"`   // device id → "HD" / "VGA"
+	Vol                *float64          `json:"volume,omitempty"`    // listening volume 0..1 (nil: full)
+	Alerts             map[string]bool   `json:"alerts,omitempty"`    // device id → false when alerts are off
+	TextScale          float64           `json:"textScale,omitempty"` // one of textScales; 0 = 100 %
+	ReduceMotion       bool              `json:"reduceMotion,omitempty"`
+	DefQuality         string            `json:"defaultQuality,omitempty"`     // quality for cameras opened the first time: "" (HD) or "VGA"
+	KeepControls       bool              `json:"keepControls,omitempty"`       // video controls never auto-hide
+	NoSingleKeys       bool              `json:"noSingleKeys,omitempty"`       // single-key shortcuts turned off
+	Panel              string            `json:"panel,omitempty"`              // camera panel: "" never set, "none" closed, else its tab
+	LiveView           string            `json:"liveView,omitempty"`           // "" / "cameras" or "grid"
+	Appearance         string            `json:"appearance,omitempty"`         // "" (follow the system), "light" or "dark"
+	Accent             string            `json:"accent,omitempty"`             // "" (the system's) or an accent ID
+	SidebarW           int               `json:"sidebarWidth,omitempty"`       // dp, 200–320; 0 = 232
+	HideSidebar        bool              `json:"hideSidebar,omitempty"`        // the library screens' sidebar is hidden
+	SidebarInCamera    bool              `json:"sidebarInCamera,omitempty"`    // the camera view shows the sidebar
+	ReduceTransparency bool              `json:"reduceTransparency,omitempty"` // solid surfaces, no blur over video
+	EventsSeenAt       time.Time         `json:"eventsSeenAt,omitzero"`        // the last visit to Events: newer rows get a dot
+	LastScheme         string            `json:"lastScheme,omitempty"`         // the system's light/dark last read: the first frames use it
 
 	path string
 }
@@ -27,6 +43,29 @@ func LoadSettings(path string) *Settings {
 	}
 	if s.GridLayout != 1 && s.GridLayout != 4 && s.GridLayout != 9 {
 		s.GridLayout = 4
+	}
+	if s.TextScale != 0 && !validTextScale(s.TextScale) {
+		s.TextScale = 0
+	}
+	if s.DefQuality != "VGA" {
+		s.DefQuality = ""
+	}
+	switch s.Panel {
+	case "", "none", "controls", "ptz", "events", "info":
+	default:
+		s.Panel = ""
+	}
+	if s.LiveView != "cameras" && s.LiveView != "grid" {
+		s.LiveView = ""
+	}
+	if s.SidebarW != 0 && (s.SidebarW < sidebarMinW || s.SidebarW > sidebarMaxW) {
+		s.SidebarW = 0
+	}
+	if s.Appearance != "light" && s.Appearance != "dark" {
+		s.Appearance = ""
+	}
+	if !validAccent(s.Accent) {
+		s.Accent = ""
 	}
 	if s.Quality == nil {
 		s.Quality = map[string]string{}
