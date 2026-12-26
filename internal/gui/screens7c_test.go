@@ -64,3 +64,18 @@ func TestScreens_Stage7cEvents(t *testing.T) {
 		shoot(t, u, 1280, 800, "7c-clip-end-"+look)
 	}
 }
+
+func TestScreens_Stage7cSwitcher(t *testing.T) {
+	for _, look := range []string{"dark", "light"} {
+		restoreColours(t)
+		u, a, feeds := signedInUI(t, 10)
+		u.d.Settings.Appearance = look
+		feeds.feed(a.cams[2].DeviceID).avail = video.Offline
+		frame(u, 1280, 800)
+		u.openSwitcher()
+		u.switcher.q.SetText("a")
+		frame(u, 1280, 800)
+		frame(u, 1280, 800)
+		shoot(t, u, 1280, 800, "7c-switcher-"+look)
+	}
+}

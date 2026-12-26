@@ -206,6 +206,7 @@ var shortcuts = []shortcut{
 	{shortcutKey("2"), "Events", "Everywhere"},
 	{shortcutKey("3") + " or " + shortcutKey(","), "Preferences", "Everywhere"},
 	{shortcutKey("\\"), "Show or hide the sidebar", "Everywhere"},
+	{shortcutKey("K"), "Quick switcher: go to a camera or a place", "Everywhere"},
 	{shortcutKey("F"), "Search cameras", "Live"},
 	{"Shift+F10", "The menu of the focused camera, cell or event", "Everywhere"},
 	{"Esc", "Close or go back", "Everywhere"},
@@ -298,6 +299,7 @@ func (u *UI) shellKeys(gtx layout.Context) {
 			key.Filter{Name: ",", Required: key.ModShortcut},
 			key.Filter{Name: "F", Required: key.ModShortcut},
 			key.Filter{Name: `\`, Required: key.ModShortcut},
+			key.Filter{Name: "K", Required: key.ModShortcut},
 			key.Filter{Name: "?", Optional: key.ModShift},
 			key.Filter{Name: "/", Required: key.ModShift},
 			key.Filter{Name: key.NameF1},
@@ -329,6 +331,12 @@ func (u *UI) shellKeys(gtx layout.Context) {
 		case `\`:
 			if !u.modal() {
 				u.toggleSidebar()
+			}
+		case "K":
+			if u.switcher.open {
+				u.closeSwitcher()
+			} else if !u.modal() {
+				u.openSwitcher()
 			}
 		case "?", "/":
 			if u.singleKeysOn() {

@@ -184,6 +184,7 @@ type UI struct {
 	tileRects map[string]tileRect           // where tiles were drawn (a camera zooms out of its tile)
 	unfocused bool                          // the window isn't focused: selections go neutral
 	sawFocus  bool                          // the system has reported the window focused
+	switcher  switcherState                 // the quick switcher (Ctrl+K)
 	winSize   image.Point                   // the window, in pixels
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
@@ -243,6 +244,7 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.dropOrphanMenu()
 	u.layoutMenuCatcher(gtx)
 	u.layoutDialog(gtx)
+	u.layoutSwitcher(gtx)
 	// After the screen and any dialog: a focused control (tabs, slider,
 	// menu, a dialog's field) takes its own keys first; Gio gives each key
 	// to the first who asks. Never while a dialog is open.
@@ -359,6 +361,7 @@ func (u *UI) escape() {
 	switch {
 	case u.dismissTip():
 	case u.closeMenu():
+	case u.closeSwitcher():
 	case u.closeDialog():
 	case u.closePrefs():
 	case u.closeSidebarOverlay():
