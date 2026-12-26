@@ -1,0 +1,126 @@
+name: Release
+
+# Only a version tag starts this workflow: push v1.2.3 (or v1.2.3-rc.1 for a
+# pre-release) and it tests the code, builds every artifact, and publishes
+# them as a GitHub Release named after the tag. Ordinary pushes run nothing.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.ref_name }}
+  # Gio's system libraries for the desktop app on Linux (cgo).
+  GIO_DEPS: >-
+    gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev
+    libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev
+    libxcursor-dev
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install system libraries and FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y $GIO_DEPS ffmpeg
+      - name: Vet
+        run: go vet -tags novulkan ./...
+      - name: Test
+        run: go test -race -count=1 -timeout 20m -tags novulkan ./...
+
+  build-cli:
+    name: Build CLI and Windows app
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: sh scripts/release.sh cli "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-and-windows-app
+          path: |
+            dist/release/*.tar.gz
+            dist/release/*.zip
+          if-no-files-found: error
+
+  build-linux-app:
+    name: Build Linux app (${{ matrix.arch }})
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y $GIO_DEPS
+      - name: Build
+        run: sh scripts/release.sh gui-linux "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-app-${{ matrix.arch }}
+          path: dist/release/*.tar.gz
+          if-no-files-found: error
+
+  build-macos-app:
+    name: Build macOS app
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: sh scripts/release.sh gui-macos "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: dist/release/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: [build-cli, build-linux-app, build-macos-app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/release
+          merge-multiple: true
+      - name: Checksums
+        run: sh scripts/release.sh checksums
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$VERSION" \
+            dist/release/*.tar.gz dist/release/*.zip dist/release/SHA256SUMS \
+            --title "Tapo $VERSION" --generate-notes --verify-tag $prerelease
