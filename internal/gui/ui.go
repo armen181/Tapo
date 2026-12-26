@@ -252,6 +252,7 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	case u.modal():
 	case u.screen == ScreenCamera:
 		u.cameraKeys(gtx)
+		u.zoomKeys(gtx)
 	case u.screen == ScreenEvent, u.screen == ScreenEvents && u.ev.clip != nil:
 		u.playerKeys(gtx)
 	}

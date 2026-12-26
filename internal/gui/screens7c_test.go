@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
+
 	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
 )
@@ -77,5 +79,22 @@ func TestScreens_Stage7cSwitcher(t *testing.T) {
 		frame(u, 1280, 800)
 		frame(u, 1280, 800)
 		shoot(t, u, 1280, 800, "7c-switcher-"+look)
+	}
+}
+
+func TestScreens_Stage7cZoom(t *testing.T) {
+	for _, look := range []string{"dark", "light"} {
+		restoreColours(t)
+		u, a, feeds := signedInUI(t, 4)
+		u.d.Settings.Appearance = look
+		f := feeds.feed(a.cams[0].DeviceID)
+		f.frame, f.status = testPicture(1280, 720, color.RGBA{60, 160, 220, 255}), video.Status{State: video.Playing}
+		u.OpenCamera(a.cams[0].DeviceID)
+		u.pointerMoved()
+		frame(u, 1280, 800)
+		u.zoomBy(2, f32.Pt(400, 300))
+		frame(u, 1280, 800)
+		frame(u, 1280, 800)
+		shoot(t, u, 1280, 800, "7c-zoom-"+look)
 	}
 }

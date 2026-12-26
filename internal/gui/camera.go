@@ -31,8 +31,9 @@ type cameraView struct {
 	zoomRect         image.Rectangle  // where the picture is drawn (zooming in from a tile), last frame
 	zoomFrom         image.Rectangle  // the tile it opened from, in the window; empty: no zoom
 	zoomPending      bool             // start the zoom at the next frame
-	zoom             spring           // 0 at the tile → 1 filling the view
+	openZoom         spring           // 0 at the tile → 1 filling the view
 	panelRect        image.Rectangle  // the floating inspector, in the window, last frame (tests)
+	zoom             zoomState        // the digital zoom
 	flashAt          time.Time
 	qualitySeg       Segmented
 	video            imgCache
@@ -102,7 +103,7 @@ var tabIcons = [...]*Icon{icTune, icPTZ, icBell, icInfo}
 func (u *UI) initCamera() {
 	u.onEnter[ScreenCamera] = func() {
 		c := &u.cam
-		c.zoomFrom, c.zoomPending, c.zoom = image.Rectangle{}, false, spring{}
+		c.zoomFrom, c.zoomPending, c.openZoom = image.Rectangle{}, false, spring{}
 		if op, ok := u.posterFor(u.cameraID); ok { // its last picture until the first frame
 			c.prevOp, c.prevOK, c.newSeen, c.prevFade = op, true, false, fade{}
 		}
@@ -112,6 +113,7 @@ func (u *UI) initCamera() {
 		u.releaseCamFeed()
 		u.stopListening()
 		u.cam.panelInit, u.cam.prevOK, u.cam.hud = false, false, ""
+		u.cam.zoom.reset()
 		u.cam.ctl.id = "" // reload when the camera view opens again
 		if u.fullscreen {
 			u.setFullscreen(false)
@@ -335,6 +337,7 @@ func (u *UI) switchCamera(id string) {
 		u.cam.prevFade = fade{}
 	}
 	u.cam.zoomFrom = image.Rectangle{}
+	u.cam.zoom.reset()
 	u.releaseCamFeedNow()
 	u.stopListening()
 	u.cameraID = id
@@ -412,12 +415,12 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	// (in place of the screen's push) while the black comes up behind it.
 	if c.zoomPending {
 		c.zoomPending = false
-		c.zoom.snap(0)
-		c.zoom.set(1)
+		c.openZoom.snap(0)
+		c.openZoom.set(1)
 	}
 	p := float32(1)
-	if c.zoom.init {
-		p = min(max(c.zoom.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
+	if c.openZoom.init {
+		p = min(max(c.openZoom.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
 	}
 	full := image.Rectangle{Max: size}
 	box := full
@@ -458,7 +461,7 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 			}
 		}
 		opa := paint.PushOpacity(gtx.Ops, v)
-		inBox(c.video.get(img))
+		u.zoomFrame(gtx, c.video.get(img), img.Bounds(), box)
 		opa.Pop()
 	}
 	picRect := image.Rectangle{Max: size}
@@ -492,6 +495,9 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 		u.toastLift = u.winSize.Y - (c.videoRect.Min.Y + c.capBar.Min.Y) + gtx.Dp(gap3)
 	}
 	defer u.layoutSnapCard(gtx, size)
+	if img != nil {
+		defer u.layoutLocator(gtx, size, c.video.get(img))
+	}
 	if v <= 0 {
 		c.ovDrift = 0
 		pointer.CursorNone.Add(gtx.Ops)

@@ -73,6 +73,7 @@ func (u *UI) toggleQuality() {
 	if u.cameraQuality(d.DeviceID) == relay.QualitySD {
 		q = relay.QualityHD
 	}
+	u.cam.zoom.reset() // a different picture: start whole
 	u.releaseCamFeedNow()
 	u.stopListening()
 	if u.d.Settings.Quality == nil {
@@ -132,12 +133,17 @@ func (u *UI) handleVideoInput(gtx layout.Context, size image.Point) {
 			u.pointerMoved()
 		}
 	}
+	u.zoomInput(gtx) // first: a pan's release isn't a click
 	for {
 		e, ok := u.cam.videoClick.Update(gtx.Source)
 		if !ok {
 			break
 		}
 		if e.Kind == gesture.KindClick {
+			if e.NumClicks == 1 && u.cam.zoom.panned {
+				u.cam.zoom.panned = false
+				continue
+			}
 			u.onVideoClicks(e.NumClicks)
 		}
 	}
@@ -145,6 +151,7 @@ func (u *UI) handleVideoInput(gtx layout.Context, size image.Point) {
 	// never count as clicks on the video.
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	u.cam.videoClick.Add(gtx.Ops)
+	u.addZoomHandler(gtx)
 	area.Pop()
 }
 
