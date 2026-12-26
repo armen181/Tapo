@@ -105,6 +105,7 @@ type UI struct {
 	onLeave    map[Screen]func()
 
 	signin        signinForm
+	prefs         prefsState // the Preferences panel (prefs.go)
 	side          sidebarState
 	sidebarAt     image.Point       // where the sidebar is drawn, last frame
 	trans         transition        // the screen transition
@@ -201,7 +202,6 @@ func NewUI(d Deps) *UI {
 	u.initCamera()
 	u.initGrid()
 	u.initEvents()
-	u.initSettings()
 	return u
 }
 
@@ -227,6 +227,11 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 		screen = gtx.Disabled() // a dialog is open: the screen takes no input
 	}
 	u.layoutScreen(screen)
+	if u.prefs.open && u.dlg.d != nil {
+		u.layoutPrefs(gtx.Disabled()) // a dialog over Preferences: it waits too
+	} else {
+		u.layoutPrefs(gtx)
+	}
 	u.dropOrphanMenu()
 	u.layoutMenuCatcher(gtx)
 	u.layoutDialog(gtx)
@@ -344,6 +349,7 @@ func (u *UI) escape() {
 	case u.dismissTip():
 	case u.closeMenu():
 	case u.closeDialog():
+	case u.closePrefs():
 	case u.closeSidebarOverlay():
 	case u.screen == ScreenCamera && u.cam.sheetShown && (u.cam.panelOpen || u.cam.fullPanel):
 		u.togglePanel()
@@ -392,8 +398,6 @@ func (u *UI) layoutMain(gtx layout.Context) {
 			return u.layoutGrid(gtx)
 		case ScreenEvents:
 			return u.layoutEvents(gtx)
-		case ScreenSettings:
-			return u.layoutSettings(gtx)
 		}
 		return u.layoutCameras(gtx)
 	})

@@ -78,7 +78,7 @@ func TestLive_TileArrowKeys(t *testing.T) {
 
 func TestLive_RecentStrip(t *testing.T) {
 	u, _, fe := eventsUI(t, 20)
-	u.ShowSettings()
+	u.ShowGrid() // leave and re-enter Live: the strip reloads
 	u.ShowCameras()
 	u.Drain()
 	frame(u, 1280, 800)
@@ -104,7 +104,7 @@ func TestLive_RecentStrip(t *testing.T) {
 
 func TestLive_RecentHiddenWithoutEvents(t *testing.T) {
 	u, _, _ := eventsUI(t, 0)
-	u.ShowSettings()
+	u.ShowGrid() // leave and re-enter Live: the strip reloads
 	u.ShowCameras()
 	u.Drain()
 	frame(u, 1280, 800)
@@ -115,7 +115,7 @@ func TestLive_RecentHiddenWithoutEvents(t *testing.T) {
 
 func TestLive_RecentReloadsOnAlert(t *testing.T) {
 	u, a, fe := eventsUI(t, 5)
-	u.ShowSettings()
+	u.ShowGrid() // leave and re-enter Live: the strip reloads
 	u.ShowCameras()
 	u.Drain()
 	n := len(fe.lists)

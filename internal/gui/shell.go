@@ -17,7 +17,7 @@ type Dest int
 const (
 	DestLive Dest = iota
 	DestEvents
-	DestSettings
+	DestSettings // Preferences (a panel, not a screen)
 )
 
 func (d Dest) String() string { return [...]string{"live", "events", "settings"}[d] }
@@ -29,8 +29,6 @@ func destOf(s Screen) Dest {
 	switch s {
 	case ScreenEvents, ScreenEvent:
 		return DestEvents
-	case ScreenSettings:
-		return DestSettings
 	}
 	return DestLive
 }
@@ -62,7 +60,7 @@ func (u *UI) rememberLiveView(s Screen) {
 }
 
 // ShowSettings shows the Settings screen.
-func (u *UI) ShowSettings() { u.setScreen(ScreenSettings) }
+func (u *UI) ShowSettings() { u.openPrefs(prefsGeneral) }
 
 // isDetail reports screens shown in place of a destination (Back returns).
 func isDetail(s Screen) bool { return s == ScreenCamera || s == ScreenEvent }
@@ -244,8 +242,6 @@ func windowTitle(s Screen, camera string) string {
 		}
 	case ScreenEvents, ScreenEvent:
 		return "Events — Tapo Viewer"
-	case ScreenSettings:
-		return "Settings — Tapo Viewer"
 	}
 	return "Tapo Viewer"
 }

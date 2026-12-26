@@ -25,11 +25,10 @@ const (
 	ScreenOffline
 	ScreenEvents
 	ScreenEvent
-	ScreenSettings
 )
 
 func (s Screen) String() string {
-	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline", "events", "event", "settings"}[s]
+	return [...]string{"starting", "signin", "cameras", "camera", "grid", "no-ffmpeg", "offline", "events", "event"}[s]
 }
 
 const savedNotice = "Couldn't save your sign-in to the system keychain; you'll sign in again next time."
@@ -162,12 +161,6 @@ func (u *UI) Back() {
 		u.setScreen(ScreenCameras)
 	case ScreenEvent:
 		u.setScreen(ScreenEvents)
-	case ScreenSettings:
-		if d := destOf(u.lastScreen); d != DestSettings && u.lastScreen >= ScreenCameras {
-			u.goDest(d)
-		} else {
-			u.setScreen(ScreenCameras)
-		}
 	}
 }
 

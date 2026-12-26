@@ -314,7 +314,7 @@ func TestShell_CtrlCommaOpensSettings(t *testing.T) {
 	x.frame(u, 1280, 800)
 	x.key(",", key.ModShortcut)
 	x.frame(u, 1280, 800)
-	if u.Screen() != ScreenSettings {
-		t.Fatalf("Ctrl+, opened %v", u.Screen())
+	if !u.prefs.open {
+		t.Fatalf("Ctrl+, didn't open Preferences (screen %v)", u.Screen())
 	}
 }

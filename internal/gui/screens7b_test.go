@@ -25,7 +25,7 @@ func TestScreens_Stage7b(t *testing.T) {
 				f.avail, f.availAt = video.Offline, time.Now().Add(-2*time.Hour)
 			}
 		}
-		u.ShowSettings()
+		u.ShowGrid() // leave and re-enter Live: the strip reloads
 		u.ShowCameras()
 		u.Drain()
 		frame(u, 1280, 820)
@@ -65,6 +65,14 @@ func TestScreens_Stage7b(t *testing.T) {
 		shoot(t, u, 1280, 820, "7b-grid-1280-pills-"+look)
 		u.kbd = false
 		u.d.Now = time.Now
+
+		// Preferences.
+		for _, tab := range []int{prefsAppearance, prefsNotifications, prefsAbout} {
+			u.openPrefs(tab)
+			frame(u, 1280, 820)
+			shoot(t, u, 1280, 820, "7b-prefs-"+prefsTabNames[tab]+"-"+look)
+		}
+		u.closePrefs()
 
 		// The camera view: glass capsules over the video, then the inspector.
 		u.OpenCamera(a.cams[0].DeviceID)

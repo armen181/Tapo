@@ -248,7 +248,7 @@ func TestSettings_TextSizeFitsNarrow(t *testing.T) {
 	for _, scale := range []float64{1, 1.5} {
 		u, _, _ := signedInUI(t, 4)
 		u.d.Settings.TextScale = scale
-		u.ShowSettings()
+		u.openPrefs(prefsAppearance)
 		var x routed
 		x.frame(u, 360, 480)
 		for i := 0; i < 40; i++ {

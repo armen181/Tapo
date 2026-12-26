@@ -63,8 +63,9 @@ func TestSettings_TestNotificationFails(t *testing.T) {
 func TestSettings_NoNotificationTool(t *testing.T) {
 	u, _, _ := settingsUI(t)
 	u.d.CanNotify = func() bool { return false }
-	u.ShowCameras()
-	u.ShowSettings() // looked up on entering Settings
+	u.closePrefs()
+	u.ShowSettings() // looked up on opening Preferences
+	u.prefs.tab = prefsNotifications
 	u.Drain()
 	u.recordTexts = true
 	frame(u, 1280, 800)

@@ -23,6 +23,13 @@ func TestLayout_EverySizeAndScale(t *testing.T) {
 					var x routed
 					x.frame(u, sz.X, sz.Y) // must not panic
 					x.frame(u, sz.X, sz.Y)
+					if u.prefs.open { // Preferences: the panel fits the window
+						if !u.prefs.rect.In(image.Rect(0, 0, sz.X, sz.Y)) {
+							t.Errorf("Preferences %v outside the window", u.prefs.rect)
+						}
+						u.closePrefs()
+						continue
+					}
 					if u.Screen() == ScreenCamera {
 						continue // a detail screen: Back and its own controls
 					}

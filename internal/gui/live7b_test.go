@@ -231,7 +231,7 @@ func TestTile_LongNameEllipsizes(t *testing.T) {
 
 func TestRecent_EdgeFades(t *testing.T) {
 	u, _, _ := eventsUI(t, 20)
-	u.ShowSettings()
+	u.ShowGrid() // leave and re-enter Live: the strip reloads
 	u.ShowCameras()
 	u.Drain()
 	frame(u, 1280, 860)
@@ -244,7 +244,7 @@ func TestRecent_EdgeFades(t *testing.T) {
 
 func TestRecent_ArrowScrollsPage(t *testing.T) {
 	u, _, _ := eventsUI(t, 20)
-	u.ShowSettings()
+	u.ShowGrid() // leave and re-enter Live: the strip reloads
 	u.ShowCameras()
 	u.Drain()
 	var x routed

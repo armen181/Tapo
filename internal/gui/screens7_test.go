@@ -18,7 +18,7 @@ func TestScreens_Stage7(t *testing.T) {
 	u, _, fe := eventsUI(t, 20)
 	tints := []color.RGBA{{220, 120, 60, 255}, {60, 160, 220, 255}, {120, 200, 90, 255}, {200, 80, 160, 255}}
 	_ = fe
-	u.ShowSettings()
+	u.ShowGrid() // leave and re-enter Live: the strip reloads
 	u.ShowCameras()
 	u.Drain()
 	frame(u, 1280, 860)

@@ -467,8 +467,9 @@ func (u *UI) closeDialog() bool {
 	return true
 }
 
-// modal reports whether a dialog is open (the screen is inert).
-func (u *UI) modal() bool { return u.dlg.d != nil }
+// modal reports whether a dialog or Preferences is open (the screen is
+// inert).
+func (u *UI) modal() bool { return u.dlg.d != nil || u.prefs.open }
 
 func (u *UI) layoutDialog(gtx layout.Context) {
 	if g := u.dlgGhost; g != nil {

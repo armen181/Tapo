@@ -13,19 +13,25 @@ func TestShell_Destinations(t *testing.T) {
 	for _, c := range []struct {
 		d    Dest
 		want Screen
-	}{{DestEvents, ScreenEvents}, {DestSettings, ScreenSettings}, {DestLive, ScreenCameras}} {
+	}{{DestEvents, ScreenEvents}, {DestLive, ScreenCameras}} {
 		u.goDest(c.d)
 		if u.Screen() != c.want {
 			t.Fatalf("goDest(%v) → %v, want %v", c.d, u.Screen(), c.want)
 		}
 	}
+	u.goDest(DestSettings)
+	if !u.prefs.open || u.Screen() != ScreenCameras {
+		t.Fatalf("Settings: Preferences open %v over %v", u.prefs.open, u.Screen())
+	}
+	u.closePrefs()
 	u.ShowGrid()
 	u.goDest(DestSettings)
+	u.closePrefs()
 	u.goDest(DestLive)
 	if u.Screen() != ScreenGrid {
 		t.Fatalf("Live must return to the grid view, got %v", u.Screen())
 	}
-	for s, want := range map[Screen]Dest{ScreenCameras: DestLive, ScreenGrid: DestLive, ScreenCamera: DestLive, ScreenEvents: DestEvents, ScreenEvent: DestEvents, ScreenSettings: DestSettings} {
+	for s, want := range map[Screen]Dest{ScreenCameras: DestLive, ScreenGrid: DestLive, ScreenCamera: DestLive, ScreenEvents: DestEvents, ScreenEvent: DestEvents} {
 		if got := destOf(s); got != want {
 			t.Errorf("destOf(%v) = %v, want %v", s, got, want)
 		}
@@ -39,11 +45,18 @@ func TestShell_CtrlNumberShortcuts(t *testing.T) {
 	for _, c := range []struct {
 		k    key.Name
 		want Screen
-	}{{"2", ScreenEvents}, {"3", ScreenSettings}, {"1", ScreenCameras}} {
+	}{{"2", ScreenEvents}, {"3", ScreenEvents}, {"1", ScreenCameras}} {
 		x.key(c.k, key.ModShortcut)
 		x.frame(u, 1280, 800)
 		if u.Screen() != c.want {
 			t.Fatalf("Ctrl+%s → %v, want %v", c.k, u.Screen(), c.want)
+		}
+		if c.k == "3" { // Preferences, over the screen
+			if !u.prefs.open {
+				t.Fatal("Ctrl+3 didn't open Preferences")
+			}
+			x.key(key.NameEscape, 0)
+			x.frame(u, 1280, 800)
 		}
 	}
 }
@@ -148,9 +161,8 @@ func TestShell_WindowTitle(t *testing.T) {
 	u, a, _ := signedInUI(t, 2)
 	u.d.SetTitle = func(s string) { titles = append(titles, s) }
 	u.OpenCamera(a.cams[0].DeviceID)
-	u.ShowSettings()
-	u.ShowSettings()
-	want := []string{a.cams[0].Name() + " — Tapo Viewer", "Settings — Tapo Viewer"}
+	u.ShowSettings() // a panel: the title stays
+	want := []string{a.cams[0].Name() + " — Tapo Viewer"}
 	if !slices.Equal(titles, want) {
 		t.Fatalf("titles %q, want %q", titles, want)
 	}
