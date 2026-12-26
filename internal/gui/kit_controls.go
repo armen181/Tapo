@@ -64,7 +64,7 @@ func (u *UI) chip(gtx layout.Context, b *widget.Clickable, label string, selecte
 // Status is a state shown as icon + text + colour (never colour alone).
 type Status struct {
 	Label string
-	Icon  *widget.Icon
+	Icon  *Icon
 	Color color.NRGBA
 }
 
@@ -165,7 +165,7 @@ func (s *Segmented) size(n int) {
 
 // segmented draws the choices with sel selected; it returns the index the
 // user picked (click or arrow keys), or -1.
-func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons []*widget.Icon, sel int) (layout.Dimensions, int) {
+func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons []*Icon, sel int) (layout.Dimensions, int) {
 	gtx.Constraints.Min = image.Point{} // as wide as its choices
 	s.size(len(labels))
 	picked := u.choiceKeys(gtx, s.btns, sel)
@@ -316,7 +316,7 @@ func (u *UI) drawSwitch(gtx layout.Context, on, enabled bool) layout.Dimensions 
 type Tabs struct{ btns []widget.Clickable }
 
 // tabs draws labelled tabs with sel selected; it returns the picked index or -1.
-func (u *UI) tabs(gtx layout.Context, t *Tabs, labels []string, icons []*widget.Icon, sel int) (layout.Dimensions, int) {
+func (u *UI) tabs(gtx layout.Context, t *Tabs, labels []string, icons []*Icon, sel int) (layout.Dimensions, int) {
 	if len(t.btns) != len(labels) {
 		t.btns = make([]widget.Clickable, len(labels))
 	}
@@ -443,7 +443,7 @@ func (u *UI) card(gtx layout.Context, w layout.Widget) layout.Dimensions {
 }
 
 // emptyState is an icon, a title, a text and an optional action, centred.
-func (u *UI) emptyState(gtx layout.Context, ic *widget.Icon, title, msg string, action *widget.Clickable, actionLabel string) layout.Dimensions {
+func (u *UI) emptyState(gtx layout.Context, ic *Icon, title, msg string, action *widget.Clickable, actionLabel string) layout.Dimensions {
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		gtx.Constraints.Min.X = 0

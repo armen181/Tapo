@@ -21,7 +21,7 @@ import (
 // MenuItem is one entry of a menu.
 type MenuItem struct {
 	Label            string
-	Icon             *widget.Icon
+	Icon             *Icon
 	Danger, Selected bool
 	Disabled         bool // shown, not pickable (e.g. the account's email)
 }

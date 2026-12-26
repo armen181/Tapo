@@ -130,7 +130,7 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 						return layout.Inset{Right: gap2}.Layout(gtx, extra)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						d, p := u.segmented(gtx, &u.live.view, []string{"Cameras", "Grid"}, []*widget.Icon{icList, icGrid}, sel)
+						d, p := u.segmented(gtx, &u.live.view, []string{"Cameras", "Grid"}, []*Icon{icList, icGrid}, sel)
 						if p >= 0 && p != sel {
 							u.pickLiveView(p)
 						}

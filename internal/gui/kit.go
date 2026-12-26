@@ -34,8 +34,8 @@ const (
 // BtnOpts configures a button.
 type BtnOpts struct {
 	Variant        Variant
-	Icon           *widget.Icon
-	Trail          *widget.Icon // after the label (a dropdown's chevron)
+	Icon           *Icon
+	Trail          *Icon // after the label (a dropdown's chevron)
 	Busy, Disabled bool
 	Small          bool // 32 dp instead of 40 dp
 	Wide           bool // as wide as the space it gets
@@ -161,7 +161,7 @@ type IconOpts struct {
 }
 
 // iconBtn is a round icon button. Every icon button has a tooltip.
-func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *widget.Icon, tip string, o IconOpts) layout.Dimensions {
+func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *Icon, tip string, o IconOpts) layout.Dimensions {
 	if tip == "" && testing.Testing() {
 		panic("iconBtn without a tooltip")
 	}

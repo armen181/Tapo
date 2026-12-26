@@ -9,9 +9,7 @@ import (
 	"gioui.org/font/gofont"
 	"gioui.org/text"
 	"gioui.org/unit"
-	"gioui.org/widget"
 	"gioui.org/widget/material"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // Colour tokens (spec "Stage 7b: Palettes"): set from the palette and
@@ -144,57 +142,3 @@ func (u *UI) scaled(m unit.Metric) unit.Metric {
 	}
 	return m
 }
-
-func mustIcon(data []byte) *widget.Icon {
-	ic, err := widget.NewIcon(data)
-	if err != nil {
-		panic(err)
-	}
-	return ic
-}
-
-var (
-	icCamera         = mustIcon(icons.AVVideocam)
-	icGrid           = mustIcon(icons.ActionViewModule)
-	icList           = mustIcon(icons.ActionViewList)
-	icBack           = mustIcon(icons.NavigationArrowBack)
-	icAccount        = mustIcon(icons.ActionAccountCircle)
-	icShow           = mustIcon(icons.ActionVisibility)
-	icHide           = mustIcon(icons.ActionVisibilityOff)
-	icSnapshot       = mustIcon(icons.ImagePhotoCamera)
-	icFullscreen     = mustIcon(icons.NavigationFullscreen)
-	icFullscreenExit = mustIcon(icons.NavigationFullscreenExit)
-	icWarning        = mustIcon(icons.AlertWarning)
-	icExpand         = mustIcon(icons.ActionOpenInNew)
-	icDropDown       = mustIcon(icons.NavigationArrowDropDown)
-	icLogout         = mustIcon(icons.ActionExitToApp)
-	icCheck          = mustIcon(icons.NavigationCheck)
-	icRefresh        = mustIcon(icons.NavigationRefresh)
-	icInfo           = mustIcon(icons.ActionInfoOutline)
-	icTune           = mustIcon(icons.ImageTune)
-	icVolumeUp       = mustIcon(icons.AVVolumeUp)
-	icBell           = mustIcon(icons.SocialNotifications)
-	icPlay           = mustIcon(icons.AVPlayArrow)
-	icPause          = mustIcon(icons.AVPause)
-	icReplay         = mustIcon(icons.AVReplay)
-	icVolumeOff      = mustIcon(icons.AVVolumeOff)
-	icChevronLeft    = mustIcon(icons.NavigationChevronLeft)
-	icChevronRight   = mustIcon(icons.NavigationChevronRight)
-	icChevronUp      = mustIcon(icons.NavigationExpandLess)
-	icChevronDown    = mustIcon(icons.NavigationExpandMore)
-	icClose          = mustIcon(icons.NavigationClose)
-	icSettings       = mustIcon(icons.ActionSettings)
-	icLive           = mustIcon(icons.AVVideoLibrary)
-	icMore           = mustIcon(icons.NavigationMoreVert)
-	icKeyboard       = mustIcon(icons.HardwareKeyboard)
-	icPerson         = mustIcon(icons.SocialPerson)
-	icMotion         = mustIcon(icons.MapsDirectionsRun)
-	icOffline        = mustIcon(icons.NotificationSyncProblem)
-	icOnline         = mustIcon(icons.ImageBrightness1)
-	icSchedule       = mustIcon(icons.ActionSchedule)
-	icPanel          = mustIcon(icons.ActionViewDay)
-	icSwap           = mustIcon(icons.ActionSwapHoriz)
-	icHelp           = mustIcon(icons.ActionHelpOutline)
-	icStop           = mustIcon(icons.AVStop)
-	icPrivacy        = mustIcon(icons.ActionVisibilityOff)
-)

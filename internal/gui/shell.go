@@ -117,7 +117,7 @@ func (u *UI) layoutShell(gtx layout.Context, content layout.Widget) layout.Dimen
 	return layout.Dimensions{Size: size}
 }
 
-var destIcons = [...]*widget.Icon{icLive, icBell, icSettings}
+var destIcons = [...]*Icon{icLive, icBell, icSettings}
 
 func (u *UI) rail(gtx layout.Context, size image.Point) {
 	paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: size}.Op())

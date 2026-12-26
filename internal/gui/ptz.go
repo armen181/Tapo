@@ -209,7 +209,7 @@ func (u *UI) layoutPTZ(gtx layout.Context) {
 	}
 }
 
-var ptzIcons = [4]*widget.Icon{icChevronLeft, icChevronRight, icChevronUp, icChevronDown}
+var ptzIcons = [4]*Icon{icChevronLeft, icChevronRight, icChevronUp, icChevronDown}
 var ptzTips = [4]string{"Turn left (←)", "Turn right (→)", "Tilt up (↑)", "Tilt down (↓)"}
 
 // ptzButton is a press-and-hold pan/tilt button: held, the camera keeps
