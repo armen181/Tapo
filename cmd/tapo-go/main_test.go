@@ -243,3 +243,20 @@ func TestPrimaryBase(t *testing.T) {
 		t.Fatalf("loopback only: %s", got)
 	}
 }
+
+func TestVersionCommand(t *testing.T) {
+	old := buildVersion
+	t.Cleanup(func() { buildVersion = old })
+	buildVersion = "v0.1.0"
+	code, out, _ := runCLI("", "version")
+	if code != 0 || strings.TrimSpace(out) != "tapo-go v0.1.0" {
+		t.Fatalf("version: exit %d, %q", code, out)
+	}
+	buildVersion = ""
+	if _, out, _ := runCLI("", "version"); !strings.Contains(out, "development build") {
+		t.Fatalf("unstamped version: %q", out)
+	}
+	if _, out, _ := runCLI(""); !strings.Contains(out, "version") {
+		t.Fatal("usage doesn't list the version command")
+	}
+}

@@ -179,7 +179,16 @@ func (a *alerts) Stop() {
 
 // version is the module version the app was built from ("" for a
 // development build).
+// buildVersion is the release's version, set when building a release:
+// go build -ldflags "-X main.buildVersion=v0.1.0".
+var buildVersion string
+
+// version is the app's version: the release's, else the module's (go
+// install …@v0.1.0), else "" (a development build).
 func version() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
 	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "(devel)" {
 		return bi.Main.Version
 	}
