@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"gioui.org/f32"
+	"gioui.org/font"
 	"gioui.org/gesture"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
@@ -37,6 +38,7 @@ const (
 type sidebarState struct {
 	live, events, account widget.Clickable
 	toggle                widget.Clickable // the toolbar's sidebar button
+	badge                 int              // the Events count pill's motion key
 	cams                  map[string]*widget.Clickable
 	list                  widget.List
 	hlY, hlH              spring // the library highlight
@@ -394,7 +396,7 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 					if count <= 0 {
 						return layout.Dimensions{}
 					}
-					return u.countPill(gtx, count, selected)
+					return u.countPill(gtx, &u.side.badge, count, selected)
 				}),
 			)
 		})
@@ -404,19 +406,38 @@ func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *
 }
 
 // countPill is a small red capsule with a count (unseen events).
-func (u *UI) countPill(gtx layout.Context, n int, onAccent bool) layout.Dimensions {
+// It is centred in its row and pops (springs down from 1.25) when the
+// count rises.
+func (u *UI) countPill(gtx layout.Context, tag any, n int, onAccent bool) layout.Dimensions {
+	gtx.Constraints.Min = image.Point{} // a row passes its height on
+	a := u.anim(tag)
+	if !a.Press.init {
+		a.Press.snap(1)
+	}
+	if n > a.N && a.N > 0 {
+		a.Press.snap(1.25)
+		a.Press.set(1)
+	}
+	a.N = n
+	s := a.Press.value(gtx, springBouncy, u.reduceMotion())
 	m := op.Record(gtx.Ops)
 	l := u.text(tsSmall, rgb(0xFFFFFF), badgeText(n))
-	d := layout.Inset{Left: 6, Right: 6, Top: 1, Bottom: 1}.Layout(gtx, l.Layout)
-	c := m.Stop()
-	d.Size.X = max(d.Size.X, d.Size.Y)
+	l.Font.Weight = font.SemiBold
+	td := l.Layout(gtx)
+	tc := m.Stop()
+	h := max(gtx.Dp(18), td.Size.Y+gtx.Dp(2))
+	w := max(h, td.Size.X+2*gtx.Dp(6))
 	bg := colBadge
 	if onAccent {
 		bg = colorAlpha(rgb(0x000000), 70)
 	}
-	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: d.Size}, d.Size.Y/2).Op(gtx.Ops))
-	c.Add(gtx.Ops)
-	return d
+	pm := op.Record(gtx.Ops)
+	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: image.Pt(w, h)}, h/2).Op(gtx.Ops))
+	off := op.Offset(image.Pt((w-td.Size.X)/2, (h-td.Size.Y)/2)).Push(gtx.Ops)
+	tc.Add(gtx.Ops)
+	off.Pop()
+	scaledCall(gtx, pm.Stop(), image.Pt(w, h), s)
+	return layout.Dimensions{Size: image.Pt(w, h)}
 }
 
 // accountRow is the account at the bottom: an avatar with the initial,

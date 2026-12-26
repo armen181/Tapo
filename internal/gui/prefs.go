@@ -26,8 +26,9 @@ type settingsView struct {
 	signOut, test      widget.Clickable
 	alerts             map[string]*widget.Clickable
 	quality            Segmented
-	scaleBtns          []widget.Clickable
-	notify             bool // the system has a notification tool (looked up on entering)
+	textSize           Segmented
+	textSizePop        widget.Clickable // the pop-up when the segments don't fit
+	notify             bool             // the system has a notification tool (looked up on entering)
 	keep, motion, keys widget.Clickable
 	vol                widget.Float
 	volDragging        bool
@@ -398,7 +399,7 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 		secs = append(secs, section{title: "Accessibility", rows: []layout.Widget{
 			row("Text size", "", func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(360))
-				return u.textSizeChips(gtx)
+				return u.textSizeChoice(gtx)
 			}),
 			sw(&s.motion, "Reduce motion", "No slides, fades or bounces", st.ReduceMotion),
 			sw(&p.transp, "Reduce transparency", "Solid panels; no blur over video", st.ReduceTransparency),
@@ -516,27 +517,47 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 	return material.List(u.th, &p.list).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions { return items[i](gtx) })
 }
 
-// textSizeChips picks the Text size; the chips wrap on narrow windows.
-func (u *UI) textSizeChips(gtx layout.Context) layout.Dimensions {
-	s := &u.set
-	st := u.d.Settings
+// textSizeChoice picks the Text size with a segmented control.
+func (u *UI) textSizeChoice(gtx layout.Context) layout.Dimensions {
 	sel := 1
 	for i, v := range textScales {
-		if v == st.TextScale {
+		if v == u.d.Settings.TextScale {
 			sel = i
 		}
 	}
-	if len(s.scaleBtns) != len(textScales) {
-		s.scaleBtns = make([]widget.Clickable, len(textScales))
+	labels := make([]string, len(textScales))
+	for i, v := range textScales {
+		labels[i] = fmt.Sprintf("%.0f %%", v*100)
 	}
-	for i := range s.scaleBtns {
-		if s.scaleBtns[i].Clicked(gtx) && i != sel {
-			u.pickTextScale(i)
+	// Too narrow for five segments (small window, large text): a pop-up
+	// button with the same choices.
+	mg := gtx.Disabled() // measuring only: takes no input
+	mg.Constraints.Max.X = 1 << 20
+	m := op.Record(gtx.Ops)
+	nat, _ := u.segmented(mg, &u.set.textSize, labels, nil, sel)
+	m.Stop()
+	if nat.Size.X > gtx.Constraints.Max.X {
+		b := &u.set.textSizePop
+		if b.Clicked(gtx) {
+			items := make([]MenuItem, len(labels))
+			for i, l := range labels {
+				items[i] = MenuItem{Label: l, Selected: i == sel}
+			}
+			u.openMenu(b, items, func(i int) {
+				if i != sel {
+					u.pickTextScale(i)
+				}
+			}, TipBelow)
 		}
+		d := u.popupButton(gtx, b, labels[sel], nil)
+		u.menuAnchor(gtx, b, d.Size)
+		return d
 	}
-	return flowLayout(gtx, gtx.Dp(gap1), len(textScales), func(gtx layout.Context, i int) layout.Dimensions {
-		return u.chip(gtx, &s.scaleBtns[i], fmt.Sprintf("%.0f %%", textScales[i]*100), i == sel)
-	})
+	d, k := u.segmented(gtx, &u.set.textSize, labels, nil, sel)
+	if k >= 0 && k != sel {
+		u.pickTextScale(k)
+	}
+	return d
 }
 
 // appearanceRow is System / Light / Dark, each a small picture of a window.
@@ -562,9 +583,13 @@ func (u *UI) appearanceRow(gtx layout.Context) layout.Dimensions {
 							pw, ph := gtx.Dp(80), gtx.Dp(52)
 							u.lookPreview(gtx, image.Pt(pw, ph), i)
 							if i == cur {
+								// Deferred: the clickable clips its content to
+								// its size, which would cut the ring's sides off.
 								g := gtx.Dp(3)
 								rr := image.Rect(-g, -g, pw+g, ph+g)
+								m := op.Record(gtx.Ops)
 								paint.FillShape(gtx.Ops, colAccent, clip.Stroke{Path: clip.UniformRRect(rr, gtx.Dp(8)+g).Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
+								op.Defer(gtx.Ops, m.Stop())
 							}
 							u.focusRing(gtx, b, image.Pt(pw, ph), 8)
 							return layout.Dimensions{Size: image.Pt(pw, ph)}

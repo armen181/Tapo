@@ -175,9 +175,8 @@ type UI struct {
 	dlgGhost  *dialogState             // a closed dialog fading out
 	toastFade fade
 	lastPtr   image.Point // the pointer in window coordinates, last seen
+	lastPress image.Point // where the last press was, in window coordinates
 	winSize   image.Point // the window, in pixels
-	badgeKey  int         // the Events badge's motion key
-	badgeLast int         // the count it showed last
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }

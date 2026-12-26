@@ -46,6 +46,7 @@ type menuState struct {
 	drawn   bool // its owner drew it this frame
 	frame   int  // the frame it opened in
 	f       fade // opening (and, for the ghost, closing)
+	sc      spring
 }
 
 // menuGhost is a closed menu fading out: drawn where it was, taking no
@@ -56,6 +57,10 @@ type menuGhost struct {
 	drawn   bool
 	frame   int // the frame it was closed in
 }
+
+// ownerOrigin keys the window position of a menu's owner. It is its own
+// pointer target: the owner's tag may already take presses (a context menu).
+type ownerOrigin struct{ c *widget.Clickable }
 
 func (m *menuState) open() bool { return m.owner != nil || m.ctx != nil }
 
@@ -124,6 +129,7 @@ func (u *UI) closeMenu() bool {
 // menuAnchor draws the open menu of owner (laid out just before, with
 // size) on top of everything.
 func (u *UI) menuAnchor(gtx layout.Context, owner *widget.Clickable, size image.Point) {
+	u.trackOrigin(gtx, ownerOrigin{owner}, size) // where the owner is: a menu flips to stay in the window
 	if u.menu.owner == owner {
 		u.drawMenu(gtx, &u.menu, size, true)
 	} else if u.menuGhost.m.owner == owner {
@@ -146,7 +152,11 @@ func (u *UI) contextMenu(gtx layout.Context, tag event.Tag, area image.Point, it
 			continue
 		}
 		local := e.Position.Round()
-		ca.origin, ca.hasOrigin = u.lastPtr.Sub(local), true
+		at := u.lastPtr
+		if e.Kind == pointer.Press {
+			at = u.lastPress // the press's own place, not where the pointer went on to
+		}
+		ca.origin, ca.hasOrigin = at.Sub(local), true
 		if e.Kind == pointer.Press && e.Buttons.Contain(pointer.ButtonSecondary) {
 			u.openContext(tag, local, ca.origin, true, items(), pick)
 		}
@@ -192,12 +202,18 @@ func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, l
 		}
 		if !m.f.on {
 			m.f.set(true, gtx.Now)
+			m.sc.snap(0.96)
+			m.sc.set(1)
 		}
 	} else {
 		u.menuGhost.drawn = true
 		if !u.menuGhost.closing {
 			u.menuGhost.closing = true
 			m.f.set(false, gtx.Now)
+			if !m.sc.init {
+				m.sc.snap(1)
+			}
+			m.sc.set(0.96)
 		}
 	}
 	v := m.f.value(gtx, 140*time.Millisecond, reduce)
@@ -241,14 +257,33 @@ func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, l
 			pos.X += max(0, gtx.Dp(4)-wp.X)
 			pos.Y += max(0, gtx.Dp(4)-wp.Y)
 		}
-	case m.side == TipAbove:
-		pos = image.Pt(0, -pd.Size.Y-gtx.Dp(4))
-		anchor.Y = pd.Size.Y
 	default:
-		pos = image.Pt(0, ownerSize.Y+gtx.Dp(4))
+		above := image.Pt(0, -pd.Size.Y-gtx.Dp(4))
+		below := image.Pt(0, ownerSize.Y+gtx.Dp(4))
+		up := m.side == TipAbove
+		if wa := u.anim(ownerOrigin{m.owner}); wa.hasOrigin && u.winSize.Y > 0 {
+			// Flip to the side with room; keep it inside the window sideways.
+			edge := gtx.Dp(4)
+			fitsBelow := wa.origin.Y+below.Y+pd.Size.Y <= u.winSize.Y-edge
+			fitsAbove := wa.origin.Y+above.Y >= edge
+			if up && !fitsAbove && fitsBelow {
+				up = false
+			} else if !up && !fitsBelow && fitsAbove {
+				up = true
+			}
+			if over := wa.origin.X + pd.Size.X - (u.winSize.X - edge); over > 0 {
+				below.X, above.X = -over, -over
+			}
+		}
+		if up {
+			pos = above
+			anchor.Y = pd.Size.Y
+		} else {
+			pos = below
+		}
 	}
 	off := op.Offset(pos).Push(gtx.Ops)
-	s := lerp(0.96, 1, v)
+	s := m.sc.value(gtx, springSnappy, reduce)
 	tr := op.Affine(f32.AffineId().Scale(f32.Pt(float32(anchor.X), float32(anchor.Y)), f32.Pt(s, s))).Push(gtx.Ops)
 	op_ := paint.PushOpacity(gtx.Ops, v)
 	r := gtx.Dp(12)

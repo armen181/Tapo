@@ -357,36 +357,3 @@ func TestButton_CapsuleHeights(t *testing.T) {
 		t.Errorf("small button's hit area %v, want ≥ 32 tall", bd)
 	}
 }
-
-func badgeWidth(img *image.RGBA, y int) int {
-	n := 0
-	for x := 0; x < img.Bounds().Dx(); x++ {
-		if nearColour(img.RGBAAt(x, y), colBadge, 30) {
-			n++
-		}
-	}
-	return n
-}
-
-func TestBadge_PopsOnChange(t *testing.T) {
-	n := 1
-	u := motionKit(t, func(u *UI, gtx layout.Context) {
-		at(gtx, 20, 20, func(gtx layout.Context) layout.Dimensions {
-			return u.badge(gtx, n, func(gtx layout.Context) layout.Dimensions {
-				return layout.Dimensions{Size: image.Pt(24, 24)}
-			})
-		})
-	})
-	p := newPix(t, 100, 70)
-	var x routed
-	p.frame(t, u, &x)
-	n = 2
-	p.frame(t, u, &x)
-	x.advance(50 * time.Millisecond)
-	popped := badgeWidth(p.frame(t, u, &x), 22)
-	x.advance(900 * time.Millisecond)
-	rest := badgeWidth(p.frame(t, u, &x), 22)
-	if popped <= rest || rest == 0 {
-		t.Fatalf("badge width: %d px 50 ms after the change, %d at rest", popped, rest)
-	}
-}

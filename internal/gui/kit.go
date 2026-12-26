@@ -395,6 +395,7 @@ func (u *UI) beginInput(gtx layout.Context) {
 		u.lastPtr = e.Position.Round()
 		if e.Kind == pointer.Press {
 			u.kbd, u.pressedThisFrame = false, true
+			u.lastPress = u.lastPtr
 		}
 	}
 }

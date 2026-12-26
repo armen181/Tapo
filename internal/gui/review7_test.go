@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gioui.org/f32"
+	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
@@ -259,10 +260,52 @@ func TestSettings_TextSizeFitsNarrow(t *testing.T) {
 			x.frame(u, 360, 480)
 		}
 		x.frame(u, 360, 480)
-		if b, ok := boundsOf(&x, "150 %"); !ok || b.Dx() < 32 || b.Max.X > 360 {
-			t.Errorf("scale %v: the 150 %% choice %v", scale, b)
+		if b, ok := boundsOf(&x, "150 %"); ok && b.Dx() >= 32 && b.Max.X <= 360 {
+			continue // the segments fit
+		}
+		// Too narrow for the segments: a pop-up button lists the choices
+		// (stage 7c ruling); the 150 % item must fit the window.
+		cur := "100 %"
+		if scale == 1.5 {
+			cur = "150 %"
+		}
+		pb, ok := boundsOf(&x, cur)
+		if !ok || pb.Max.X > 360 {
+			t.Errorf("scale %v: no Text size pop-up (%v)", scale, pb)
+			continue
+		}
+		x.click(f32.Pt(float32(pb.Min.X+pb.Dx()/2), float32(pb.Min.Y+pb.Dy()/2)))
+		x.frame(u, 360, 480)
+		x.frame(u, 360, 480)
+		if u.menu.owner == nil {
+			t.Errorf("scale %v: the Text size pop-up didn't open", scale)
+			continue
+		}
+		var item image.Rectangle
+		if b, ok := menuItemBounds(&x, "150 %"); ok {
+			item = b
+		}
+		if item.Empty() || item.Max.X > 360 || item.Min.Y < 0 || item.Min.Y+20 > 480 { // a deferred row's bottom is unbounded
+			t.Errorf("scale %v: the 150 %% item %v", scale, item)
 		}
 	}
+}
+
+// menuItemBounds is a menu row's bounds (the last node with the label:
+// menus draw on top, after the screen).
+func menuItemBounds(x *routed, label string) (image.Rectangle, bool) {
+	var hit image.Rectangle
+	var walk func(ns []input.SemanticNode)
+	walk = func(ns []input.SemanticNode) {
+		for _, n := range ns {
+			if n.Desc.Label == label {
+				hit = n.Desc.Bounds
+			}
+			walk(n.Children)
+		}
+	}
+	walk(x.r.AppendSemantics(nil))
+	return hit, !hit.Empty()
 }
 
 // m5: the camera controls fit a 360 dp window while listening.

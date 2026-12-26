@@ -97,44 +97,6 @@ func badgeText(n int) string {
 	return strconv.Itoa(n)
 }
 
-// badge draws w with a red count capsule at its top right (nothing when
-// n is 0); it pops when the number changes.
-func (u *UI) badge(gtx layout.Context, n int, w layout.Widget) layout.Dimensions {
-	dims := w(gtx)
-	if n <= 0 {
-		return dims
-	}
-	key := &u.badgeKey
-	a := u.anim(key)
-	if u.badgeLast != n {
-		if u.badgeLast != 0 {
-			a.Press.snap(1.25)
-			a.Press.set(1)
-		}
-		u.badgeLast = n
-	}
-	if !a.Press.init {
-		a.Press.snap(1)
-	}
-	s := a.Press.value(gtx, springBouncy, u.reduceMotion())
-	m := op.Record(gtx.Ops)
-	l := u.text(tsSmall, rgb(0xFFFFFF), badgeText(n))
-	bd := layout.Inset{Left: 5, Right: 5, Top: 1, Bottom: 1}.Layout(gtx, l.Layout)
-	cl := m.Stop()
-	textW := bd.Size.X
-	bd.Size.X = max(bd.Size.X, bd.Size.Y)
-	pos := image.Pt(dims.Size.X-bd.Size.X*3/4, -bd.Size.Y/4)
-	off := op.Offset(pos).Push(gtx.Ops)
-	mm := op.Record(gtx.Ops)
-	paint.FillShape(gtx.Ops, colBadge, clip.UniformRRect(image.Rectangle{Max: bd.Size}, bd.Size.Y/2).Op(gtx.Ops))
-	cx := op.Offset(image.Pt((bd.Size.X-textW)/2, 0)).Push(gtx.Ops)
-	cl.Add(gtx.Ops)
-	cx.Pop()
-	scaledCall(gtx, mm.Stop(), bd.Size, s)
-	off.Pop()
-	return dims
-}
-
 // choiceKeys moves a choice with the arrow keys while one of btns is
 // focused; it returns the new index or -1.
 func (u *UI) choiceKeys(gtx layout.Context, btns []widget.Clickable, sel int) int {
@@ -180,6 +142,14 @@ func (s *Segmented) size(n int) {
 
 // segThumb is the selected segment's colour.
 func segThumb() color.NRGBA { return pick(curPalette.Dark, rgb(0x5B5B60), rgb(0xFFFFFF)) }
+
+// segTrack is a segmented control's track: in dark, a light veil, so it
+// shows on any surface (a panel's groups are control-coloured). Gio blends
+// in linear light: alpha 5 lifts #161618 to about #2E2E30 and #313135 to
+// about #3F3F43.
+func segTrack() color.NRGBA {
+	return pick(curPalette.Dark, color.NRGBA{255, 255, 255, 5}, colControl)
+}
 
 // segmented draws the choices with sel selected; it returns the index the
 // user picked (click or arrow keys), or -1.
@@ -255,7 +225,7 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 	})
 	content := m.Stop()
 	h := dims.Size.Y
-	track, thumb := colControl, segThumb()
+	track, thumb := segTrack(), segThumb()
 	if s.OnVideo {
 		track, thumb = color.NRGBA{255, 255, 255, 26}, color.NRGBA{255, 255, 255, 64}
 	}
@@ -349,8 +319,8 @@ func (u *UI) drawSwitch(gtx layout.Context, a *widgetAnim, on, enabled bool) lay
 	t := min(max(a.Pos.value(gtx, springSnappy, u.reduceMotion()), 0), 1)
 	track := lerpColor(colControlPressed, colAccent, t)
 	knob := rgb(0xFFFFFF)
-	if !enabled {
-		track, knob = colControl, colorAlpha(rgb(0xFFFFFF), 140)
+	if !enabled { // its usual colours, faded: the state stays readable
+		defer paint.PushOpacity(gtx.Ops, 0.4).Pop()
 	}
 	rect := image.Rectangle{Max: image.Pt(w, h)}
 	paint.FillShape(gtx.Ops, track, clip.UniformRRect(rect, h/2).Op(gtx.Ops))

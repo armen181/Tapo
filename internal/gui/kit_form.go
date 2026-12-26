@@ -3,6 +3,7 @@ package gui
 import (
 	"image"
 	"image/color"
+	"math"
 	"time"
 
 	"gioui.org/f32"
@@ -20,7 +21,6 @@ import (
 // row is clickable and the tick draws itself in.
 func (u *UI) checkbox(gtx layout.Context, b *widget.Clickable, label string, on bool) layout.Dimensions {
 	a := u.anim(b)
-	a.Focus.set(false, gtx.Now) // not a fade here; Pos carries the tick
 	target := float32(0)
 	if on {
 		target = 1
@@ -54,21 +54,16 @@ func (u *UI) checkbox(gtx layout.Context, b *widget.Clickable, label string, on 
 		}
 		if t > 0 {
 			// The tick, drawn up to t of its length.
-			pts := []f32.Point{{X: 4.6, Y: 12.6}, {X: 9.6, Y: 17.4}, {X: 19.4, Y: 6.6}}
 			s := float32(box) / 24
 			var p clip.Path
 			p.Begin(gtx.Ops)
-			p.MoveTo(pts[0].Mul(s).Add(f32.Pt(0, float32(by))))
-			l1 := pts[1].Sub(pts[0])
-			l2 := pts[2].Sub(pts[1])
-			d1 := float32(len32(l1))
-			d2 := float32(len32(l2))
-			rem := t * (d1 + d2)
-			if rem <= d1 {
-				p.LineTo(pts[0].Add(l1.Mul(rem / d1)).Mul(s).Add(f32.Pt(0, float32(by))))
-			} else {
-				p.LineTo(pts[1].Mul(s).Add(f32.Pt(0, float32(by))))
-				p.LineTo(pts[1].Add(l2.Mul((rem - d1) / d2)).Mul(s).Add(f32.Pt(0, float32(by))))
+			for i, q := range tickPolyline(t) {
+				q = q.Mul(s).Add(f32.Pt(0, float32(by)))
+				if i == 0 {
+					p.MoveTo(q)
+				} else {
+					p.LineTo(q)
+				}
 			}
 			paint.FillShape(gtx.Ops, colOnAccent, clip.Stroke{Path: p.End(), Width: max(1.5, 2.2*s)}.Op())
 		}
@@ -80,8 +75,26 @@ func (u *UI) checkbox(gtx layout.Context, b *widget.Clickable, label string, on 
 	})
 }
 
+// tickPoints is the check mark on a 24-unit grid.
+func tickPoints() [3]f32.Point {
+	return [3]f32.Point{{X: 4.6, Y: 12.6}, {X: 9.6, Y: 17.4}, {X: 19.4, Y: 6.6}}
+}
+
+// tickPolyline is the part of the check mark drawn at t (0–1) of its
+// length, on the 24-unit grid.
+func tickPolyline(t float32) []f32.Point {
+	pts := tickPoints()
+	l1, l2 := pts[1].Sub(pts[0]), pts[2].Sub(pts[1])
+	d1, d2 := float32(len32(l1)), float32(len32(l2))
+	rem := t * (d1 + d2)
+	if rem <= d1 {
+		return []f32.Point{pts[0], pts[0].Add(l1.Mul(rem / d1))}
+	}
+	return []f32.Point{pts[0], pts[1], pts[1].Add(l2.Mul((rem - d1) / d2))}
+}
+
 func len32(p f32.Point) float64 {
-	return float64(p.X*p.X + p.Y*p.Y)
+	return math.Hypot(float64(p.X), float64(p.Y))
 }
 
 // FieldOpts configures a text field.

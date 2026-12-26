@@ -137,7 +137,11 @@ func (u *UI) trackOrigin(gtx layout.Context, tag any, size image.Point) {
 			break
 		}
 		if e, ok := ev.(pointer.Event); ok {
-			wa.origin, wa.hasOrigin = u.lastPtr.Sub(e.Position.Round()), true
+			at := u.lastPtr
+			if e.Kind == pointer.Press {
+				at = u.lastPress
+			}
+			wa.origin, wa.hasOrigin = at.Sub(e.Position.Round()), true
 		}
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
