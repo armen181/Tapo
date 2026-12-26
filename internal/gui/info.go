@@ -5,7 +5,6 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/text"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
@@ -82,9 +81,7 @@ func (u *UI) infoBody(gtx layout.Context) layout.Dimensions {
 	}
 	items = append(items, item{header: "Stream"}, item{row: all[len(all)-1]})
 	u.cam.infoList.Axis = layout.Vertical
-	list := material.List(u.th, &u.cam.infoList)
-	list.AnchorStrategy = material.Overlay
-	return list.Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
+	return u.scrollList(gtx, &u.cam.infoList, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 		it := items[i]
 		if it.header != "" {
 			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsCallout, colTextSecondary, it.header).Layout)

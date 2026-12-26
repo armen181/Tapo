@@ -15,7 +15,6 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
@@ -313,7 +312,7 @@ func (u *UI) layoutCameras(gtx layout.Context) layout.Dimensions {
 
 // liveTiles is the scrolling part of Live: the recent strip and the tiles.
 func (u *UI) liveTiles(gtx layout.Context, cams []tapo.Device, rows, head, cols int, strip bool, pad, gap unit.Dp) layout.Dimensions {
-	return material.List(u.th, &u.camList).Layout(gtx, rows+head, func(gtx layout.Context, i int) layout.Dimensions {
+	return u.scrollList(gtx, &u.camList, rows+head, func(gtx layout.Context, i int) layout.Dimensions {
 		if i == 0 && strip {
 			return layout.Inset{Left: pad, Right: pad, Bottom: gap6}.Layout(gtx, u.layoutRecent)
 		}

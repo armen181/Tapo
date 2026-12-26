@@ -16,7 +16,6 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/tapo"
 )
@@ -516,7 +515,7 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 	w := gtx.Constraints.Max.X
 	v.list.Axis = layout.Vertical
 	rec := op.Record(gtx.Ops)
-	dims := material.List(u.th, &v.list).Layout(gtx, n, func(gtx layout.Context, i int) layout.Dimensions {
+	dims := u.scrollList(gtx, &v.list, n, func(gtx layout.Context, i int) layout.Dimensions {
 		if i == len(rows) {
 			return layout.Inset{Left: pad, Right: pad, Top: gap3, Bottom: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X

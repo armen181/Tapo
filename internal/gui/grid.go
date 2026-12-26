@@ -16,7 +16,6 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
@@ -403,7 +402,7 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 			if compact {
 				g.drag = -1
 				g.list.Axis = layout.Vertical
-				return material.List(u.th, &g.list).Layout(gtx, len(g.cells), func(gtx layout.Context, i int) layout.Dimensions {
+				return u.scrollList(gtx, &g.list, len(g.cells), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Left: pad, Right: pad, Bottom: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						w := gtx.Constraints.Max.X
 						gtx.Constraints = layout.Exact(image.Pt(w, w*9/16)) // keep the video 16:9

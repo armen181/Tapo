@@ -16,7 +16,6 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 )
 
 // settingsView holds the Preferences controls.
@@ -514,7 +513,9 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 	}
 	items = append(items, layout.Spacer{Height: gap5}.Layout)
 	p.list.Axis = layout.Vertical
-	return material.List(u.th, &p.list).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions { return items[i](gtx) })
+	d := u.scrollList(gtx, &p.list, len(items), func(gtx layout.Context, i int) layout.Dimensions { return items[i](gtx) })
+	u.bottomFade(gtx, &p.list, len(items), d.Size, colElevated)
+	return d
 }
 
 // textSizeChoice picks the Text size with a segmented control.

@@ -7,7 +7,6 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"tapo-go/internal/camctl"
 	"tapo-go/internal/tapo"
@@ -323,9 +322,9 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 		})
 	})
 	c.list.Axis = layout.Vertical
-	list := material.List(u.th, &c.list)
-	list.AnchorStrategy = material.Overlay
-	return list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
+	d := u.scrollList(gtx, &c.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
+	u.bottomFade(gtx, &c.list, len(rows), d.Size, colElevated)
+	return d
 }
 
 func (u *UI) panelNote(gtx layout.Context, msg string) layout.Dimensions {

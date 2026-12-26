@@ -174,9 +174,10 @@ type UI struct {
 	menuGhost menuGhost                // a closed menu fading out
 	dlgGhost  *dialogState             // a closed dialog fading out
 	toastFade fade
-	lastPtr   image.Point // the pointer in window coordinates, last seen
-	lastPress image.Point // where the last press was, in window coordinates
-	winSize   image.Point // the window, in pixels
+	lastPtr   image.Point                   // the pointer in window coordinates, last seen
+	lastPress image.Point                   // where the last press was, in window coordinates
+	scrolls   map[*widget.List]*scrollState // overlay scrollbars, by list
+	winSize   image.Point                   // the window, in pixels
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }

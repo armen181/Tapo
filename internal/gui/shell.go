@@ -218,8 +218,7 @@ func (u *UI) openShortcuts() {
 }
 
 func (u *UI) shortcutList(gtx layout.Context) layout.Dimensions {
-	u.dlg.list.Axis = layout.Vertical
-	return u.dlg.list.Layout(gtx, len(shortcuts), func(gtx layout.Context, i int) layout.Dimensions {
+	d := u.scrollList(gtx, &u.dlg.list, len(shortcuts), func(gtx layout.Context, i int) layout.Dimensions {
 		s := shortcuts[i]
 		return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -233,6 +232,8 @@ func (u *UI) shortcutList(gtx layout.Context) layout.Dimensions {
 			)
 		})
 	})
+	u.bottomFade(gtx, &u.dlg.list, len(shortcuts), d.Size, colElevated)
+	return d
 }
 
 // windowTitle is the window's title on a screen.
