@@ -89,6 +89,7 @@ func (u *UI) layoutPanel(gtx layout.Context) layout.Dimensions {
 
 // camEvents is the panel's Events tab: this camera's newest events.
 type camEvents struct {
+	showAll widget.Clickable // Show all in Events (this camera's)
 	id      string
 	items   []tapo.Event
 	gen     int
@@ -167,8 +168,17 @@ func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 	case len(v.items) == 0:
 		return u.emptyState(gtx, icBell, "No events", "Nothing in the last 7 days.", nil, "")
 	}
-	v.list.Axis = layout.Vertical
-	return v.list.Layout(gtx, len(v.items), func(gtx layout.Context, i int) layout.Dimensions {
+	if v.showAll.Clicked(gtx) { // this camera's events on the Events screen
+		u.evs.filter, u.evs.stale = u.cameraID, true
+		u.ShowEvents()
+		return layout.Dimensions{}
+	}
+	return u.scrollList(gtx, &v.list, len(v.items)+1, func(gtx layout.Context, i int) layout.Dimensions {
+		if i == len(v.items) {
+			return layout.Inset{Left: gap2, Right: gap2, Top: gap2, Bottom: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.button(gtx, &v.showAll, "Show all in Events", BtnOpts{Variant: Secondary, Small: true, Wide: true, Icon: icBell})
+			})
+		}
 		e := v.items[i]
 		return layout.Inset{Left: gap2, Right: gap2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return u.listRow(gtx, u.camEventRow(e.ID), false, func(gtx layout.Context) layout.Dimensions {

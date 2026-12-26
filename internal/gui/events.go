@@ -61,8 +61,15 @@ type eventsView struct {
 	kindSeg                 Segmented // All / Person / Motion
 	rows                    map[string]*widget.Clickable
 	list                    widget.List
-	hlY                     spring // the selection highlight (list content coordinates)
-	sticky                  string // the date header pinned at the top, last frame
+	hlY                     spring             // the selection highlight (list content coordinates)
+	seenBefore              time.Time          // the previous visit (rows newer than it get a dot)
+	seenSel                 map[string]bool    // rows selected this visit (their dot goes)
+	dotsDrawn               int                // dots drawn last frame (tests)
+	arriving                map[string]*spring // rows added at the top, growing in
+	showAll                 widget.Clickable   // an empty filtered list's way out
+	toolbarH                int                // the toolbar's height last frame (tests)
+	showAllShown            bool               // Show all was drawn last frame
+	sticky                  string             // the date header pinned at the top, last frame
 }
 
 func (u *UI) events() Events {
@@ -77,6 +84,11 @@ func (u *UI) initEvents() {
 	u.onEnter[ScreenEvents] = func() {
 		u.newEvents = 0
 		v := &u.evs
+		if u.lastScreen != ScreenEvent { // a visit (not back from the list's own clip)
+			v.seenBefore, v.seenSel = u.d.Settings.EventsSeenAt, map[string]bool{}
+			u.d.Settings.EventsSeenAt = u.d.Now()
+			u.saveSettings()
+		}
 		if v.filter != "" && !u.knownCamera(v.filter) { // removed, or another account's
 			v.filter = ""
 			v.stale = true
@@ -148,11 +160,21 @@ func (u *UI) addNewestEvents() {
 				return
 			}
 			added := false
+			grow := len(v.items) > 0 // rows arriving at a list on screen grow in
 			for _, e := range got {
 				if !v.ids[e.ID] {
 					v.ids[e.ID] = true
 					v.items = append(v.items, e)
 					added = true
+					if grow {
+						if v.arriving == nil {
+							v.arriving = map[string]*spring{}
+						}
+						s := &spring{}
+						s.snap(0)
+						s.set(1)
+						v.arriving[e.ID] = s
+					}
 				}
 			}
 			if added {
@@ -352,11 +374,14 @@ func eventRowIndex(rows []eventRow, id string) int {
 			return i
 		}
 	}
-	return 0
+	return -1 // not in the list (it was row 0: the selection drew over the first day's header)
 }
 
 // ensureVisible scrolls a list just enough for row i to be on screen.
 func ensureVisible(l *widget.List, i int) {
+	if i < 0 {
+		return
+	}
 	p := l.Position
 	switch {
 	case i < p.First || p.Count == 0:
@@ -398,6 +423,10 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	}
 	if v.retry.Clicked(gtx) {
 		u.reloadEvents()
+	}
+	if v.showAll.Clicked(gtx) {
+		u.setEventKind(0)
+		u.setEventFilter("")
 	}
 	split := eventsSplit(u.winW)
 	if !split && u.ev.clip != nil {
@@ -485,15 +514,26 @@ func (u *UI) eventKeys(gtx layout.Context, split bool) {
 
 func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimensions {
 	v := &u.evs
+	v.dotsDrawn, v.showAllShown = 0, false
+	from := ""
+	if v.filter != "" {
+		if d, ok := u.device(v.filter); ok {
+			from = " from " + d.Name()
+		}
+	}
 	switch {
 	case len(v.items) == 0 && v.loading:
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 32, colTextSecondary) })
 	case len(v.items) == 0 && v.err != nil:
 		return u.emptyState(gtx, icWarning, "Couldn't load events", friendly(v.err), &v.retry, "Try again")
+	case len(v.items) == 0 && v.filter != "":
+		v.showAllShown = true // a filter emptied the list: a way out
+		return u.emptyState(gtx, icBell, "No events"+from, "Nothing in the last 7 days.", &v.showAll, "Show all")
 	case len(v.items) == 0:
 		return u.emptyState(gtx, icBell, "No events in the last 7 days", "Motion and person events from your cameras appear here.", nil, "")
 	case len(v.shown) == 0 && !v.more:
-		return u.emptyState(gtx, icBell, "No "+strings.ToLower(kindLabels[v.kind])+" events", "", nil, "")
+		v.showAllShown = true
+		return u.emptyState(gtx, icBell, "No "+strings.ToLower(kindLabels[v.kind])+" events"+from, "", &v.showAll, "Show all")
 	}
 	rows := eventRows(v.shown, u.d.Now())
 	n := len(rows)
@@ -504,9 +544,24 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 	// the sliding selection and the pinned date) is known without asking.
 	hh := gtx.Sp(tsCallout.Line) + gtx.Dp(gap4) + gtx.Dp(gap1)
 	rh := max(gtx.Dp(54), gtx.Sp(tsCallout.Line+tsBody.Line+tsCaption.Line)) + gtx.Dp(16) + gtx.Dp(4)
+	// Rows that just arrived grow from nothing (their height and opacity).
+	grown := map[string]float32{}
+	for id, s := range v.arriving {
+		p := min(max(s.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
+		if !s.moving() {
+			delete(v.arriving, id)
+			continue
+		}
+		grown[id] = p
+	}
 	itemH := func(i int) int {
 		if i < len(rows) && rows[i].header != "" {
 			return hh
+		}
+		if i < len(rows) {
+			if p, ok := grown[rows[i].event.ID]; ok {
+				return int(float32(rh)*p + 0.5)
+			}
 		}
 		return rh
 	}
@@ -535,6 +590,15 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 			return u.dateHeader(gtx, pd, r.header)
 		}
 		e := *rows[i].event
+		if p, ok := grown[e.ID]; ok { // growing in: clipped to its height, fading in
+			h := itemH(i)
+			defer clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, h)}.Push(gtx.Ops).Pop()
+			defer paint.PushOpacity(gtx.Ops, p).Pop()
+			layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.eventRowView(gtx, e, split && e.ID == v.sel, rh-gtx.Dp(4))
+			})
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
+		}
 		return layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return u.eventRowView(gtx, e, split && e.ID == v.sel, rh-gtx.Dp(4))
 		})
@@ -607,26 +671,43 @@ func (u *UI) eventsHeader(gtx layout.Context, pad unit.Dp) layout.Dimensions {
 			sub = "1 event"
 		}
 		if v.more {
-			sub += "+"
+			sub = itoa(n) + "+ events"
 		}
 	}
+	kinds := func(gtx layout.Context) layout.Dimensions {
+		d, p := u.segmented(gtx, &v.kindSeg, kindLabels[:], []*Icon{nil, icPerson, icMotion}, v.kind)
+		if p >= 0 && p != v.kind {
+			u.setEventKind(p)
+		}
+		return d
+	}
+	camera := func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(200))
+		d := u.button(gtx, &v.camBtn, u.filterLabel(), BtnOpts{Variant: Secondary, Small: true, Icon: icCamera, Trail: icDropDown})
+		u.menuAnchor(gtx, &v.camBtn, d.Size)
+		return d
+	}
+	wide := widthDp(gtx) >= 800 // room for the kinds in the toolbar
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.toolbar(gtx, Toolbar{Title: "Events", Subtitle: sub, Trailing: func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(200))
-				d := u.button(gtx, &v.camBtn, u.filterLabel(), BtnOpts{Variant: Secondary, Small: true, Icon: icCamera, Trail: icDropDown})
-				u.menuAnchor(gtx, &v.camBtn, d.Size)
-				return d
+			d := u.toolbar(gtx, Toolbar{Title: "Events", Subtitle: sub, Trailing: func(gtx layout.Context) layout.Dimensions {
+				if !wide {
+					return camera(gtx)
+				}
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(kinds),
+					layout.Rigid(layout.Spacer{Width: gap2}.Layout),
+					layout.Rigid(camera),
+				)
 			}})
+			v.toolbarH = d.Size.Y
+			return d
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: pad, Right: pad, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				d, p := u.segmented(gtx, &v.kindSeg, kindLabels[:], []*Icon{nil, icPerson, icMotion}, v.kind)
-				if p >= 0 && p != v.kind {
-					u.setEventKind(p)
-				}
-				return d
-			})
+			if wide {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: pad, Right: pad, Bottom: gap2}.Layout(gtx, kinds)
 		}),
 	)
 }
@@ -673,6 +754,20 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool, h int
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										if !u.evs.unseenEvent(e) {
+											return layout.Dimensions{}
+										}
+										u.evs.dotsDrawn++
+										c := colAccent // a Mail-style dot: new since the last visit
+										if selected && !u.unfocused {
+											c = colOnAccent
+										}
+										d := gtx.Dp(6)
+										box := image.Pt(d+gtx.Dp(5), gtx.Dp(15))
+										paint.FillShape(gtx.Ops, c, clip.Ellipse{Min: image.Pt(0, (box.Y-d)/2), Max: image.Pt(d, (box.Y+d)/2)}.Op(gtx.Ops))
+										return layout.Dimensions{Size: box}
+									}),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.icon(gtx, k.Icon, 15, kc, true) }),
 									layout.Rigid(layout.Spacer{Width: 5}.Layout),
 									layout.Flexed(1, u.text(tsCallout, tc, k.Label).Layout),
@@ -735,3 +830,29 @@ func (u *UI) snapBox(gtx layout.Context, e tapo.Event, w, h unit.Dp) layout.Dime
 	widget.Image{Src: u.thumbCache("event:" + e.ID).get(img), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 	return layout.Dimensions{Size: size}
 }
+
+// unseen reports a row newer than the previous visit that hasn't been
+// selected since.
+func (v *eventsView) unseen(id string) bool {
+	for _, e := range v.items {
+		if e.ID == id {
+			return v.unseenEvent(e)
+		}
+	}
+	return false
+}
+
+func (v *eventsView) unseenEvent(e tapo.Event) bool {
+	return !v.seenBefore.IsZero() && e.Time.After(v.seenBefore) && !v.seenSel[e.ID]
+}
+
+// markSeen clears an event's dot (it was selected or opened).
+func (v *eventsView) markSeen(id string) {
+	if v.seenSel == nil {
+		v.seenSel = map[string]bool{}
+	}
+	v.seenSel[id] = true
+}
+
+// showAllBtn is the empty filtered list's Show all, when it is shown.
+func (v *eventsView) showAllBtn() (*widget.Clickable, bool) { return &v.showAll, v.showAllShown }

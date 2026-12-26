@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Settings persist between runs (spec: <UserConfigDir>/tapo-go/settings.json).
@@ -26,6 +27,7 @@ type Settings struct {
 	HideSidebar        bool              `json:"hideSidebar,omitempty"`        // the library screens' sidebar is hidden
 	SidebarInCamera    bool              `json:"sidebarInCamera,omitempty"`    // the camera view shows the sidebar
 	ReduceTransparency bool              `json:"reduceTransparency,omitempty"` // solid surfaces, no blur over video
+	EventsSeenAt       time.Time         `json:"eventsSeenAt,omitzero"`        // the last visit to Events: newer rows get a dot
 
 	path string
 }

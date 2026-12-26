@@ -103,6 +103,7 @@ func (u *UI) stepEvent(dir int) bool {
 	} else {
 		u.leaveEvent()
 		u.ev.e, u.evs.sel = e, e.ID
+		u.evs.markSeen(e.ID)
 		u.enterEvent()
 		u.redraw()
 	}
@@ -141,6 +142,7 @@ func (u *UI) eventStepKeys(gtx layout.Context) {
 // OpenEvent shows one event: beside the Events list on wide windows, else
 // on its own screen.
 func (u *UI) OpenEvent(e tapo.Event) {
+	u.evs.markSeen(e.ID)
 	if u.screen != ScreenEvents {
 		u.evs.stale = true // not opened from the list: reload it on the way
 	}
@@ -162,6 +164,7 @@ func (u *UI) OpenEvent(e tapo.Event) {
 
 // selectEvent plays an event beside the list (split view).
 func (u *UI) selectEvent(e tapo.Event) {
+	u.evs.markSeen(e.ID)
 	u.leaveEvent()
 	u.ev.e = e
 	u.evs.sel = e.ID

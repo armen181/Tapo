@@ -98,3 +98,18 @@ func TestScreens_Stage7cZoom(t *testing.T) {
 		shoot(t, u, 1280, 800, "7c-zoom-"+look)
 	}
 }
+
+func TestScreens_Stage7cUnseen(t *testing.T) {
+	for _, look := range []string{"dark", "light"} {
+		restoreColours(t)
+		u, _, _ := eventsUI(t, 12)
+		u.d.Settings.Appearance = look
+		u.d.Settings.EventsSeenAt = evNow.Add(-5 * time.Hour)
+		u.ShowEvents()
+		u.Drain()
+		frame(u, 1280, 800)
+		u.Drain()
+		frame(u, 1280, 800)
+		shoot(t, u, 1280, 800, "7c-events-unseen-"+look)
+	}
+}
