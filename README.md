@@ -23,30 +23,43 @@ it. It needs **FFmpeg** to decode the video:
 If FFmpeg is missing the app says so and how to install it, with a Try again
 button.
 
-The app has three places, on a rail at the left (a bar at the bottom on
-narrow windows): **Live**, **Events** and **Settings**. The account button at
-the bottom of the rail signs you out.
+The app looks and moves like a current macOS app on every system: light or
+dark (following your system, or your choice), your system's accent colour (or
+one of nine), its own line icons, glass panels and soft shadows, and smooth,
+interruptible animations (all of which **Reduce motion** turns off).
 
-- **Live → Cameras**: every camera as a tile with its latest picture, a
-  **Live** or **Offline · since 14:32** status and "Updated N min ago", plus a
-  strip of the newest events (windows at least 600 × 600). While this screen is
-  open the app refreshes pictures older than 10 minutes in the background, one
-  camera at a time, and re-reads the camera list every 5 minutes. Click a tile
-  (or move with the arrow keys and press Enter) to watch it.
-- **Live → Grid**: 1, 4 or 9 cameras live at once (always in SD). Swap cells by
-  dragging a camera's name onto another cell, with a cell's **⋮** menu ("Swap
-  with …"), or with `Ctrl`+arrow on a focused cell; click a name to pick another
-  camera. Layout and cells are remembered; narrow windows show one column.
-- **Camera view**: the video as large as the window allows. Over it (hiding
-  after 3 seconds without movement, but never while you're using them, and
-  never with *Keep video controls visible* on): back, the camera's status, the
-  camera list and the panel at the top; **HD / SD**, **Listen** (with volume),
-  **Snapshot** and **Fullscreen** at the bottom; pan/tilt arrows at the edges
-  on cameras with a motor (press for a step, hold to keep turning). Snapshots
-  go to your Pictures folder under `Tapo` and never overwrite. On windows at
-  least 1600 wide the camera list sits beside the video; on narrower ones it
-  slides in. The **panel** (beside the video from 840 wide, a bottom sheet
-  below) has four tabs, and remembers whether it was open and on which tab:
+A floating **sidebar** at the left has **Live** and **Events** (with the
+number of new events), every camera with a status dot (click to watch it,
+right-click for Open / Show in grid / Info), and your account at the bottom
+(Preferences, Keyboard shortcuts, Sign out). It sits beside the content on
+windows at least 1000 wide and slides in from the toolbar's sidebar button on
+narrower ones; `Ctrl+\` shows or hides it, and drag its edge to resize it.
+
+- **Live → Cameras**: every camera as a tile with its latest picture (it
+  cross-fades when a new one arrives, shimmers while loading, and turns grey
+  while the camera is offline), its name and **Online** or **Offline · since
+  14:32** on a glass pill, plus a strip of the newest events (windows at least
+  600 × 600). **Search cameras** (`Ctrl+F`) filters the tiles and the sidebar.
+  Right-click a tile for its menu. While this screen is open the app refreshes
+  pictures older than 10 minutes in the background, one camera at a time, and
+  re-reads the camera list every 5 minutes.
+- **Live → Grid**: 1, 4 or 9 cameras live at once (always in SD), each filling
+  its cell. A cell's name pill (status, name and camera picker, menu, Open)
+  shows while the pointer is over it and fades 3 s after. Swap cells by
+  dragging one onto another, with the cell menu or right-click ("Swap with
+  …"), or with `Ctrl`+arrow; cells glide to their new places. Layout and cells
+  are remembered; narrow windows show one column.
+- **Camera view**: the video fills the view. Its controls are glass capsules
+  showing the blurred picture behind them (hiding after 3 seconds without
+  movement, but never while you're using them, and never with *Keep video
+  controls visible* on): Back, name and status at the top left; Cameras (the
+  sidebar) and the **inspector** at the top right; **HD / SD**, **Listen**
+  (with volume), **Snapshot**, **Pan & tilt** and **Fullscreen** at the bottom.
+  Pan & tilt (`P`, motorised cameras) is a round pad: press for a step, hold
+  to keep turning. Snapshots go to your Pictures folder under `Tapo` and never
+  overwrite. `[` / `]` switch cameras with a cross-fade and show the name.
+  The **inspector** (beside the video from 1100 wide, floating over it from
+  600, a bottom sheet below) remembers whether it was open and on which tab:
   - **Controls**: Status LED, Privacy mode, Motion detection with
     Low/Medium/High, Night vision Auto/On/Off, this camera's desktop alerts,
     and Restart (asks first). A switch changes at once and turns back if the
@@ -56,21 +69,24 @@ the bottom of the rail signs you out.
   - **Events**: this camera's newest events; click one to play it.
   - **Info**: model, firmware, MAC, device id, Wi-Fi, SD card, and the
     stream's size, frame rate and quality.
-- **Events**: motion and person events of the last 7 days, grouped by day,
-  filtered by camera and by kind (All · Person · Motion), with "Load more". On
-  windows at least 1000 wide the list and the player sit side by side; on
-  narrower ones an event opens on its own. The player has play/pause, a bar to
-  jump in the clip and **Open live view**; events without video show their
-  picture. The rail shows how many new events came in.
+- **Events**: motion and person events of the last 7 days, Mail-style:
+  grouped by day (the day stays pinned at the top), filtered by camera and by
+  kind (All · Person · Motion), with "Load more". On windows at least 1000
+  wide the list and the player sit side by side; on narrower ones an event
+  opens on its own. The player has a glass transport (play/pause, time, a
+  scrubber), the event's details and **Open live view**; events without video
+  show their picture. Right-click an event for Play / Open live view.
 - **Desktop alerts**: while the app runs it checks for new events every 30 s
   and shows a system notification ("Person at Padest", or "3 new events");
   clicking it (on Linux) opens the event. Needs `notify-send` on Linux
   (libnotify); Windows and macOS use their built-in notifications.
-- **Settings**: account and Sign out; desktop alerts per camera and a test
-  notification; the quality for cameras opened the first time, *Keep video
-  controls visible* and the listening volume; **Text size** (90–150 %),
-  **Reduce motion** and **Single-key shortcuts**; the keyboard shortcuts; and
-  the app's version, the FFmpeg it uses and where its files are.
+- **Preferences** (`Ctrl+,`, or the account menu): a panel with **General**
+  (default live view, *Keep video controls visible*, single-key shortcuts),
+  **Appearance** (System / Light / Dark, accent colour, **Text size**
+  90–150 %, **Reduce motion**, **Reduce transparency**), **Video** (quality
+  for cameras opened the first time, listening volume, FFmpeg), **Notifications**
+  (alerts per camera, a test notification), **Account** (Sign out) and
+  **About** (version and where the app keeps its files).
 - Offline cameras show "The camera is offline" and retry on their own. A
   stream that stalls shows "Connecting…" over its last picture until it picks
   up again.
@@ -82,7 +98,11 @@ the bottom of the rail signs you out.
 
 | Keys | What | Where |
 |---|---|---|
-| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` (`Cmd` on macOS) | Live / Events / Settings | everywhere |
+| `Ctrl+1` / `Ctrl+2` (`Cmd` on macOS) | Live / Events | everywhere |
+| `Ctrl+,` or `Ctrl+3` | Preferences | everywhere |
+| `Ctrl+\` | show or hide the sidebar | everywhere |
+| `Ctrl+F` | search cameras | Live |
+| right-click, `Shift+F10` | the menu of a camera, cell or event | everywhere |
 | `Esc` | close the top thing, then go back | everywhere |
 | `?` or `F1` | the list of shortcuts | everywhere |
 | `Tab` / `Shift+Tab`, `Enter` or `Space` | move between controls, press one | everywhere |
@@ -90,21 +110,22 @@ the bottom of the rail signs you out.
 | `Ctrl`+arrow | swap the focused grid cell | Grid |
 | arrow keys (hold) | pan and tilt | camera view |
 | `1` … `9` | go to a saved position | camera view |
-| `F` / `M` / `S` / `Q` / `I` | fullscreen / listen / snapshot / HD-SD / panel | camera view |
+| `F` / `M` / `S` / `Q` / `I` / `P` | fullscreen / listen / snapshot / HD-SD / inspector / pan & tilt pad | camera view |
 | `[` / `]` | previous / next camera | camera view |
 | `Up` / `Down` | previous / next event | Events |
 | `Space`, `←` / `→` | play-pause, back / forward 5 s | event clip |
 
-Single-key shortcuts can be turned off in Settings, and never fire while you
-type in a field.
+Single-key shortcuts can be turned off in Preferences, and never fire while
+you type in a field.
 
 ### Accessibility
 
 Everything works from the keyboard, and the focused control has a visible
-ring. Text and controls meet WCAG 2.2 AA contrast (a test checks the
-colours), click targets are at least 32 dp, statuses always have an icon and
-text, and icon buttons have tooltips. **Text size** and **Reduce motion** are
-in Settings. Desktop screen readers can't read the app yet: the Gio toolkit
+ring. Text and controls meet WCAG 2.2 AA contrast in light and dark and with
+every accent colour (tests check the colours), click targets are at least
+32 dp, statuses always have an icon and text, and icon buttons have tooltips.
+**Text size**, **Reduce motion** and **Reduce transparency** are in
+Preferences → Appearance. Desktop screen readers can't read the app yet: the Gio toolkit
 has no bridge to them on Windows, macOS or Linux (only Android).
 
 On Linux, enter and leave fullscreen with the app's own button, `F` or a

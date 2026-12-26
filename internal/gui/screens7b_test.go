@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"image/color"
 	"testing"
 	"time"
@@ -31,6 +32,10 @@ func TestScreens_Stage7b(t *testing.T) {
 		frame(u, 1280, 820)
 		u.Drain()
 		shoot(t, u, 1280, 820, "7b-live-1280-"+look)
+		for _, w := range []int{800, 1920} {
+			frame(u, w, 1000)
+			shoot(t, u, w, 1000, fmt.Sprintf("7b-live-%d-%s", w, look))
+		}
 		frame(u, 420, 820)
 		shoot(t, u, 420, 820, "7b-live-420-"+look)
 		u.toggleSidebar()
@@ -47,6 +52,10 @@ func TestScreens_Stage7b(t *testing.T) {
 		frame(u, 1280, 820)
 		u.Drain()
 		shoot(t, u, 1280, 820, "7b-events-1280-"+look)
+		for _, w := range []int{800, 1920} {
+			frame(u, w, 1000)
+			shoot(t, u, w, 1000, fmt.Sprintf("7b-events-%d-%s", w, look))
+		}
 		for i, d := range a.cams {
 			f := feeds.feed(d.DeviceID)
 			f.frame = testPicture(1280, 720, tints[i%len(tints)])
