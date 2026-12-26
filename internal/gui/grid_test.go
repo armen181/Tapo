@@ -1,12 +1,13 @@
 package gui
 
 import (
-	"gioui.org/io/key"
 	"image"
 	"image/color"
 	"slices"
 	"testing"
 	"time"
+
+	"gioui.org/io/key"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"

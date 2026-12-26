@@ -3,8 +3,9 @@ package gui
 import (
 	"image"
 
-	"gioui.org/f32"
 	"image/color"
+
+	"gioui.org/f32"
 
 	"gioui.org/layout"
 	"gioui.org/op"

@@ -2,11 +2,12 @@ package gui
 
 import (
 	"fmt"
-	"gioui.org/io/event"
 	"image"
 	"image/color"
 	"math"
 	"time"
+
+	"gioui.org/io/event"
 
 	"gioui.org/gesture"
 	"gioui.org/io/pointer"

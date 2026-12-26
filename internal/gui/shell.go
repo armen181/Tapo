@@ -22,8 +22,6 @@ const (
 
 func (d Dest) String() string { return [...]string{"live", "events", "settings"}[d] }
 
-var destLabels = [...]string{"Live", "Events", "Settings"}
-
 // destOf is the destination a screen belongs to.
 func destOf(s Screen) Dest {
 	switch s {
@@ -59,7 +57,7 @@ func (u *UI) rememberLiveView(s Screen) {
 	}
 }
 
-// ShowSettings shows the Settings screen.
+// ShowSettings opens the Preferences panel.
 func (u *UI) ShowSettings() { u.openPrefs(prefsGeneral) }
 
 // isDetail reports screens shown in place of a destination (Back returns).

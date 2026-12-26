@@ -92,7 +92,7 @@ func badgeText(n int) string {
 
 // choiceKeys moves a choice with the arrow keys while one of btns is
 // focused; it returns the new index or -1.
-func (u *UI) choiceKeys(gtx layout.Context, btns []widget.Clickable, sel int) int {
+func (u *UI) choiceKeys(gtx layout.Context, btns []widget.Clickable) int {
 	picked := -1
 	for i := range btns {
 		for {
@@ -115,7 +115,6 @@ func (u *UI) choiceKeys(gtx layout.Context, btns []widget.Clickable, sel int) in
 			}
 		}
 	}
-	_ = sel
 	return picked
 }
 
@@ -149,7 +148,7 @@ func segTrack() color.NRGBA {
 func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons []*Icon, sel int) (layout.Dimensions, int) {
 	gtx.Constraints.Min = image.Point{} // as wide as its choices
 	s.size(len(labels))
-	picked := u.choiceKeys(gtx, s.btns, sel)
+	picked := u.choiceKeys(gtx, s.btns)
 	for i := range s.btns {
 		if s.btns[i].Clicked(gtx) {
 			picked = i
@@ -243,10 +242,7 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 
 // switchRow is a title, an optional description and a switch; the whole
 // row toggles.
-func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc string, on, disabled bool) layout.Dimensions {
-	if disabled {
-		gtx = gtx.Disabled()
-	}
+func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc string, on bool) layout.Dimensions {
 	a := u.anim(b)
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		a.Hover.set(b.Hovered() && gtx.Enabled(), gtx.Now)
@@ -414,11 +410,6 @@ func (u *UI) listRow(gtx layout.Context, b *widget.Clickable, selected bool, w l
 		u.focusRing(gtx, b, dims.Size, rButton)
 		return dims
 	})
-}
-
-// sectionHeader titles a group of rows.
-func (u *UI) sectionHeader(gtx layout.Context, title string) layout.Dimensions {
-	return layout.Inset{Top: gap5, Bottom: gap2, Left: gap1}.Layout(gtx, u.text(tsHeadline, colText, title).Layout)
 }
 
 // card is a surface panel with rounded corners around w.

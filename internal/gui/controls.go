@@ -279,7 +279,7 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 		})
 	}
 	sw := func(b *widget.Clickable, title, desc string, on bool) {
-		add(func(gtx layout.Context) layout.Dimensions { return u.switchRow(gtx, b, title, desc, on, false) })
+		add(func(gtx layout.Context) layout.Dimensions { return u.switchRow(gtx, b, title, desc, on) })
 	}
 	if st.Known["led"] || st.Known["privacy"] {
 		secs = append(secs, section{title: "Camera"})
@@ -307,7 +307,6 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	}
 	var rows []layout.Widget
 	for _, s := range secs {
-		s := s
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: gap4, Right: gap4, Top: gap3, Bottom: 6}.Layout(gtx, u.text(tsCallout, colTextSecondary, s.title).Layout)
 		}, func(gtx layout.Context) layout.Dimensions {
@@ -321,7 +320,6 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 			return u.button(gtx, &c.restart, "Restart camera", BtnOpts{Variant: Danger, Icon: icRestart, Wide: true})
 		})
 	})
-	c.list.Axis = layout.Vertical
 	d := u.scrollList(gtx, &c.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
 	u.bottomFade(gtx, &c.list, len(rows), d.Size, colElevated)
 	return d

@@ -182,7 +182,7 @@ func TestSwitch_KnobSlides(t *testing.T) {
 	u := motionKit(t, func(u *UI, gtx layout.Context) {
 		at(gtx, 0, 0, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X = 300
-			return u.switchRow(gtx, &b, "Status LED", "", on, false)
+			return u.switchRow(gtx, &b, "Status LED", "", on)
 		})
 	})
 	p := newPix(t, 300, 60)

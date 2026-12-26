@@ -96,7 +96,7 @@ func TestLive_RecentStrip(t *testing.T) {
 	if u.recent.drawn {
 		t.Fatal("drawn in a compact window")
 	}
-	u.openRecent(u.recent.items[3])
+	u.OpenEvent(u.recent.items[3])
 	if u.ev.e.ID != fe.events[3].ID {
 		t.Fatalf("opened %s, want %s", u.ev.e.ID, fe.events[3].ID)
 	}

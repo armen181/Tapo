@@ -25,10 +25,7 @@ func (u *UI) checkbox(gtx layout.Context, b *widget.Clickable, label string, on 
 	if on {
 		target = 1
 	}
-	if !a.Pos.init {
-		a.Pos.snap(target)
-	}
-	a.Pos.set(target)
+	a.Pos.set(target) // the first set takes its value at once
 	t := min(max(a.Pos.value(gtx, springSnappy, u.reduceMotion()), 0), 1)
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		semantic.CheckBox.Add(gtx.Ops)

@@ -124,9 +124,6 @@ func (u *UI) loadCamEvents(id string) {
 	})
 }
 
-// openCamEvent plays an event from the tab (in Events).
-func (u *UI) openCamEvent(e tapo.Event) { u.OpenEvent(e) }
-
 func (u *UI) camEventRow(id string) *widget.Clickable {
 	v := &u.cam.ev
 	if v.rows == nil {
@@ -151,7 +148,7 @@ func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 	}
 	for _, e := range v.items {
 		if u.camEventRow(e.ID).Clicked(gtx) {
-			u.openCamEvent(e)
+			u.OpenEvent(e)
 			return layout.Dimensions{}
 		}
 	}

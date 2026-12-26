@@ -23,7 +23,6 @@ import (
 // settingsView holds the Preferences controls.
 type settingsView struct {
 	lookGen            int // bumped on entering Settings: only the newest lookups apply
-	list               widget.List
 	signOut, test      widget.Clickable
 	alerts             map[string]*widget.Clickable
 	quality            Segmented
@@ -218,7 +217,7 @@ func (u *UI) layoutPrefs(gtx layout.Context) {
 				p.tab = i
 			}
 		}
-		if k := u.choiceKeys(gtx, p.tabs[:], p.tab); k >= 0 {
+		if k := u.choiceKeys(gtx, p.tabs[:]); k >= 0 {
 			p.tab = k
 		}
 	}
@@ -410,7 +409,7 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 		note  string
 	}
 	sw := func(b *widget.Clickable, title, desc string, on bool) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions { return u.switchRow(gtx, b, title, desc, on, false) }
+		return func(gtx layout.Context) layout.Dimensions { return u.switchRow(gtx, b, title, desc, on) }
 	}
 	row := func(label, desc string, w layout.Widget) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions { return u.formRow(gtx, label, desc, w) }
@@ -543,7 +542,6 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 	}
 	var items []layout.Widget
 	for _, sec := range secs {
-		sec := sec
 		if sec.title != "" {
 			items = append(items, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: gap5 + gap1, Top: gap4, Bottom: 6}.Layout(gtx, u.text(tsCallout, colTextSecondary, sec.title).Layout)
@@ -571,7 +569,6 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 		}
 	}
 	items = append(items, layout.Spacer{Height: gap5}.Layout)
-	p.list.Axis = layout.Vertical
 	d := u.scrollList(gtx, &p.list, len(items), func(gtx layout.Context, i int) layout.Dimensions { return items[i](gtx) })
 	u.bottomFade(gtx, &p.list, len(items), d.Size, colElevated)
 	return d
@@ -628,7 +625,6 @@ func (u *UI) appearanceRow(gtx layout.Context) layout.Dimensions {
 	return layout.UniformInset(gap3).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		children := make([]layout.FlexChild, 0, 5)
 		for i := range names {
-			i := i
 			if i > 0 {
 				children = append(children, layout.Rigid(layout.Spacer{Width: gap4}.Layout))
 			}

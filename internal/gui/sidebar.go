@@ -90,10 +90,6 @@ func (u *UI) sidebarDocked() bool {
 	return !u.d.Settings.HideSidebar
 }
 
-// sidebarShown reports whether the sidebar is visible (docked or over the
-// content).
-func (u *UI) sidebarShown() bool { return u.sidebarDocked() || u.side.overlayOpen }
-
 // toggleSidebar shows or hides the sidebar (Ctrl+\ and the toolbar's
 // button): on a wide window it docks or undocks (remembered); on a narrow
 // one, or in fullscreen, it slides over the content.

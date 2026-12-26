@@ -405,8 +405,8 @@ func (u *UI) layoutStarting(gtx layout.Context) {
 	})
 }
 
-// layoutMain is the top bar plus the cameras, camera or grid screen; a
-// fullscreen camera has the window to itself.
+// layoutMain is the sidebar shell around the current screen; a fullscreen
+// camera, or a fullscreen clip, has the window to itself.
 func (u *UI) layoutMain(gtx layout.Context) {
 	if u.screen == ScreenCamera && u.fullscreen {
 		u.layoutCamera(gtx)

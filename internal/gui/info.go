@@ -93,7 +93,6 @@ func (u *UI) infoBody(gtx layout.Context) layout.Dimensions {
 	secs = append(secs, section{"Stream", all[len(all)-1:]})
 	var items []layout.Widget
 	for _, sec := range secs {
-		sec := sec
 		items = append(items, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: gap4 + gap1, Right: gap4, Top: gap4, Bottom: 6}.Layout(gtx, u.text(tsCallout, colTextSecondary, sec.title).Layout)
 		})

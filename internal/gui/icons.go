@@ -435,7 +435,6 @@ var (
 		p.line(17.4, 8.2, 19, 8.2)
 		p.line(17.4, 11.2, 19, 11.2)
 	}, nil)
-	icPanel  = icInspector
 	icExpand = newIcon("arrow.up.right.square", func(p *pen) {
 		p.poly(10.6, 4.4, 6.6, 4.4, 4.4, 6.6, 4.4, 17.4, 6.6, 19.6, 17.4, 19.6, 19.6, 17.4, 19.6, 13.4)
 		p.line(11.8, 12.2, 19.4, 4.6)
@@ -648,10 +647,9 @@ var (
 		p.circle(12, 12, 9.2)
 		p.poly(12, 6.8, 12, 12, 15.6, 14.2)
 	}, nil)
-	icShow    = newIcon("eye", eye, nil)
-	icHide    = newIcon("eye.slash", func(p *pen) { eye(p); p.line(4.4, 4.4, 19.6, 19.6) }, nil)
-	icPrivacy = icHide
-	icPTZ     = newIcon("arrow.up.and.down.and.arrow.left.and.right", func(p *pen) {
+	icShow = newIcon("eye", eye, nil)
+	icHide = newIcon("eye.slash", func(p *pen) { eye(p); p.line(4.4, 4.4, 19.6, 19.6) }, nil)
+	icPTZ  = newIcon("arrow.up.and.down.and.arrow.left.and.right", func(p *pen) {
 		p.line(12, 3.6, 12, 20.4)
 		p.line(3.6, 12, 20.4, 12)
 		p.poly(9.4, 6.2, 12, 3.6, 14.6, 6.2)

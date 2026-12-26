@@ -78,7 +78,7 @@ func TestPanel_EventsTabLoadsThisCamera(t *testing.T) {
 	if len(u.cam.ev.items) == 0 {
 		t.Fatal("no events shown")
 	}
-	u.openCamEvent(u.cam.ev.items[0])
+	u.OpenEvent(u.cam.ev.items[0])
 	if u.ev.e.ID != u.cam.ev.items[0].ID {
 		t.Fatalf("opened %s", u.ev.e.ID)
 	}

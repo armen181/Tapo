@@ -34,8 +34,8 @@ func widthClass(w unit.Dp) WidthClass {
 	return WXLarge
 }
 
-// heightCompactDp: windows lower than this hide the recent events strip.
-const heightCompactDp = 480
+// recentMinH: windows lower than this hide the recent events strip.
+const recentMinH = 600
 
 // tileColumns is clamp(width / 280 dp, 1, 6) camera tiles per row.
 func tileColumns(w unit.Dp) int {

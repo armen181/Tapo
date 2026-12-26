@@ -3,13 +3,9 @@ package gui
 import (
 	"context"
 	"fmt"
-	"image"
 	"slices"
 	"time"
 
-	"gioui.org/layout"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"tapo-go/internal/tapo"
@@ -123,21 +119,4 @@ func (u *UI) thumbCache(id string) *imgCache {
 		u.thumbs[id] = c
 	}
 	return c
-}
-
-// thumbnail fills the area with the camera's last frame, or a placeholder.
-func (u *UI) thumbnail(gtx layout.Context, d tapo.Device, feed Feed) {
-	size := gtx.Constraints.Max
-	img := feed.Thumbnail()
-	if img == nil {
-		paint.FillShape(gtx.Ops, rgb(0x14171B), clip.Rect{Max: size}.Op())
-		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(40), gtx.Dp(40)))
-			return icCamera.Layout(gtx, rgb(0x3A4049))
-		})
-		return
-	}
-	paint.FillShape(gtx.Ops, colBlack, clip.Rect{Max: size}.Op())
-	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-	widget.Image{Src: u.thumbCache(d.DeviceID).get(img), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 }

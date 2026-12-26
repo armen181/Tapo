@@ -364,7 +364,6 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 			u.openGridPicker(i)
 		}
 		if g.more[i].Clicked(gtx) {
-			i := i
 			u.openMenu(&g.more[i], u.cellMenuItems(i), func(k int) { u.pickCellMenu(i, k) }, TipBelow)
 		}
 		if g.expand[i].Clicked(gtx) {
@@ -406,7 +405,6 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 			g.origin = u.contentOrigin.Add(image.Pt(gtx.Dp(pad), headH))
 			if compact {
 				g.drag = -1
-				g.list.Axis = layout.Vertical
 				return u.scrollList(gtx, &g.list, len(g.cells), func(gtx layout.Context, i int) layout.Dimensions {
 					return layout.Inset{Left: pad, Right: pad, Bottom: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						w := gtx.Constraints.Max.X

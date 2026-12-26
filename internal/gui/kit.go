@@ -60,7 +60,7 @@ func (u *UI) pressScale(gtx layout.Context, a *widgetAnim, pressed bool, s float
 	return a.Press.value(gtx, springSnappy, u.reduceMotion())
 }
 
-// scaled draws c (recorded at size) scaled by s around its centre.
+// scaledCall draws c (recorded at size) scaled by s around its centre.
 func scaledCall(gtx layout.Context, c op.CallOp, size image.Point, s float32) {
 	if s == 1 {
 		c.Add(gtx.Ops)
@@ -294,28 +294,6 @@ func vcenter(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	return layout.Dimensions{Size: sz, Baseline: d.Baseline + (sz.Y-d.Size.Y)/2}
 }
 
-// scrimBehind darkens a picture behind text: full scrimAlpha over
-// [solidFrom, solidTo] and a fade over fadeLen dp on the side towards the
-// picture (above when the text is at the bottom, below when at the top).
-func scrimBehind(gtx layout.Context, width, solidFrom, solidTo int, fadeLen unit.Dp, textAtBottom bool) {
-	dark := color.NRGBA{A: uint8(255 * scrimAlpha)}
-	f := gtx.Dp(fadeLen)
-	var g paint.LinearGradientOp
-	var fade image.Rectangle
-	if textAtBottom {
-		g = paint.LinearGradientOp{Stop1: f32.Pt(0, float32(solidFrom-f)), Color1: color.NRGBA{}, Stop2: f32.Pt(0, float32(solidFrom)), Color2: dark}
-		fade = image.Rect(0, solidFrom-f, width, solidFrom)
-	} else {
-		g = paint.LinearGradientOp{Stop1: f32.Pt(0, float32(solidTo)), Color1: dark, Stop2: f32.Pt(0, float32(solidTo+f)), Color2: color.NRGBA{}}
-		fade = image.Rect(0, solidTo, width, solidTo+f)
-	}
-	g.Add(gtx.Ops)
-	st := clip.Rect(fade).Push(gtx.Ops)
-	paint.PaintOp{}.Add(gtx.Ops)
-	st.Pop()
-	paint.FillShape(gtx.Ops, dark, clip.Rect{Min: image.Pt(0, solidFrom), Max: image.Pt(width, solidTo)}.Op())
-}
-
 // semanticButton labels a clickable area for assistive technology.
 func semanticButton(gtx layout.Context, label string) {
 	semantic.Button.Add(gtx.Ops)
@@ -443,13 +421,13 @@ func (f *fade) set(on bool, now time.Time) {
 	f.on, f.at = on, now.Add(-time.Duration(tt*float32(f.d)))
 }
 
-// value is the current amount shown, easing out over d; instant when
-// reduce (Reduce motion) is set.
 // running reports a run still in progress at now (as last drawn).
 func (f *fade) running(now time.Time) bool {
 	return !f.at.IsZero() && f.d > 0 && now.Sub(f.at) < f.d
 }
 
+// value is the current amount shown, easing out over d; instant when
+// reduce (Reduce motion) is set.
 func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
 	f.d = d
 	target := float32(0)

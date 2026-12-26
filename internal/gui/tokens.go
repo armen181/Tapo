@@ -28,10 +28,6 @@ var (
 	colScrim                                        = color.NRGBA{A: 0x99}
 )
 
-// scrimAlpha is the darkest point of the gradient behind text on video: text
-// stays ≥ 4.5:1 even over a white picture.
-const scrimAlpha = 0.80
-
 // TypeStyle is one step of the type scale.
 type TypeStyle struct {
 	Size, Line unit.Sp

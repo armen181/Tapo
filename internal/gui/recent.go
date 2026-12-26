@@ -28,7 +28,6 @@ const (
 type recentView struct {
 	items   []tapo.Event
 	gen     int
-	loading bool
 	drawn   bool // drawn in the last frame
 	at      time.Time
 	list    widget.List
@@ -63,7 +62,7 @@ func (u *UI) reloadRecent() {
 	r := &u.recent
 	r.gen++
 	gen := r.gen
-	r.loading, r.at = true, u.d.Now()
+	r.at = u.d.Now()
 	u.run(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -72,7 +71,6 @@ func (u *UI) reloadRecent() {
 			if gen != r.gen {
 				return
 			}
-			r.loading = false
 			if err == nil {
 				r.items = got[:min(len(got), recentCount)]
 			}
@@ -85,11 +83,8 @@ func (u *UI) reloadRecent() {
 func (u *UI) recentVisible(gtx layout.Context) bool {
 	w := widthDp(gtx)
 	h := unit.Dp(float32(gtx.Constraints.Max.Y) / gtx.Metric.PxPerDp)
-	return w >= 600 && h >= 600 && h >= heightCompactDp && u.events() != nil && len(u.recent.items) > 0
+	return w >= 600 && h >= recentMinH && u.events() != nil && len(u.recent.items) > 0
 }
-
-// openRecent opens an event from the strip.
-func (u *UI) openRecent(e tapo.Event) { u.OpenEvent(e) }
 
 func (u *UI) recentCard(id string) *widget.Clickable {
 	if u.recent.cards == nil {
@@ -112,7 +107,7 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 	}
 	for _, e := range r.items {
 		if u.recentCard(e.ID).Clicked(gtx) {
-			u.openRecent(e)
+			u.OpenEvent(e)
 		}
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

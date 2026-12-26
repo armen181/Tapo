@@ -20,9 +20,6 @@ func TestTokens_TextOverScrim(t *testing.T) { // 80 % black over a white picture
 	if r := contrast(colTextSecondary, over); r < 4.5 {
 		t.Fatalf("muted text over scrim = %.2f", r)
 	}
-	if scrimAlpha != 0.80 {
-		t.Fatalf("scrimAlpha = %v", scrimAlpha)
-	}
 }
 
 func TestWidthClass(t *testing.T) {

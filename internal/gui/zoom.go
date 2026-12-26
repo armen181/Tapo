@@ -220,10 +220,7 @@ func (u *UI) zoomFrame(gtx layout.Context, src paint.ImageOp, frame, box image.R
 		sp *spring
 		v  float32
 	}{{&z.lv, z.level()}, {&z.cx, cx}, {&z.cy, cy}} {
-		if !s.sp.init {
-			s.sp.snap(s.v)
-		}
-		s.sp.set(s.v)
+		s.sp.set(s.v) // the first set takes its value at once
 	}
 	l := z.lv.value(gtx, springSnappy, reduce)
 	acx, acy := z.cx.value(gtx, springSnappy, reduce), z.cy.value(gtx, springSnappy, reduce)

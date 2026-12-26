@@ -283,7 +283,6 @@ const backdropEvery = 250 * time.Millisecond
 
 // backdrop is a video's blurred picture for the glass over it.
 type backdrop struct {
-	img    *image.RGBA
 	im     paint.ImageOp
 	at     time.Time
 	ok     bool
@@ -296,8 +295,7 @@ func (b *backdrop) update(src *image.RGBA, now time.Time) {
 	if src == nil || src.Bounds().Empty() || b.ok && now.Sub(b.at) < backdropEvery {
 		return
 	}
-	b.img = blurDown(src)
-	b.im = paint.NewImageOp(b.img)
+	b.im = paint.NewImageOp(blurDown(src))
 	b.im.Filter = paint.FilterLinear
 	b.at, b.ok = now, true
 	b.builds++

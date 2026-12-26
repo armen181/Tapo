@@ -578,7 +578,6 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 	}
 	pd := gtx.Dp(pad)
 	w := gtx.Constraints.Max.X
-	v.list.Axis = layout.Vertical
 	rec := op.Record(gtx.Ops)
 	dims := u.scrollList(gtx, &v.list, n, func(gtx layout.Context, i int) layout.Dimensions {
 		if i == len(rows) {

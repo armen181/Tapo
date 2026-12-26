@@ -37,7 +37,7 @@ func TestKit_SwitchRowWholeRowToggles(t *testing.T) {
 			n++
 		}
 		gtx.Constraints.Max.X = 400
-		u.switchRow(gtx, &b, "Status LED", "The light on the camera", true, false)
+		u.switchRow(gtx, &b, "Status LED", "The light on the camera", true)
 	})
 	var x routed
 	x.frame(u, 800, 600)

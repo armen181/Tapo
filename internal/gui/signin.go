@@ -167,7 +167,7 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
-							return u.checkRow(gtx, &s.rememberBtn, "Stay signed in", s.remember)
+							return u.checkbox(gtx, &s.rememberBtn, "Stay signed in", s.remember)
 						})
 					}),
 					layout.Rigid(layout.Spacer{Height: gap4}.Layout),
@@ -187,11 +187,6 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 // field is a large text field with an optional trailing widget.
 func (u *UI) field(gtx layout.Context, ed *widget.Editor, hint string, trailing layout.Widget) layout.Dimensions {
 	return u.textField(gtx, ed, hint, FieldOpts{Large: true, Trailing: trailing})
-}
-
-// checkRow is a check box with a label.
-func (u *UI) checkRow(gtx layout.Context, b *widget.Clickable, label string, on bool) layout.Dimensions {
-	return u.checkbox(gtx, b, label, on)
 }
 
 // signinCard is the sign-in form's glass card.
