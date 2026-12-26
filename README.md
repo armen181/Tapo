@@ -162,7 +162,7 @@ result; `Esc` closes it.
   show their picture. Right-click an event for Play / Open live view; the
   camera inspector's Events tab has **Show all in Events**.
 - **Desktop alerts**: while the app runs it checks for new events every 30 s
-  and shows a system notification ("Person at Padest", or "3 new events");
+  and shows a system notification ("Person at Front door", or "3 new events");
   clicking it (on Linux) opens the event. Needs `notify-send` on Linux
   (libnotify); Windows and macOS use their built-in notifications.
 - **Preferences** (`Ctrl+,`, or the account menu): a panel with **General**
