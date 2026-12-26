@@ -15,19 +15,19 @@ import (
 
 func TestCameraLayout(t *testing.T) {
 	for _, c := range []struct {
-		w            unit.Dp
-		open, hidden bool
-		want         camLayout
+		w    unit.Dp
+		open bool
+		want camLayout
 	}{
-		{1920, true, false, camLayout{list: true, panel: true}},
-		{1920, false, false, camLayout{list: true}},
-		{1920, true, true, camLayout{panel: true, listDrawer: true}},
-		{1280, true, false, camLayout{panel: true, listDrawer: true}},
-		{800, true, false, camLayout{panelSheet: true, listDrawer: true}},
-		{400, false, false, camLayout{listDrawer: true}},
+		{1920, true, camLayout{panel: true}},
+		{1100, true, camLayout{panel: true}},
+		{1099, true, camLayout{panelFloat: true}},
+		{600, true, camLayout{panelFloat: true}},
+		{599, true, camLayout{panelSheet: true}},
+		{1280, false, camLayout{}},
 	} {
-		if got := cameraLayout(c.w, c.open, c.hidden); got != c.want {
-			t.Errorf("cameraLayout(%v,%v,%v) = %+v, want %+v", c.w, c.open, c.hidden, got, c.want)
+		if got := cameraLayout(c.w, c.open); got != c.want {
+			t.Errorf("cameraLayout(%v,%v) = %+v, want %+v", c.w, c.open, got, c.want)
 		}
 	}
 }
@@ -81,11 +81,11 @@ func TestPanel_DefaultAndRemembered(t *testing.T) {
 
 func TestCamera_ResizeSheetBecomesPanel(t *testing.T) {
 	u, _, _ := playing(t, 0)
-	frame(u, 800, 700)
+	frame(u, 500, 700)
 	u.togglePanel()
-	frame(u, 800, 700)
+	frame(u, 500, 700)
 	if !u.cam.sheetShown {
-		t.Fatal("800 wide: the panel is a bottom sheet")
+		t.Fatal("500 wide: the panel is a bottom sheet")
 	}
 	frame(u, 1280, 800)
 	if u.cam.sheetShown || !u.cam.panelBeside {

@@ -167,7 +167,7 @@ func TestSettings_NewFieldsDefaultsAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := LoadSettings(p)
-	if s.DefQuality != "" || s.TextScale != 0 || s.Panel != "" || s.LiveView != "" || s.NoSingleKeys || s.KeepControls || s.HideCamList || s.ReduceMotion {
+	if s.DefQuality != "" || s.TextScale != 0 || s.Panel != "" || s.LiveView != "" || s.NoSingleKeys || s.KeepControls || s.HideSidebar || s.SidebarInCamera || s.ReduceMotion {
 		t.Fatalf("%+v", s)
 	}
 	if err := os.WriteFile(p, []byte(`{"defaultQuality":"VGA","panel":"info","liveView":"grid","keepControls":true}`), 0o600); err != nil {

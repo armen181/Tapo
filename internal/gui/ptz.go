@@ -3,11 +3,14 @@ package gui
 import (
 	"context"
 	"image"
+	"image/color"
 	"strings"
 	"time"
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
@@ -188,25 +191,32 @@ func (u *UI) savePreset() {
 
 // layoutPTZ draws the arrows at the video's edges and the saved positions
 // above the control bar (only with the other controls).
-func (u *UI) layoutPTZ(gtx layout.Context) {
+func (u *UI) layoutPTZ(gtx layout.Context, video image.Rectangle, corner image.Point) {
 	p := &u.cam.ptz
-	size := gtx.Constraints.Max
-	s := gtx.Dp(48)
-	m := gtx.Dp(16)
-	at := [4]image.Point{
-		dirLeft:  {m, (size.Y - s) / 2},
-		dirRight: {size.X - m - s, (size.Y - s) / 2},
-		dirUp:    {(size.X - s) / 2, gtx.Dp(72)},
-		dirDown:  {(size.X - s) / 2, size.Y - gtx.Dp(72) - s},
+	s := gtx.Dp(120)
+	bs := gtx.Dp(36)
+	at := corner.Sub(image.Pt(s, s))
+	ring := image.Rectangle{Max: image.Pt(s, s)}
+	off := op.Offset(at).Push(gtx.Ops)
+	u.videoGlass(gtx, &u.cam.glass, video.Sub(at), ring, unit.Dp(float32(s)/2/gtx.Metric.PxPerDp))
+	dot := gtx.Dp(8)
+	paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 90}, clip.Ellipse(image.Rect((s-dot)/2, (s-dot)/2, (s+dot)/2, (s+dot)/2)).Op(gtx.Ops))
+	m := gtx.Dp(4)
+	pos := [4]image.Point{
+		dirLeft:  {m, (s - bs) / 2},
+		dirRight: {s - m - bs, (s - bs) / 2},
+		dirUp:    {(s - bs) / 2, m},
+		dirDown:  {(s - bs) / 2, s - m - bs},
 	}
 	for dir := range p.arrows {
-		u.cam.arrowRects[dir] = image.Rectangle{Min: at[dir], Max: at[dir].Add(image.Pt(s, s))}
+		u.cam.arrowRects[dir] = image.Rectangle{Min: at.Add(pos[dir]), Max: at.Add(pos[dir]).Add(image.Pt(bs, bs))}
 		c := gtx
-		c.Constraints = layout.Exact(image.Pt(s, s))
-		layoutAt(c, at[dir], func(gtx layout.Context) layout.Dimensions {
-			return u.ptzButton(gtx, &p.arrows[dir], dir, 48, true)
+		c.Constraints = layout.Exact(image.Pt(bs, bs))
+		layoutAt(c, pos[dir], func(gtx layout.Context) layout.Dimensions {
+			return u.ptzButton(gtx, &p.arrows[dir], dir, 36, true)
 		})
 	}
+	off.Pop()
 }
 
 var ptzIcons = [4]*Icon{icChevronLeft, icChevronRight, icChevronUp, icChevronDown}
@@ -238,7 +248,7 @@ func (u *UI) ptzButton(gtx layout.Context, btn *widget.Clickable, dir int, size 
 	if p.held[dir] {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
 	}
-	return u.iconBtn(gtx, btn, ptzIcons[dir], ptzTips[dir], IconOpts{Size: size, OnVideo: onVideo})
+	return u.iconBtn(gtx, btn, ptzIcons[dir], ptzTips[dir], IconOpts{Size: size, OnVideo: onVideo, Plain: onVideo})
 }
 
 // layoutPTZTab is the Pan & tilt tab: a pad, the saved positions and Save.

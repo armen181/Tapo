@@ -277,7 +277,7 @@ func (u *UI) handleKeys(gtx layout.Context) {
 }
 
 // cameraKeyNames are the camera view's single-key shortcuts.
-var cameraKeyNames = []key.Name{"F", "M", "S", "Q", "I", "[", "]", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+var cameraKeyNames = []key.Name{"F", "M", "S", "Q", "I", "P", "[", "]", "1", "2", "3", "4", "5", "6", "7", "8", "9",
 	key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow}
 
 // cameraKeys: arrows pan/tilt (held), 1–9 saved positions, F fullscreen,
@@ -323,6 +323,10 @@ func (u *UI) cameraKeys(gtx layout.Context) {
 			u.toggleQuality()
 		case "I":
 			u.togglePanel()
+		case "P":
+			if u.ptzVisible() {
+				u.cam.pad = !u.cam.pad
+			}
 		case "[":
 			u.nextCamera(-1)
 		case "]":
@@ -341,9 +345,6 @@ func (u *UI) escape() {
 	case u.closeMenu():
 	case u.closeDialog():
 	case u.closeSidebarOverlay():
-	case u.screen == ScreenCamera && u.cam.listOpen:
-		u.cam.listOpen = false
-		u.cam.listSheet.set(false, u.d.Now())
 	case u.screen == ScreenCamera && u.cam.sheetShown && (u.cam.panelOpen || u.cam.fullPanel):
 		u.togglePanel()
 	case u.fullscreen:
@@ -356,9 +357,6 @@ func (u *UI) escape() {
 func (u *UI) setFullscreen(on bool) {
 	u.fullscreen = on
 	u.cam.fullPanel = false
-	if on {
-		u.cam.listOpen = false // it would be hidden and eat the next Esc
-	}
 	if u.d.Fullscreen != nil {
 		u.d.Fullscreen(on)
 	}

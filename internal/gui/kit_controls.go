@@ -168,6 +168,7 @@ func (u *UI) choiceKeys(gtx layout.Context, btns []widget.Clickable, sel int) in
 type Segmented struct {
 	btns     []widget.Clickable
 	IconOnly bool // icons without labels (tooltips name them)
+	OnVideo  bool // white on translucent white, inside a glass capsule
 	tx, tw   spring
 }
 
@@ -209,6 +210,12 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 					if i == sel || b.Hovered() {
 						fg = colText
 					}
+					if s.OnVideo {
+						fg = color.NRGBA{255, 255, 255, 190}
+						if i == sel || b.Hovered() {
+							fg = rgb(0xFFFFFF)
+						}
+					}
 					gtx.Constraints.Min = image.Pt(gtx.Dp(32), gtx.Dp(28))
 					d := layout.Inset{Left: gap3, Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = 0
@@ -248,7 +255,11 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 	})
 	content := m.Stop()
 	h := dims.Size.Y
-	paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(image.Rectangle{Max: dims.Size}, h/2).Op(gtx.Ops))
+	track, thumb := colControl, segThumb()
+	if s.OnVideo {
+		track, thumb = color.NRGBA{255, 255, 255, 26}, color.NRGBA{255, 255, 255, 64}
+	}
+	paint.FillShape(gtx.Ops, track, clip.UniformRRect(image.Rectangle{Max: dims.Size}, h/2).Op(gtx.Ops))
 	if sel >= 0 && sel < len(labels) {
 		s.tx.set(float32(segX[sel]))
 		s.tw.set(float32(segW[sel]))
@@ -256,12 +267,12 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 		tx, tw := s.tx.value(gtx, springSmooth, reduce), s.tw.value(gtx, springSmooth, reduce)
 		th := h - 2*inset
 		rect := image.Rect(inset+int(tx+0.5), inset, inset+int(tx+tw+0.5), inset+th)
-		if !curPalette.Dark {
+		if !curPalette.Dark && !s.OnVideo {
 			st := op.Offset(rect.Min).Push(gtx.Ops)
 			u.shadow(gtx, rect.Size(), unit.Dp(float32(th)/2/gtx.Metric.PxPerDp), u.shadowSm())
 			st.Pop()
 		}
-		paint.FillShape(gtx.Ops, segThumb(), clip.UniformRRect(rect, th/2).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, thumb, clip.UniformRRect(rect, th/2).Op(gtx.Ops))
 	}
 	content.Add(gtx.Ops)
 	return dims, picked

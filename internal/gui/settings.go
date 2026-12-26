@@ -19,7 +19,6 @@ type Settings struct {
 	KeepControls       bool              `json:"keepControls,omitempty"`       // video controls never auto-hide
 	NoSingleKeys       bool              `json:"noSingleKeys,omitempty"`       // single-key shortcuts turned off
 	Panel              string            `json:"panel,omitempty"`              // camera panel: "" never set, "none" closed, else its tab
-	HideCamList        bool              `json:"hideCameraList,omitempty"`     // the camera list beside the video is hidden
 	LiveView           string            `json:"liveView,omitempty"`           // "" / "cameras" or "grid"
 	Appearance         string            `json:"appearance,omitempty"`         // "" (follow the system), "light" or "dark"
 	Accent             string            `json:"accent,omitempty"`             // "" (the system's) or an accent ID

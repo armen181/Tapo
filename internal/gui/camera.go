@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"gioui.org/io/event"
 	"image"
+	"image/color"
 	"math"
 	"time"
 
@@ -38,17 +39,28 @@ type cameraView struct {
 	panelTab    int
 	panelBtn    widget.Clickable
 	closePanel  widget.Clickable
-	tabsW       Tabs
+	panelSeg    Segmented
 	panelSheet  sheetState
 	sheetShown  bool // the panel was a bottom sheet last frame
 	panelBeside bool // the panel was beside the video last frame
+	panelFloat  bool // the panel floated over the video last frame
+	panelTag    bool // a floating panel swallows the pointer
 	infoList    widget.List
 
-	listOpen  bool // the camera list drawer is open
-	listBtn   widget.Clickable
-	listSheet sheetState
-	rows      map[string]*widget.Clickable // camera list rows by id
-	sideList  widget.List
+	camsBtn  widget.Clickable // shows the sidebar (its cameras)
+	padBtn   widget.Clickable // shows the pan & tilt pad
+	pad      bool
+	glass    backdrop // the blurred picture behind the controls
+	ovFade   fade     // the controls showing or hiding
+	ovV      float32  // how much they showed last frame (tests)
+	ovDrift  int      // how far they drifted away last frame (tests)
+	hud      string   // a camera's name, shown briefly after [ / ]
+	hudUntil time.Time
+	hudFade  fade
+	prevOp   paint.ImageOp // the last camera's last frame, while the new one starts
+	prevOK   bool
+	prevFade fade
+	newSeen  bool // the new camera's first frame arrived
 
 	ctl            ctlState
 	ptz            ptzState
@@ -74,13 +86,14 @@ const (
 
 var tabNames = [...]string{"controls", "ptz", "events", "info"}
 var tabLabels = [...]string{"Controls", "Pan & tilt", "Events", "Info"}
+var tabIcons = [...]*Icon{icTune, icPTZ, icBell, icInfo}
 
 func (u *UI) initCamera() {
 	u.onEnter[ScreenCamera] = u.acquireCamFeed
 	u.onLeave[ScreenCamera] = func() {
 		u.releaseCamFeed()
 		u.stopListening()
-		u.cam.listOpen, u.cam.panelInit = false, false
+		u.cam.panelInit, u.cam.prevOK, u.cam.hud = false, false, ""
 		u.cam.ctl.id = "" // reload when the camera view opens again
 		if u.fullscreen {
 			u.setFullscreen(false)
@@ -115,23 +128,25 @@ func (u *UI) releaseCamFeedNow() {
 	}
 }
 
-// camLayout is where the camera list and the panel go.
-type camLayout struct{ list, panel, listDrawer, panelSheet bool }
+// camLayout is where the panel goes: beside the video, floating over it,
+// or as a bottom sheet.
+type camLayout struct{ panel, panelFloat, panelSheet bool }
 
-// cameraLayout: ≥ 1600 dp the list (unless hidden) and the panel sit beside
-// the video; 840–1599 dp the panel sits beside, the list is a drawer; below,
-// the panel is a bottom sheet and the list a drawer.
-func cameraLayout(w unit.Dp, panelOpen, listHidden bool) camLayout {
+// cameraLayout places the open panel by the content's width: beside the
+// video from 1100 dp, floating over it from 600 dp, a bottom sheet below.
+func cameraLayout(w unit.Dp, panelOpen bool) camLayout {
 	var c camLayout
-	switch {
-	case w >= 1600:
-		c.list, c.panel = !listHidden, panelOpen
-	case w >= 840:
-		c.panel = panelOpen
-	default:
-		c.panelSheet = panelOpen
+	if !panelOpen {
+		return c
 	}
-	c.listDrawer = !c.list
+	switch {
+	case w >= 1100:
+		c.panel = true
+	case w >= 600:
+		c.panelFloat = true
+	default:
+		c.panelSheet = true
+	}
 	return c
 }
 
@@ -194,84 +209,173 @@ func (u *UI) savePanel() {
 	}
 }
 
-// layoutCamera is the camera view: the camera list, the video with its
-// controls, and the panel, placed by the window's width.
+// layoutCamera is the camera view: the video with its controls, and the
+// inspector beside it, floating over it, or as a sheet.
 func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 	u.initPanel()
-	if u.cam.listBtn.Clicked(gtx) {
-		if u.camListBeside() {
-			u.d.Settings.HideCamList = !u.d.Settings.HideCamList
-			u.saveSettings()
-		} else {
-			u.cam.listOpen = !u.cam.listOpen
-			u.cam.listSheet.set(u.cam.listOpen, gtx.Now)
-		}
-	}
-	if u.cam.listSheet.scrim.tapped(gtx) {
-		u.cam.listOpen = false
-		u.cam.listSheet.set(false, gtx.Now)
-	}
 	if u.cam.panelSheet.scrim.tapped(gtx) {
 		u.togglePanel()
 	}
-	cl := cameraLayout(u.winW, u.cam.panelOpen, u.d.Settings.HideCamList)
+	size := gtx.Constraints.Max
+	w := unit.Dp(float32(size.X) / gtx.Metric.PxPerDp)
+	cl := cameraLayout(w, u.cam.panelOpen)
 	if u.fullscreen { // immersive: the panel only when asked for here
-		cl = camLayout{panelSheet: u.cam.fullPanel, listDrawer: true}
+		cl = cameraLayout(w, u.cam.fullPanel)
+		if cl.panel {
+			cl = camLayout{panelFloat: true}
+		}
 	}
-	if !cl.listDrawer && u.cam.listOpen {
-		u.cam.listOpen = false
-		u.cam.listSheet = sheetState{}
-	}
-	u.cam.sheetShown, u.cam.panelBeside = cl.panelSheet, cl.panel
-	sheet := u.cam.listOpen || cl.panelSheet
+	u.cam.sheetShown, u.cam.panelBeside, u.cam.panelFloat = cl.panelSheet, cl.panel, cl.panelFloat
 	main := gtx
-	if sheet {
+	if cl.panelSheet {
 		main = gtx.Disabled() // under a sheet the view takes no input
 	}
-	listW := 0
-	if cl.list {
-		listW = gtx.Dp(camListWidth)
-	}
-	panelW := 0
+	in := gtx.Dp(8)
+	pw := min(gtx.Dp(320), size.X-2*in)
+	videoW := size.X
 	if cl.panel {
-		panelW = min(gtx.Dp(360), gtx.Constraints.Max.X/2)
+		videoW = size.X - pw - 2*in
 	}
-	size := gtx.Constraints.Max
-	videoW := size.X - listW - panelW
-	u.cam.videoRect = image.Rectangle{Min: u.contentOrigin.Add(image.Pt(listW, 0)), Max: u.contentOrigin.Add(image.Pt(listW+videoW, size.Y))}
-	if cl.list {
-		g := main
-		g.Constraints = layout.Exact(image.Pt(listW, size.Y))
-		u.layoutCamList(g)
-	}
-	vo := op.Offset(image.Pt(listW, 0)).Push(gtx.Ops)
+	u.cam.videoRect = image.Rectangle{Min: u.contentOrigin, Max: u.contentOrigin.Add(image.Pt(videoW, size.Y))}
 	vg := main
 	vg.Constraints = layout.Exact(image.Pt(videoW, size.Y))
 	u.layoutVideo(vg)
-	vo.Pop()
-	if cl.panel {
-		po := op.Offset(image.Pt(listW+videoW, 0)).Push(gtx.Ops)
-		pg := main
-		pg.Constraints = layout.Exact(image.Pt(panelW, size.Y))
-		paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: pg.Constraints.Max}.Op())
-		paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Max: image.Pt(gtx.Dp(1), size.Y)}.Op())
-		u.layoutPanel(pg)
-		po.Pop()
+	// The inspector: a floating glass panel.
+	want := u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel
+	if cl.panel || cl.panelFloat || !cl.panelSheet && u.cam.panelSheet.f.on {
+		if !cl.panelSheet {
+			u.cam.panelSheet.set(want, gtx.Now)
+		}
+		u.floatingPanel(main, image.Rect(size.X-in-pw, in, size.X-in, size.Y-in), cl.panel)
 	}
 	if cl.panelSheet {
-		u.cam.panelSheet.set(u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel, gtx.Now)
+		u.cam.panelSheet.set(want, gtx.Now)
 		u.sheet(gtx, SheetBottom, &u.cam.panelSheet, u.panelFirstTag(), u.layoutPanel)
 	}
-	if cl.listDrawer {
-		u.sheet(gtx, SheetLeft, &u.cam.listSheet, nil, u.layoutCamList)
-	}
+	u.layoutHUD(gtx, image.Pt(videoW, size.Y))
 	u.followListener()
 	return layout.Dimensions{Size: size}
 }
 
-// camListBeside reports whether the camera list sits beside the video
-// (rather than being a drawer).
-func (u *UI) camListBeside() bool { return u.winW >= 1600 && !u.fullscreen }
+// floatingPanel draws the inspector in rect: beside the video it is simply
+// there; over the video it slides in from the right (and out, inert).
+func (u *UI) floatingPanel(gtx layout.Context, rect image.Rectangle, beside bool) {
+	st := &u.cam.panelSheet
+	v := float32(1)
+	if !beside {
+		v = st.f.value(gtx, 240*time.Millisecond, u.reduceMotion())
+		if v <= 0 {
+			return
+		}
+	} else if !st.on {
+		return
+	}
+	closing := !st.on
+	g := gtx
+	if closing {
+		g = gtx.Disabled()
+	}
+	dx := int((1 - v) * float32(rect.Dx()+gtx.Dp(16)))
+	off := op.Offset(rect.Min.Add(image.Pt(dx, 0))).Push(g.Ops)
+	opa := paint.PushOpacity(g.Ops, v)
+	u.shadow(g, rect.Size(), rPanel, u.shadowLg())
+	u.panel(g, rect.Size(), rPanel)
+	cl := clip.UniformRRect(image.Rectangle{Max: rect.Size()}, gtx.Dp(rPanel)).Push(g.Ops)
+	pg := g
+	pg.Constraints = layout.Exact(rect.Size())
+	if closing {
+		pp := pointer.PassOp{}.Push(g.Ops)
+		u.layoutPanel(pg)
+		pp.Pop()
+	} else {
+		area := clip.Rect{Max: rect.Size()}.Push(g.Ops)
+		event.Op(g.Ops, &u.cam.panelTag)
+		area.Pop()
+		u.layoutPanel(pg)
+	}
+	cl.Pop()
+	opa.Pop()
+	off.Pop()
+}
+
+// switchCamera shows another camera in the camera view: the current feed is
+// released and the new one starts at its saved quality; the last frame
+// stays (dimmed) until the new camera's first frame cross-fades in.
+func (u *UI) switchCamera(id string) {
+	if id == u.cameraID || u.screen != ScreenCamera {
+		return
+	}
+	if u.cam.video.src != nil {
+		u.cam.prevOp, u.cam.prevOK, u.cam.newSeen = u.cam.video.op, true, false
+		u.cam.prevFade = fade{}
+	}
+	u.releaseCamFeedNow()
+	u.stopListening()
+	u.cameraID = id
+	u.cam.video = imgCache{}
+	u.cam.glass = backdrop{}
+	u.acquireCamFeed()
+	u.updateTitle()
+	u.redraw()
+}
+
+// nextCamera moves to the previous (-1) or next (+1) camera, wrapping, and
+// shows its name for a moment.
+func (u *UI) nextCamera(step int) {
+	cams := u.d.Account.Cameras()
+	if len(cams) < 2 {
+		return
+	}
+	at := 0
+	for i, d := range cams {
+		if d.DeviceID == u.cameraID {
+			at = i
+		}
+	}
+	d := cams[(at+step+len(cams))%len(cams)]
+	u.switchCamera(d.DeviceID)
+	u.cam.hud, u.cam.hudUntil = d.Name(), u.d.Now().Add(1200*time.Millisecond)
+	u.cam.hudFade = fade{}
+}
+
+// layoutHUD shows the camera's name at the top centre after [ / ].
+func (u *UI) layoutHUD(gtx layout.Context, area image.Point) {
+	c := &u.cam
+	if c.hud == "" {
+		return
+	}
+	left := c.hudUntil.Sub(u.d.Now())
+	c.hudFade.set(left > 0, gtx.Now)
+	if left > 0 {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
+	}
+	v := c.hudFade.value(gtx, 200*time.Millisecond, u.reduceMotion())
+	if v <= 0 && left <= 0 {
+		c.hud = ""
+		return
+	}
+	g := gtx
+	g.Constraints.Min = image.Point{}
+	m := op.Record(gtx.Ops)
+	d := layout.Inset{Left: gap5, Right: gap5, Top: 10, Bottom: 10}.Layout(g, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return u.icon(gtx, icCamera, 18, rgb(0xFFFFFF), true)
+				})
+			}),
+			layout.Rigid(u.text(tsHeadline, rgb(0xFFFFFF), c.hud).Layout),
+		)
+	})
+	cm := m.Stop()
+	at := image.Pt((area.X-d.Size.X)/2, gtx.Dp(64))
+	off := op.Offset(at).Push(gtx.Ops)
+	opa := paint.PushOpacity(gtx.Ops, v)
+	u.videoGlass(gtx, &c.glass, image.Rectangle{}, image.Rectangle{Max: d.Size}, unit.Dp(float32(d.Size.Y)/2/gtx.Metric.PxPerDp))
+	cm.Add(gtx.Ops)
+	opa.Pop()
+	off.Pop()
+}
 
 // layoutVideo is the live video, letterboxed, with its status overlay and
 // the controls that hide while it plays.
@@ -283,25 +387,70 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	u.handleVideoInput(gtx, size)
+	c := &u.cam
 	img := u.camFeed.Frame()
+	if c.prevOK { // the last camera's frame, until the new one cross-fades in
+		if img != nil && !c.newSeen {
+			c.newSeen = true
+			c.prevFade.set(true, gtx.Now)
+		}
+		widget.Image{Src: c.prevOp, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+		if !c.newSeen {
+			paint.FillShape(gtx.Ops, color.NRGBA{A: 0x80}, clip.Rect{Max: size}.Op())
+		}
+	}
 	if img != nil {
-		widget.Image{Src: u.cam.video.get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+		v := float32(1)
+		if c.prevOK {
+			v = c.prevFade.value(gtx, 250*time.Millisecond, u.reduceMotion())
+			if v >= 1 {
+				c.prevOK = false
+			}
+		}
+		opa := paint.PushOpacity(gtx.Ops, v)
+		widget.Image{Src: c.video.get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+		opa.Pop()
 	}
 	st := u.camFeed.Status()
-	u.videoOverlay(gtx, st, img != nil, false)
+	u.videoOverlay(gtx, st, img != nil || c.prevOK, false)
 	now := u.d.Now()
 	visible := u.overlayVisible(now)
-	u.cam.focusIn = false // set again below while the focus is on a control
-	if gtx.Focused(&u.cam.hoverTag) {
-		u.cam.focusIn = true
+	c.focusIn = false // set again below while the focus is on a control
+	if gtx.Focused(&c.hoverTag) {
+		c.focusIn = true
 	}
-	if !visible {
+	c.ovFade.set(visible, gtx.Now)
+	v := c.ovFade.value(gtx, 180*time.Millisecond, u.reduceMotion())
+	c.ovV = v
+	if v <= 0 {
+		c.ovDrift = 0
 		pointer.CursorNone.Add(gtx.Ops)
 		return layout.Dimensions{Size: size}
 	}
-	u.layoutControls(gtx)
-	if u.camFeed != nil && u.camFeed.Status().State == video.Playing {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(u.cam.lastMove.Add(overlayHide).Sub(now))})
+	if visible && img != nil && !u.d.Settings.ReduceTransparency {
+		c.glass.update(img, gtx.Now)
+	}
+	picRect := image.Rectangle{Max: size}
+	if img != nil {
+		picRect = containRect(img.Bounds().Size(), size)
+	}
+	g := gtx
+	if !visible {
+		g = gtx.Disabled()
+	}
+	c.ovDrift = int((1 - v) * float32(gtx.Dp(6)))
+	opa := paint.PushOpacity(g.Ops, v)
+	var pp pointer.PassStack
+	if !visible {
+		pp = pointer.PassOp{}.Push(g.Ops)
+	}
+	u.layoutControls(g, picRect, c.ovDrift)
+	if !visible {
+		pp.Pop()
+	}
+	opa.Pop()
+	if visible && u.camFeed != nil && u.camFeed.Status().State == video.Playing {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(c.lastMove.Add(overlayHide).Sub(now))})
 	}
 	return layout.Dimensions{Size: size}
 }
@@ -371,14 +520,14 @@ func (u *UI) cameraQuality(id string) relay.Quality {
 // panelFirstTag is the panel's first control (its selected tab), where the
 // keyboard focus goes when the panel opens as a sheet.
 func (u *UI) panelFirstTag() event.Tag {
-	if len(u.cam.tabsW.btns) == 0 {
+	if len(u.cam.panelSeg.btns) == 0 {
 		return nil
 	}
 	sel := 0
 	for i, t := range u.panelTabs() {
-		if t == u.cam.panelTab && i < len(u.cam.tabsW.btns) {
+		if t == u.cam.panelTab && i < len(u.cam.panelSeg.btns) {
 			sel = i
 		}
 	}
-	return &u.cam.tabsW.btns[sel]
+	return &u.cam.panelSeg.btns[sel]
 }

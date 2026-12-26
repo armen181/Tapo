@@ -261,71 +261,65 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 		})
 	}
 	st := c.st
-	var rows []layout.Widget
-	section := func(title string) {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: gap4, Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsCallout, colTextSecondary, title).Layout)
-			})
-		})
+	type section struct {
+		title string
+		rows  []layout.Widget
 	}
+	var secs []section
+	add := func(w layout.Widget) { secs[len(secs)-1].rows = append(secs[len(secs)-1].rows, w) }
 	choice := func(label string, seg *Segmented, names, values []string, current string, set func(string)) {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: gap4, Right: gap4, Top: gap1, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if label == "" {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Bottom: gap1}.Layout(gtx, u.text(tsBody, colText, label).Layout)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						sel := slices.Index(values, current)
-						d, p := u.segmented(gtx, seg, names, nil, sel)
-						if p >= 0 && p != sel {
-							set(values[p])
-						}
-						return d
-					}),
-				)
+		add(func(gtx layout.Context) layout.Dimensions {
+			return u.formRow(gtx, label, "", func(gtx layout.Context) layout.Dimensions {
+				sel := slices.Index(values, current)
+				d, p := u.segmented(gtx, seg, names, nil, sel)
+				if p >= 0 && p != sel {
+					set(values[p])
+				}
+				return d
 			})
 		})
 	}
 	sw := func(b *widget.Clickable, title, desc string, on bool) {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: gap1, Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return u.switchRow(gtx, b, title, desc, on, false)
-			})
-		})
+		add(func(gtx layout.Context) layout.Dimensions { return u.switchRow(gtx, b, title, desc, on, false) })
 	}
 	if st.Known["led"] || st.Known["privacy"] {
-		section("Camera")
-	}
-	if st.Known["led"] {
-		sw(&c.led, "Status LED", "The light on the camera", st.LED)
-	}
-	if st.Known["privacy"] {
-		sw(&c.privacy, "Privacy mode", "Covers the lens; no video", st.Privacy)
+		secs = append(secs, section{title: "Camera"})
+		if st.Known["led"] {
+			sw(&c.led, "Status LED", "The light on the camera", st.LED)
+		}
+		if st.Known["privacy"] {
+			sw(&c.privacy, "Privacy mode", "Covers the lens; no video", st.Privacy)
+		}
 	}
 	if st.Known["motion"] {
-		section("Detection")
+		secs = append(secs, section{title: "Detection"})
 		sw(&c.motion, "Motion detection", "Records and alerts on motion", st.Motion)
 		if st.Motion {
 			choice("Sensitivity", &c.sensSeg, []string{"Low", "Medium", "High"}, sensitivities, st.Sensitivity, u.setSensitivity)
 		}
 	}
 	if st.Known["night"] {
-		section("Night vision")
-		choice("", &c.nightSeg, []string{"Auto", "On", "Off"}, nightModes, st.Night, u.setNight)
+		secs = append(secs, section{title: "Night vision"})
+		choice("Mode", &c.nightSeg, []string{"Auto", "On", "Off"}, nightModes, st.Night, u.setNight)
 	}
 	if u.d.Alerts != nil {
-		section("Alerts")
+		secs = append(secs, section{title: "Alerts"})
 		sw(&c.alerts, "Desktop alerts", "Notify me about this camera's events", u.d.Settings.AlertOn(u.cameraID))
 	}
-	section("Maintenance")
+	var rows []layout.Widget
+	for _, s := range secs {
+		s := s
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap3, Bottom: 6}.Layout(gtx, u.text(tsCallout, colTextSecondary, s.title).Layout)
+		}, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap3, Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.groupFill(gtx, panelGroupFill(), s.rows...)
+			})
+		})
+	}
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: gap4, Right: gap4, Top: gap1, Bottom: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return u.button(gtx, &c.restart, "Restart camera", BtnOpts{Variant: Danger, Icon: icRefresh})
+		return layout.Inset{Left: gap3, Right: gap3, Top: gap5, Bottom: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return u.button(gtx, &c.restart, "Restart camera", BtnOpts{Variant: Danger, Icon: icRestart, Wide: true})
 		})
 	})
 	c.list.Axis = layout.Vertical

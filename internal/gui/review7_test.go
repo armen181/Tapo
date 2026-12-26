@@ -68,12 +68,12 @@ func TestFullscreen_HidesPanel(t *testing.T) {
 	}
 	u.setFullscreen(true)
 	frame(u, 1920, 1080)
-	if u.cam.sheetShown || u.cam.panelBeside {
+	if u.cam.sheetShown || u.cam.panelBeside || u.cam.panelSheet.on {
 		t.Fatalf("fullscreen shows the panel (sheet %v beside %v)", u.cam.sheetShown, u.cam.panelBeside)
 	}
-	u.togglePanel() // asked for in fullscreen: it shows
+	u.togglePanel() // asked for in fullscreen: it floats over the video
 	frame(u, 1920, 1080)
-	if !u.cam.sheetShown {
+	if !u.cam.panelFloat || !u.cam.panelSheet.on {
 		t.Fatal("I in fullscreen must show the panel")
 	}
 	u.setFullscreen(false)

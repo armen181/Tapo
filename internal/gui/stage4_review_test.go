@@ -20,6 +20,7 @@ func arrowAt(t *testing.T) (*UI, *fakeControls, *routed, f32.Point, *clock) {
 	u, _, feeds, ctl, c := ptzUI(t)
 	f := feeds.feed(u.cameraID)
 	f.frame, f.status = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}
+	u.cam.pad = true // the pan & tilt pad over the video (P)
 	u.pointerMoved()
 	x := &routed{}
 	x.frame(u, 1280, 800)

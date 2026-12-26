@@ -2,6 +2,7 @@ package gui
 
 import (
 	"image"
+	"image/color"
 	"time"
 
 	"gioui.org/f32"
@@ -160,6 +161,15 @@ func (u *UI) popupButton(gtx layout.Context, b *widget.Clickable, label string, 
 // group is an inset-grouped list: rows on a rounded surface with hairlines
 // between them (Preferences, the inspector).
 func (u *UI) group(gtx layout.Context, rows ...layout.Widget) layout.Dimensions {
+	return u.groupFill(gtx, colSurface, rows...)
+}
+
+// panelGroupFill is a group's colour inside a floating panel (the panel is
+// elevated: a surface-coloured group would vanish on it in light mode).
+func panelGroupFill() color.NRGBA { return pick(curPalette.Dark, colControl, colBg) }
+
+// groupFill is group with its own fill.
+func (u *UI) groupFill(gtx layout.Context, fill color.NRGBA, rows ...layout.Widget) layout.Dimensions {
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	type placed struct {
 		c op.CallOp
@@ -176,7 +186,7 @@ func (u *UI) group(gtx layout.Context, rows ...layout.Widget) layout.Dimensions 
 		total += d.Size.Y
 	}
 	w := gtx.Constraints.Max.X
-	paint.FillShape(gtx.Ops, colSurface, clip.UniformRRect(image.Rect(0, 0, w, total), gtx.Dp(rGroup)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(image.Rect(0, 0, w, total), gtx.Dp(rGroup)).Op(gtx.Ops))
 	y := 0
 	line := max(1, gtx.Dp(1))
 	for i, p := range ps {
@@ -185,7 +195,11 @@ func (u *UI) group(gtx layout.Context, rows ...layout.Widget) layout.Dimensions 
 		off.Pop()
 		y += p.h
 		if i < len(ps)-1 {
-			paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(gap3), y-line/2, w, y-line/2+line)).Op())
+			sep := colSeparator
+			if fill != colSurface { // a group in a panel: the hairline must show on its fill
+				sep = pick(curPalette.Dark, colControlPressed, colSeparator)
+			}
+			paint.FillShape(gtx.Ops, sep, clip.Rect(image.Rect(gtx.Dp(gap3), y-line/2, w, y-line/2+line)).Op())
 		}
 	}
 	return layout.Dimensions{Size: image.Pt(w, total)}
@@ -236,4 +250,36 @@ func (u *UI) toolbarGroup(gtx layout.Context, onVideo bool, b *backdrop, video i
 	}
 	cl.Add(gtx.Ops)
 	return d
+}
+
+// videoGroup is a glass capsule over video, placed by place (given its
+// size) in the video area's coordinates; video is where the picture is
+// drawn there. Its items lay out in a row.
+func (u *UI) videoGroup(gtx layout.Context, b *backdrop, video image.Rectangle, place func(size image.Point) image.Point, items ...layout.Widget) image.Rectangle {
+	g := gtx
+	g.Constraints.Min = image.Point{}
+	children := make([]layout.FlexChild, len(items))
+	for i, it := range items {
+		children[i] = layout.Rigid(it)
+	}
+	m := op.Record(gtx.Ops)
+	d := layout.UniformInset(2).Layout(g, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+	})
+	c := m.Stop()
+	at := place(d.Size)
+	off := op.Offset(at).Push(gtx.Ops)
+	r := unit.Dp(float32(d.Size.Y) / 2 / gtx.Metric.PxPerDp)
+	u.videoGlass(gtx, b, video.Sub(at), image.Rectangle{Max: d.Size}, r)
+	c.Add(gtx.Ops)
+	off.Pop()
+	return image.Rectangle{Min: at, Max: at.Add(d.Size)}
+}
+
+// groupDivider is a thin line between groups of controls in a capsule.
+func groupDivider(gtx layout.Context) layout.Dimensions {
+	w, h := max(1, gtx.Dp(1)), gtx.Dp(18)
+	m := gtx.Dp(6)
+	paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 40}, clip.Rect(image.Rect(m, 0, m+w, h)).Op())
+	return layout.Dimensions{Size: image.Pt(2*m+w, h)}
 }

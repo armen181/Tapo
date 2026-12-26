@@ -93,6 +93,7 @@ func TestPTZ_RouterPressRelease(t *testing.T) {
 	u, _, feeds, ctl, _ := ptzUI(t)
 	f := feeds.feed(u.cameraID)
 	f.frame, f.status = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}
+	u.cam.pad = true // the pan & tilt pad over the video (P)
 	u.pointerMoved()
 	var x routed
 	x.frame(u, 1280, 800)

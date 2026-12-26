@@ -44,9 +44,9 @@ func TestInfoRows(t *testing.T) {
 func TestPanel_EscClosesSheetFirst(t *testing.T) {
 	u, a, _ := signedInUI(t, 4)
 	u.OpenCamera(a.cams[0].DeviceID)
-	frame(u, 800, 700)
+	frame(u, 500, 700) // narrow: the inspector is a bottom sheet
 	u.togglePanel()
-	frame(u, 800, 700)
+	frame(u, 500, 700)
 	u.escape()
 	if u.cam.panelOpen || u.Screen() != ScreenCamera {
 		t.Fatalf("panel %v screen %v", u.cam.panelOpen, u.Screen())

@@ -41,25 +41,36 @@ func (u *UI) layoutPanel(gtx layout.Context) layout.Dimensions {
 	for i, t := range tabs {
 		labels[i] = tabLabels[t]
 	}
+	icons := make([]*Icon, len(tabs))
+	for i, t := range tabs {
+		icons[i] = tabIcons[t]
+	}
 	size := gtx.Constraints.Max
 	gtx.Constraints.Min = image.Point{}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = size.X
-			return layout.Inset{Left: gap2, Right: gap2, Top: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap3, Right: gap2, Top: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						d, p := u.tabs(gtx, &c.tabsW, labels, nil, sel)
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						c.panelSeg.IconOnly = true
+						d, p := u.segmented(gtx, &c.panelSeg, labels, icons, sel)
 						if p >= 0 && tabs[p] != c.panelTab {
 							u.setPanelTab(tabs[p])
 						}
 						return d
 					}),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
+					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.iconBtn(gtx, &c.closePanel, icClose, "Close the panel", IconOpts{Size: 36, Side: TipLeft})
+						return u.iconBtn(gtx, &c.closePanel, icClose, "Close the inspector", IconOpts{Side: TipLeft})
 					}),
 				)
 			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: gap4, Top: gap3, Bottom: gap1}.Layout(gtx, u.text(tsTitle, colText, tabLabels[c.panelTab]).Layout)
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}

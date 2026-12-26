@@ -65,5 +65,19 @@ func TestScreens_Stage7b(t *testing.T) {
 		shoot(t, u, 1280, 820, "7b-grid-1280-pills-"+look)
 		u.kbd = false
 		u.d.Now = time.Now
+
+		// The camera view: glass capsules over the video, then the inspector.
+		u.OpenCamera(a.cams[0].DeviceID)
+		u.Drain()
+		u.pointerMoved()
+		frame(u, 1280, 800)
+		shoot(t, u, 1280, 800, "7b-camera-1280-"+look)
+		u.togglePanel()
+		frame(u, 1280, 800)
+		shoot(t, u, 1280, 800, "7b-camera-inspector-1280-"+look)
+		frame(u, 900, 700)
+		shoot(t, u, 900, 700, "7b-camera-inspector-900-"+look)
+		u.togglePanel()
+		u.Back()
 	}
 }

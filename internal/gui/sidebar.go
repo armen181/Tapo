@@ -137,7 +137,11 @@ func (u *UI) sidebarClicks(gtx layout.Context) {
 	for id, b := range s.cams {
 		if b.Clicked(gtx) {
 			u.closeSidebarOverlay()
-			u.OpenCamera(id)
+			if u.screen == ScreenCamera {
+				u.switchCamera(id) // in place, cross-fading
+			} else {
+				u.OpenCamera(id)
+			}
 		}
 	}
 }
@@ -149,7 +153,11 @@ func (u *UI) cameraMenu(id string) ([]MenuItem, func(int)) {
 			u.closeSidebarOverlay()
 			switch i {
 			case 0:
-				u.OpenCamera(id)
+				if u.screen == ScreenCamera {
+					u.switchCamera(id)
+				} else {
+					u.OpenCamera(id)
+				}
 			case 1:
 				u.showInGrid(id)
 			case 2:
