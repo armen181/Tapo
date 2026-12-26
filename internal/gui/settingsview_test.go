@@ -105,10 +105,8 @@ func TestSettings_DefaultQualityForNewCameras(t *testing.T) {
 
 func TestSettings_Toggles(t *testing.T) {
 	u, _, _ := settingsUI(t)
+	u.d.Settings.ReduceMotion = false // the test UI starts with it on
 	frame(u, 1280, 800)
-	for _, b := range []*struct{}{nil} {
-		_ = b
-	}
 	u.set.keep.Click()
 	u.set.motion.Click()
 	u.set.keys.Click()

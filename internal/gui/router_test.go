@@ -18,8 +18,17 @@ import (
 // routed lays the UI out through Gio's real input router, so tests can send
 // pointer events and see what the widgets make of them.
 type routed struct {
-	r input.Router
-	t time.Duration
+	r   input.Router
+	t   time.Duration
+	now time.Time // the frame clock; zero: the wall clock
+}
+
+// advance moves the frame clock on (starting from the wall clock).
+func (x *routed) advance(d time.Duration) {
+	if x.now.IsZero() {
+		x.now = time.Now()
+	}
+	x.now = x.now.Add(d)
 }
 
 func (x *routed) frame(u *UI, w, h int) {
@@ -28,8 +37,11 @@ func (x *routed) frame(u *UI, w, h int) {
 		Ops:         &ops,
 		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Constraints: layout.Exact(image.Pt(w, h)),
-		Now:         time.Now(),
+		Now:         x.now,
 		Source:      x.r.Source(),
+	}
+	if gtx.Now.IsZero() {
+		gtx.Now = time.Now()
 	}
 	u.Layout(gtx)
 	x.r.Frame(&ops)

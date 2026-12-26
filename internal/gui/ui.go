@@ -165,6 +165,8 @@ type UI struct {
 	lookCheckedAt time.Time       // when it was last started
 	osLook        appearance.Info // what the system reported last
 
+	anims map[any]*widgetAnim // the controls' motion state (motion.go)
+
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }
 

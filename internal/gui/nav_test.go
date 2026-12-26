@@ -27,6 +27,9 @@ func newTestUI(t *testing.T, a *fakeAccount) (*UI, *fakeFeeds) {
 		SnapshotDir: t.TempDir(),
 		Now:         time.Now,
 	})
+	// Layout is final in one frame; motion tests turn this off and drive
+	// the clock (spec "Stage 7b: Testing").
+	u.d.Settings.ReduceMotion = true
 	// Background work (settings saves) must finish before the temporary
 	// folders are removed (cleanups run last-registered first).
 	t.Cleanup(u.Drain)

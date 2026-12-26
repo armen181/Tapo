@@ -329,6 +329,7 @@ func (u *UI) beginInput(gtx layout.Context) {
 
 // endInput lays the pass-through pointer observer over the whole window.
 func (u *UI) endInput(gtx layout.Context) {
+	u.pruneAnims()
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &u.ptrTag)
