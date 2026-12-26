@@ -442,6 +442,11 @@ func (f *fade) set(on bool, now time.Time) {
 
 // value is the current amount shown, easing out over d; instant when
 // reduce (Reduce motion) is set.
+// running reports a run still in progress at now (as last drawn).
+func (f *fade) running(now time.Time) bool {
+	return !f.at.IsZero() && f.d > 0 && now.Sub(f.at) < f.d
+}
+
 func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
 	f.d = d
 	target := float32(0)

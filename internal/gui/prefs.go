@@ -9,11 +9,13 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 )
@@ -152,6 +154,13 @@ type prefsState struct {
 	transp   widget.Clickable
 	keysList widget.Clickable // Show keyboard shortcuts
 	opener   event.Tag        // had the keyboard focus when Preferences opened
+	v        float32          // the panel's opacity last frame (tests)
+	tabV     float32          // the tab's fade-in last frame (tests)
+	closing  bool             // closed, still fading out (inert)
+	tabF     fade             // the body fading in after a tab change
+	lastTab  int
+	h        spring // the panel's height (fits the tab's content)
+	hSnap    bool   // set the height without animating (just opened)
 }
 
 // openPrefs opens Preferences at a tab.
@@ -159,15 +168,20 @@ func (u *UI) openPrefs(tab int) {
 	if tab < 0 || tab >= prefsTabs {
 		tab = prefsGeneral
 	}
-	if !u.prefs.open {
-		u.prefs.opener = nil
-		if u.kbd {
-			u.prefs.opener = u.lastFocused
+	p := &u.prefs
+	if !p.open {
+		if !p.closing { // a fresh open (reopening mid-close reverses instead)
+			p.opener = nil
+			if u.kbd {
+				p.opener = u.lastFocused
+			}
+			p.f = fade{}
+			p.sc.snap(0.96)
+			p.hSnap, p.lastTab = true, tab
 		}
 		u.lookupSystem()
-		u.prefs.f, u.prefs.open = fade{}, true
-		u.prefs.sc.snap(0.96)
-		u.prefs.sc.set(1)
+		p.sc.set(1)
+		p.open, p.closing = true, false
 	}
 	u.prefs.tab = tab
 	u.closeMenu()
@@ -179,7 +193,8 @@ func (u *UI) closePrefs() bool {
 	if !u.prefs.open {
 		return false
 	}
-	u.prefs.open = false
+	u.prefs.open, u.prefs.closing = false, true
+	u.prefs.sc.set(0.96)
 	if u.prefs.opener != nil {
 		u.refocus = u.prefs.opener
 	}
@@ -190,33 +205,70 @@ func (u *UI) closePrefs() bool {
 // layoutPrefs draws the Preferences panel (over a scrim) while it is open.
 func (u *UI) layoutPrefs(gtx layout.Context) {
 	p := &u.prefs
-	if !p.open {
-		p.f = fade{}
+	if !p.open && !p.closing {
+		p.f, p.rect, p.v = fade{}, image.Rectangle{}, 0
 		return
 	}
-	if p.close.Clicked(gtx) || p.scrim.tapped(gtx) {
-		u.closePrefs()
-		return
-	}
-	for i := range p.tabs {
-		if p.tabs[i].Clicked(gtx) {
-			p.tab = i
+	if p.open {
+		if p.close.Clicked(gtx) || p.scrim.tapped(gtx) {
+			u.closePrefs()
+		}
+		for i := range p.tabs {
+			if p.tabs[i].Clicked(gtx) {
+				p.tab = i
+			}
+		}
+		if k := u.choiceKeys(gtx, p.tabs[:], p.tab); k >= 0 {
+			p.tab = k
 		}
 	}
-	if k := u.choiceKeys(gtx, p.tabs[:], p.tab); k >= 0 {
-		p.tab = k
-	}
-	if !p.f.on {
+	if p.open && !p.f.on {
 		p.f.set(true, gtx.Now)
+	}
+	if p.closing && p.f.on {
+		p.f.set(false, gtx.Now)
 	}
 	reduce := u.reduceMotion()
 	v := p.f.value(gtx, 180*time.Millisecond, reduce)
+	if p.closing && v <= 0 {
+		p.closing, p.rect, p.v = false, image.Rectangle{}, 0
+		return
+	}
+	p.v = v
+	if p.tab != p.lastTab { // the new tab's content fades in
+		p.lastTab = p.tab
+		p.tabF = fade{}
+		p.tabF.set(true, gtx.Now)
+	}
+	p.tabV = p.tabF.value(gtx, 120*time.Millisecond, reduce)
+	if p.tabF.at.IsZero() {
+		p.tabV = 1
+	}
+	if p.closing { // drawn going away, but the screen below takes the input
+		gtx = gtx.Disabled()
+		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	}
 	scale := p.sc.value(gtx, springSmooth, reduce)
 	win := gtx.Constraints.Max
 	full := widthDp(gtx) < 720
 	paint.FillShape(gtx.Ops, color.NRGBA{A: uint8(255 * pick[float32](curPalette.Dark, 0.35, 0.2) * v)}, clip.Rect{Max: win}.Op())
-	p.scrim.layout(gtx, win)
-	size := image.Pt(min(gtx.Dp(680), win.X-gtx.Dp(48)), min(gtx.Dp(600), win.Y-gtx.Dp(48)))
+	if p.open {
+		p.scrim.layout(gtx, win)
+	}
+	// The height fits the tab's content (measured last frame), within limits.
+	maxH := min(gtx.Dp(600), win.Y-gtx.Dp(48))
+	want := maxH
+	if n := p.list.Position.Length; n > 0 {
+		want = min(max(gtx.Dp(64)+max(1, gtx.Dp(1))+n, gtx.Dp(320)), maxH)
+	}
+	if p.hSnap || !p.h.init {
+		p.h.snap(float32(want))
+		p.hSnap = p.list.Position.Length == 0 // until the content is measured
+	} else {
+		p.h.set(float32(want))
+	}
+	h := min(int(p.h.value(gtx, springSmooth, reduce)+0.5), maxH)
+	size := image.Pt(min(gtx.Dp(680), win.X-gtx.Dp(48)), h)
 	r := gtx.Dp(rPanel)
 	if full {
 		size, r = win, 0
@@ -242,7 +294,10 @@ func (u *UI) layoutPrefs(gtx layout.Context) {
 			paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}.Op())
 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}
 		}),
-		layout.Flexed(1, u.prefsBody),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			defer paint.PushOpacity(gtx.Ops, p.tabV).Pop()
+			return u.prefsBody(gtx)
+		}),
 	)
 	cl.Pop()
 	opa.Pop()
@@ -495,8 +550,12 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 			})
 		}
 		if len(sec.rows) > 0 {
+			top := unit.Dp(0)
+			if sec.title == "" { // no header above it: keep it off the tab bar
+				top = gap4
+			}
 			items = append(items, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: gap5, Right: gap5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: gap5, Right: gap5, Top: top}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return u.groupFill(gtx, panelGroupFill(), sec.rows...)
 				})
 			})
@@ -690,8 +749,16 @@ func (u *UI) aboutHeader(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 64) }),
 			layout.Rigid(layout.Spacer{Height: gap3}.Layout),
-			layout.Rigid(u.text(tsTitle, colText, "Tapo Viewer").Layout),
-			layout.Rigid(u.text(tsCaption, colTextSecondary, version).Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				l := u.text(tsTitle, colText, "Tapo Viewer")
+				l.Alignment = text.Middle
+				return l.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				l := u.text(tsCaption, colTextSecondary, version)
+				l.Alignment = text.Middle
+				return l.Layout(gtx)
+			}),
 		)
 	})
 }

@@ -32,6 +32,7 @@ type cameraView struct {
 	zoomFrom         image.Rectangle  // the tile it opened from, in the window; empty: no zoom
 	zoomPending      bool             // start the zoom at the next frame
 	zoom             spring           // 0 at the tile → 1 filling the view
+	panelRect        image.Rectangle  // the floating inspector, in the window, last frame (tests)
 	flashAt          time.Time
 	qualitySeg       Segmented
 	video            imgCache
@@ -262,8 +263,9 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 	vg := main
 	vg.Constraints = layout.Exact(image.Pt(videoW, size.Y))
 	u.layoutVideo(vg)
-	// The inspector: a floating glass panel.
-	if cl.panel || cl.panelFloat || !cl.panelSheet && u.cam.panelSheet.f.on {
+	// The inspector: a floating glass panel (drawn on while it slides out).
+	u.cam.panelRect = image.Rectangle{}
+	if st := &u.cam.panelSheet; cl.panel || cl.panelFloat || !cl.panelSheet && (st.f.on || st.f.running(gtx.Now)) {
 		if !cl.panelSheet {
 			u.cam.panelSheet.set(want, gtx.Now)
 		}
@@ -283,20 +285,19 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 func (u *UI) floatingPanel(gtx layout.Context, rect image.Rectangle, beside bool) {
 	st := &u.cam.panelSheet
 	v := float32(1)
-	if !beside {
-		v = st.f.value(gtx, 240*time.Millisecond, u.reduceMotion())
+	if !beside || !st.on { // floating, or closing: it slides 24 dp and fades
+		v = st.f.value(gtx, 180*time.Millisecond, u.reduceMotion())
 		if v <= 0 {
 			return
 		}
-	} else if !st.on {
-		return
 	}
 	closing := !st.on
 	g := gtx
 	if closing {
 		g = gtx.Disabled()
 	}
-	dx := int((1 - v) * float32(rect.Dx()+gtx.Dp(16)))
+	dx := int((1 - v) * float32(gtx.Dp(24)))
+	u.cam.panelRect = rect.Add(image.Pt(dx, 0)).Add(u.contentOrigin)
 	off := op.Offset(rect.Min.Add(image.Pt(dx, 0))).Push(g.Ops)
 	opa := paint.PushOpacity(g.Ops, v)
 	u.shadow(g, rect.Size(), rPanel, u.shadowLg())
