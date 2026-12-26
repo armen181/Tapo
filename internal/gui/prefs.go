@@ -572,10 +572,7 @@ func (u *UI) textSizeChoice(gtx layout.Context) layout.Dimensions {
 			sel = i
 		}
 	}
-	labels := make([]string, len(textScales))
-	for i, v := range textScales {
-		labels[i] = fmt.Sprintf("%.0f %%", v*100)
-	}
+	labels := textScaleLabels
 	// Too narrow for five segments (small window, large text): a pop-up
 	// button with the same choices.
 	mg := gtx.Disabled() // measuring only: takes no input
@@ -750,3 +747,12 @@ func (u *UI) aboutHeader(gtx layout.Context) layout.Dimensions {
 		)
 	})
 }
+
+// textScaleLabels are the Text size choices' labels ("90 %" …).
+var textScaleLabels = func() []string {
+	l := make([]string, len(textScales))
+	for i, v := range textScales {
+		l[i] = fmt.Sprintf("%.0f %%", v*100)
+	}
+	return l
+}()

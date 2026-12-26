@@ -302,14 +302,22 @@ func (u *UI) handleKeys(gtx layout.Context) {
 var cameraKeyNames = []key.Name{"F", "M", "S", "Q", "I", "P", "[", "]", "1", "2", "3", "4", "5", "6", "7", "8", "9",
 	key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow}
 
+// cameraKeyFilters and cameraArrows are made once (cameraKeys runs every frame).
+var (
+	cameraKeyFilters = func() []event.Filter {
+		fs := make([]event.Filter, len(cameraKeyNames))
+		for i, n := range cameraKeyNames {
+			fs[i] = key.Filter{Name: n}
+		}
+		return fs
+	}()
+	cameraArrows = map[key.Name]int{key.NameLeftArrow: dirLeft, key.NameRightArrow: dirRight, key.NameUpArrow: dirUp, key.NameDownArrow: dirDown}
+)
+
 // cameraKeys: arrows pan/tilt (held), 1–9 saved positions, F fullscreen,
 // M listen, S snapshot, Q quality, I panel, [ and ] previous/next camera.
 func (u *UI) cameraKeys(gtx layout.Context) {
-	fs := make([]event.Filter, len(cameraKeyNames))
-	for i, n := range cameraKeyNames {
-		fs[i] = key.Filter{Name: n}
-	}
-	arrow := map[key.Name]int{key.NameLeftArrow: dirLeft, key.NameRightArrow: dirRight, key.NameUpArrow: dirUp, key.NameDownArrow: dirDown}
+	fs, arrow := cameraKeyFilters, cameraArrows
 	for {
 		ev, ok := gtx.Event(fs...)
 		if !ok {

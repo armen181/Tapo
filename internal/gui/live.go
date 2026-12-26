@@ -361,6 +361,9 @@ func (u *UI) liveTiles(gtx layout.Context, cams []tapo.Device, rows, head, cols 
 func (u *UI) tileKeys(gtx layout.Context, cams []tapo.Device, cols int) {
 	for i, d := range cams {
 		b := u.cardButton(d.DeviceID)
+		if !gtx.Focused(b) { // only the focused tile gets arrow keys
+			continue
+		}
 		for {
 			ev, ok := gtx.Event(
 				key.Filter{Focus: b, Name: key.NameLeftArrow}, key.Filter{Focus: b, Name: key.NameRightArrow},

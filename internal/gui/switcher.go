@@ -259,6 +259,11 @@ func (u *UI) layoutSwitcher(gtx layout.Context) {
 func (u *UI) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 	s := &u.switcher
 	it := s.items[i]
+	offline := false // read once per row
+	if it.cam != nil {
+		a, _ := u.d.Feeds.Get(*it.cam, relay.QualitySD).Availability()
+		offline = a == video.Offline
+	}
 	b := &s.btns[i]
 	sel := i == s.sel
 	h := max(gtx.Dp(40), gtx.Sp(tsBody.Line)+gtx.Dp(16))
@@ -288,8 +293,7 @@ func (u *UI) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 						}
 						return u.icon(gtx, ic, unitPx(gtx, box), c, sel)
 					}
-					a, _ := u.d.Feeds.Get(*it.cam, relay.QualitySD).Availability()
-					if a == video.Offline {
+					if offline {
 						c := colOffline
 						if sel {
 							c = colOnAccent
@@ -318,7 +322,7 @@ func (u *UI) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 					case it.cam == nil:
 						note = "Go to"
 					default:
-						if a, _ := u.d.Feeds.Get(*it.cam, relay.QualitySD).Availability(); a == video.Offline {
+						if offline {
 							note = "Offline"
 						}
 					}

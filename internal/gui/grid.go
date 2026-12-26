@@ -415,6 +415,9 @@ func (u *UI) gridKeys(gtx layout.Context) {
 	cols := gridColumns(u.gridLayout(), widthClass(widthDp(gtx)) == WCompact)
 	for i := range g.cells {
 		b := &g.head[i]
+		if !gtx.Focused(b) { // only the focused cell gets Ctrl+arrows
+			continue
+		}
 		for {
 			ev, ok := gtx.Event(
 				key.Filter{Focus: b, Name: key.NameLeftArrow, Required: key.ModShortcut}, key.Filter{Focus: b, Name: key.NameRightArrow, Required: key.ModShortcut},
@@ -692,8 +695,7 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 	}
 	cl.Pop()
 	// Right-click anywhere on the cell: the cell menu.
-	items := u.cellMenuItems(i)
-	u.contextMenu(gtx, &g.head[i], size, func() []MenuItem { return items }, func(k int) { u.pickCellMenu(i, k) })
+	u.contextMenu(gtx, &g.head[i], size, func() []MenuItem { return u.cellMenuItems(i) }, func(k int) { u.pickCellMenu(i, k) })
 	// Hover: a pass-through area over the whole cell.
 	st := clip.Rect{Max: size}.Push(gtx.Ops)
 	ps := pointer.PassOp{}.Push(gtx.Ops)

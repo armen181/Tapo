@@ -62,6 +62,7 @@ type eventsView struct {
 	rows                    map[string]*widget.Clickable
 	list                    widget.List
 	hlY                     spring             // the selection highlight (list content coordinates)
+	frameRows               []eventRow         // this frame\'s rows (day headers and events)
 	seenBefore              time.Time          // the previous visit (rows newer than it get a dot)
 	seenSel                 map[string]bool    // rows selected this visit (their dot goes)
 	dotsDrawn               int                // dots drawn last frame (tests)
@@ -423,6 +424,7 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 		u.leaveEvent() // the player pane is gone: stop its clip, keep the selection
 	}
 	v.shown = filterKind(v.items, v.kind)
+	v.frameRows = eventRows(v.shown, u.d.Now()) // once per frame: the list and the detail use it
 	for i := range v.shown {
 		e := v.shown[i]
 		if u.rowButton(e.ID).Clicked(gtx) {
@@ -459,7 +461,7 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	off := op.Offset(image.Pt(listW+gtx.Dp(1), 0)).Push(gtx.Ops)
 	dg := gtx
 	dg.Constraints = layout.Exact(image.Pt(size.X-listW-gtx.Dp(1), size.Y))
-	hidden := v.sel != "" && !v.loading && eventRowIndex(eventRows(v.shown, u.d.Now()), v.sel) < 0
+	hidden := v.sel != "" && !v.loading && eventRowIndex(v.frameRows, v.sel) < 0
 	if hidden && u.ev.clip != nil { // a filter hid the selection: stop its clip
 		u.leaveEvent()
 	}
@@ -478,6 +480,9 @@ func (u *UI) eventKeys(gtx layout.Context, split bool) {
 	v := &u.evs
 	for i, e := range v.shown {
 		b := u.rowButton(e.ID)
+		if !gtx.Focused(b) { // only the focused row gets arrow keys
+			continue
+		}
 		for {
 			ev, ok := gtx.Event(key.Filter{Focus: b, Name: key.NameUpArrow}, key.Filter{Focus: b, Name: key.NameDownArrow})
 			if !ok {
@@ -529,7 +534,7 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 		v.showAllShown = true
 		return u.emptyState(gtx, icBell, "No "+strings.ToLower(kindLabels[v.kind])+" events"+from, "", &v.showAll, "Show all")
 	}
-	rows := eventRows(v.shown, u.d.Now())
+	rows := v.frameRows
 	n := len(rows)
 	if v.more {
 		n++
@@ -559,13 +564,11 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 		}
 		return rh
 	}
-	itemY := func(i int) int {
-		y := 0
-		for k := 0; k < i && k < len(rows); k++ {
-			y += itemH(k)
-		}
-		return y
+	ys := make([]int, len(rows)+1) // where each row starts (prefix sums of the heights)
+	for k := range rows {
+		ys[k+1] = ys[k] + itemH(k)
 	}
+	itemY := func(i int) int { return ys[min(max(i, 0), len(rows))] }
 	pd := gtx.Dp(pad)
 	w := gtx.Constraints.Max.X
 	rec := op.Record(gtx.Ops)

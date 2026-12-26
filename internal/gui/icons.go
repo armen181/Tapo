@@ -8,6 +8,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -257,15 +258,54 @@ func (u *UI) icon(gtx layout.Context, ic *Icon, size unit.Dp, c color.NRGBA, fil
 	return layout.Dimensions{Size: image.Pt(px, px)}
 }
 
+// iconKey is one recorded icon: an icon at a size, outlined or filled.
+type iconKey struct {
+	ic     *Icon
+	px     int
+	filled bool
+}
+
+// iconOps holds an icon's recorded clip and paint ops. They live as long
+// as the cache, so Gio keeps their built (and stroked) paths between
+// frames instead of rebuilding them on the CPU every frame.
+type iconOps struct {
+	ops  op.Ops
+	call op.CallOp
+}
+
+var (
+	iconCacheMu sync.Mutex
+	iconCache   = map[iconKey]*iconOps{}
+)
+
+// drawIcon draws an icon px pixels square in colour c: the paths are
+// recorded once per (icon, size, variant) and replayed under c.
 func drawIcon(gtx layout.Context, ic *Icon, px int, c color.NRGBA, filled bool) {
 	if ic == nil || px <= 0 {
 		return
 	}
+	k := iconKey{ic, px, filled}
+	iconCacheMu.Lock()
+	e := iconCache[k]
+	if e == nil {
+		e = recordIcon(ic, px, filled)
+		iconCache[k] = e
+	}
+	iconCacheMu.Unlock()
+	paint.ColorOp{Color: c}.Add(gtx.Ops)
+	e.call.Add(gtx.Ops)
+}
+
+// recordIcon records an icon's strokes and fills (paints with the current
+// colour, set by the caller before replaying).
+func recordIcon(ic *Icon, px int, filled bool) *iconOps {
+	e := &iconOps{}
 	pn := ic.pen(filled)
 	s := float32(px) / 24
+	m := op.Record(&e.ops)
 	for _, fill := range []bool{false, true} {
 		var path clip.Path
-		path.Begin(gtx.Ops)
+		path.Begin(&e.ops)
 		n := 0
 		for _, sp := range pn.subs {
 			if sp.fill != fill {
@@ -289,12 +329,17 @@ func drawIcon(gtx layout.Context, ic *Icon, px int, c color.NRGBA, filled bool) 
 		if n == 0 {
 			continue
 		}
+		var area clip.Stack
 		if fill {
-			paint.FillShape(gtx.Ops, c, clip.Outline{Path: spec}.Op())
+			area = clip.Outline{Path: spec}.Op().Push(&e.ops)
 		} else {
-			paint.FillShape(gtx.Ops, c, clip.Stroke{Path: spec, Width: max(1, iconStroke*s)}.Op())
+			area = clip.Stroke{Path: spec, Width: max(1, iconStroke*s)}.Op().Push(&e.ops)
 		}
+		paint.PaintOp{}.Add(&e.ops)
+		area.Pop()
 	}
+	e.call = m.Stop()
+	return e
 }
 
 func gearOutline(p *pen, fill bool) {
