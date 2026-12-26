@@ -28,6 +28,10 @@ type cameraView struct {
 	picRect          image.Rectangle  // the picture in the video area, last frame
 	capTop, capBar   image.Rectangle  // the top-left and bottom capsules, last frame
 	flashPending     bool             // a snapshot was taken: flash at the next frame
+	zoomRect         image.Rectangle  // where the picture is drawn (zooming in from a tile), last frame
+	zoomFrom         image.Rectangle  // the tile it opened from, in the window; empty: no zoom
+	zoomPending      bool             // start the zoom at the next frame
+	zoom             spring           // 0 at the tile → 1 filling the view
 	flashAt          time.Time
 	qualitySeg       Segmented
 	video            imgCache
@@ -95,7 +99,14 @@ var tabLabels = [...]string{"Controls", "Pan & tilt", "Events", "Info"}
 var tabIcons = [...]*Icon{icTune, icPTZ, icBell, icInfo}
 
 func (u *UI) initCamera() {
-	u.onEnter[ScreenCamera] = u.acquireCamFeed
+	u.onEnter[ScreenCamera] = func() {
+		c := &u.cam
+		c.zoomFrom, c.zoomPending, c.zoom = image.Rectangle{}, false, spring{}
+		if op, ok := u.posterFor(u.cameraID); ok { // its last picture until the first frame
+			c.prevOp, c.prevOK, c.newSeen, c.prevFade = op, true, false, fade{}
+		}
+		u.acquireCamFeed()
+	}
 	u.onLeave[ScreenCamera] = func() {
 		u.releaseCamFeed()
 		u.stopListening()
@@ -315,10 +326,14 @@ func (u *UI) switchCamera(id string) {
 	if id == u.cameraID || u.screen != ScreenCamera {
 		return
 	}
-	if u.cam.video.src != nil {
+	if op, ok := u.posterFor(id); ok { // the new camera's last picture
+		u.cam.prevOp, u.cam.prevOK, u.cam.newSeen = op, true, false
+		u.cam.prevFade = fade{}
+	} else if u.cam.video.src != nil { // else the old camera's frame, dimmed
 		u.cam.prevOp, u.cam.prevOK, u.cam.newSeen = u.cam.video.op, true, false
 		u.cam.prevFade = fade{}
 	}
+	u.cam.zoomFrom = image.Rectangle{}
 	u.releaseCamFeedNow()
 	u.stopListening()
 	u.cameraID = id
@@ -390,23 +405,47 @@ func (u *UI) layoutHUD(gtx layout.Context, area image.Point) {
 // layoutVideo is the live video, letterboxed, with its status overlay and
 // the controls that hide while it plays.
 func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
-	fill(gtx, colBlack)
 	size := gtx.Constraints.Max
+	c := &u.cam
+	// Opening from a tile, the picture zooms from the tile to the view
+	// (in place of the screen's push) while the black comes up behind it.
+	if c.zoomPending {
+		c.zoomPending = false
+		c.zoom.snap(0)
+		c.zoom.set(1)
+	}
+	p := float32(1)
+	if c.zoom.init {
+		p = min(max(c.zoom.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
+	}
+	full := image.Rectangle{Max: size}
+	box := full
+	if p < 1 && !c.zoomFrom.Empty() {
+		box = lerpRect(c.zoomFrom.Sub(c.videoRect.Min), full, p)
+	}
+	c.zoomRect = box
+	fill(gtx, colorAlpha(colBlack, uint8(255*p)))
 	if u.camFeed == nil {
 		return layout.Center.Layout(gtx, u.text(tsBody, rgb(0xAEAEB2), "Camera not found").Layout) // on black in both appearances
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	u.handleVideoInput(gtx, size)
-	c := &u.cam
 	img := u.camFeed.Frame()
-	if c.prevOK { // the last camera's frame, until the new one cross-fades in
+	inBox := func(src paint.ImageOp) {
+		defer op.Offset(box.Min).Push(gtx.Ops).Pop()
+		defer clip.UniformRRect(image.Rectangle{Max: box.Size()}, int((1-p)*float32(gtx.Dp(rGroup)))).Push(gtx.Ops).Pop()
+		g := gtx
+		g.Constraints = layout.Exact(box.Size())
+		widget.Image{Src: src, Fit: widget.Contain, Position: layout.Center}.Layout(g)
+	}
+	if c.prevOK { // the camera's last picture (or the last camera's frame) until the first frame cross-fades in
 		if img != nil && !c.newSeen {
 			c.newSeen = true
 			c.prevFade.set(true, gtx.Now)
 		}
-		widget.Image{Src: c.prevOp, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
-		if !c.newSeen {
-			paint.FillShape(gtx.Ops, color.NRGBA{A: 0x80}, clip.Rect{Max: size}.Op())
+		inBox(c.prevOp)
+		if !c.newSeen && p >= 1 {
+			paint.FillShape(gtx.Ops, color.NRGBA{A: 0x50}, clip.Rect{Max: size}.Op())
 		}
 	}
 	if img != nil {
@@ -418,7 +457,7 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 			}
 		}
 		opa := paint.PushOpacity(gtx.Ops, v)
-		widget.Image{Src: c.video.get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+		inBox(c.video.get(img))
 		opa.Pop()
 	}
 	picRect := image.Rectangle{Max: size}
@@ -581,6 +620,66 @@ func (u *UI) videoOverlay(gtx layout.Context, vs videoState) {
 			)
 		}
 	})
+}
+
+// posterFor is a camera's last picture: what its tile showed, or its SD
+// feed's thumbnail.
+func (u *UI) posterFor(id string) (paint.ImageOp, bool) {
+	t := u.tileCache(id)
+	if t.cur == nil {
+		d, ok := u.device(id)
+		if !ok {
+			return paint.ImageOp{}, false
+		}
+		img := u.d.Feeds.Get(d, relay.QualitySD).Thumbnail()
+		if img == nil {
+			return paint.ImageOp{}, false
+		}
+		t.picture(img)
+	}
+	return t.curOp, true
+}
+
+// tileRect is where a camera's tile was, in the window, and in which frame.
+type tileRect struct {
+	r     image.Rectangle
+	frame int
+}
+
+func (u *UI) noteTileRect(id string, r image.Rectangle) {
+	if u.tileRects == nil {
+		u.tileRects = map[string]tileRect{}
+	}
+	u.tileRects[id] = tileRect{r, u.frameNo}
+}
+
+// tileRectOf is where a camera's tile or grid cell is on screen now.
+func (u *UI) tileRectOf(id string) (image.Rectangle, bool) {
+	if u.screen == ScreenGrid {
+		g := &u.grid
+		for i, d := range g.cells {
+			if d.DeviceID == id && i < len(g.rects) {
+				return g.rects[i].Add(g.origin), true
+			}
+		}
+		return image.Rectangle{}, false
+	}
+	t, ok := u.tileRects[id]
+	if !ok || u.frameNo-t.frame > 2 {
+		return image.Rectangle{}, false
+	}
+	return t.r, true
+}
+
+// openCameraFrom opens a camera from its tile or grid cell: the picture
+// zooms out of it (spec "Stage 7c: Motion").
+func (u *UI) openCameraFrom(id string) {
+	from, ok := u.tileRectOf(id)
+	u.OpenCamera(id)
+	if ok && u.screen == ScreenCamera && !u.reduceMotion() {
+		u.cam.zoomFrom, u.cam.zoomPending = from, true
+		u.trans = transition{} // the zoom replaces the push
+	}
 }
 
 // grayPoster draws a camera's last picture in grey, contain-fit; false when

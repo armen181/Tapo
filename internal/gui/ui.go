@@ -181,6 +181,7 @@ type UI struct {
 	toastRect image.Rectangle               // the toast, in the window, last frame (tests)
 	toastLift int                           // extra room under the toast this frame (camera controls)
 	snap      snapCard                      // the snapshot card
+	tileRects map[string]tileRect           // where tiles were drawn (a camera zooms out of its tile)
 	winSize   image.Point                   // the window, in pixels
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen

@@ -340,7 +340,7 @@ func (u *UI) pickCellMenu(i, k int) {
 		return
 	}
 	if k == 0 {
-		u.OpenCamera(g.cells[i].DeviceID)
+		u.openCameraFrom(g.cells[i].DeviceID)
 		return
 	}
 	j := k - 1 // the other cells in order, skipping i
@@ -366,7 +366,7 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 			u.openMenu(&g.more[i], u.cellMenuItems(i), func(k int) { u.pickCellMenu(i, k) }, TipBelow)
 		}
 		if g.expand[i].Clicked(gtx) {
-			u.OpenCamera(g.cells[i].DeviceID)
+			u.openCameraFrom(g.cells[i].DeviceID)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}
 	}
@@ -580,7 +580,12 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 	}
 	var img *image.RGBA
 	vrect := image.Rectangle{}
+	id := g.cells[i].DeviceID
 	if f == nil {
+		if op, ok := u.posterFor(id); ok { // its last picture, dimmed, until it starts
+			widget.Image{Src: op, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+			paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: size}.Op())
+		}
 		layout.Center.Layout(gtx, u.text(tsCaption, rgb(0xAEAEB2), "Starting…").Layout)
 	} else {
 		if img = f.Frame(); img != nil {
@@ -590,8 +595,13 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 		st := f.Status()
 		av, since := f.Availability()
 		poster := img != nil
-		if av == video.Offline && st.State != video.Playing && !poster {
-			poster = u.grayPoster(gtx, g.cells[i].DeviceID)
+		if !poster && st.State != video.Playing {
+			if av == video.Offline {
+				poster = u.grayPoster(gtx, id)
+			} else if op, ok := u.posterFor(id); ok {
+				widget.Image{Src: op, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+				poster = true
+			}
 		}
 		vs := videoState{st: st, avail: av, since: since, hasPic: poster, small: true}
 		if r, ok := f.(retrier); ok && size.X >= gtx.Dp(200) {

@@ -254,7 +254,7 @@ func (u *UI) layoutCameras(gtx layout.Context) layout.Dimensions {
 	cams := u.d.Account.Cameras()
 	for _, d := range cams {
 		if u.cardButton(d.DeviceID).Clicked(gtx) {
-			u.OpenCamera(d.DeviceID)
+			u.openCameraFrom(d.DeviceID)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}
 	}
@@ -407,6 +407,9 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 	})
 	items, pick := u.cameraMenu(d.DeviceID)
 	u.contextMenu(gtx, btn, size, func() []MenuItem { return items }, pick)
+	if a.hasOrigin { // where a camera opening from this tile zooms from
+		u.noteTileRect(d.DeviceID, image.Rectangle{Min: a.origin, Max: a.origin.Add(size)})
+	}
 	return dims
 }
 
