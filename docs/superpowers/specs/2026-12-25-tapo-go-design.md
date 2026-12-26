@@ -44,6 +44,12 @@ questions, as for stage 7. The "Stage 7b" section is the builder's design,
 from an audit of stage 7's screens. It reverses two stage 7 non-goals: a
 light theme and a new icon set. Marked *(rev 6)*.
 
+**Revision 7 (2026-12-26):** after stage 7b, the user asked for "another
+round of improvements of ui", again without new questions. The "Stage 7c"
+section is the builder's design, from the builder's screenshot audit plus a
+fresh-eyes review of every screen; it also takes up all of 7b's deferred
+minors. Marked *(rev 7)*.
+
 Source of truth for protocol behaviour: the Flutter app in `~/tapo_cam_viewer`
 (`lib/src/api/*`, `lib/src/players/relay_stream_proxy.dart`,
 `lib/src/crypto/tapo_crypto.dart`). This doc records what to carry over, what
@@ -1074,6 +1080,371 @@ Exact icon geometry; per-component spring choice within the presets; glass
 hairline alphas within ±4 %; anything this section leaves open, ledgered as
 a ruling.
 
+## Stage 7c: polish round *(rev 7)*
+
+**Intent.** The user asked for "another round of improvements of ui" after
+stage 7b, without new questions (as for stages 7 and 7b). Stage 7b gave the
+app its mac-style look; this round makes it *feel* finished: no visible
+defects, every state honest, motion on the places 7b left static, and the
+quick paths a camera-viewer user reaches for daily. Success: a fresh
+reviewer looking at every screen in both appearances finds no clipping,
+misalignment or wrong state, and the common jobs (find a camera, look
+closer, review events one after another, take a snapshot and find it) take
+fewer steps than in 7b.
+
+**Audit of stage 7b** (the builder's screenshots plus a fresh-eyes review
+of every screen and the code):
+- *Defects you can see:*
+  - The Events count badge is a 32 dp red disc with the digit in its corner
+    (`countPill` inherits the row's minimum height).
+  - Preferences › Appearance: the ring around the selected look is cut off
+    left and right (the clickable clips its content).
+  - Disabled switches lose their track: behind any dialog, LED and Motion
+    show a floating knob.
+  - About: the icon is centred but name and version are left-aligned, and
+    the hero card touches the tab separator.
+  - Text size chips are invisible in dark (chip fill = group fill), and the
+    selected one is accent-filled, unlike every other choice.
+  - The shortcuts sheet cuts its last row with no scrollbar or fade.
+  - Live tiles have a 34 dp right margin against 24 dp left (the stock
+    scrollbar takes width), so the right edge jumps between Cameras and Grid.
+  - Camera-view capsules straddle the letterbox edge: half blurred video,
+    half black.
+  - Recent cards: picture radius 8, hover outline and focus ring 12; the
+    white hover outline is invisible in light.
+  - The Info tab isn't inset-grouped like Controls, and labels aren't
+    baseline-aligned with values.
+  - "30 events+" (should be "30+ events"); Save position uses a checkmark.
+- *States that lie:*
+  - An offline camera's grid cell and camera view spin "Connecting…" forever.
+  - The failed state mixes a red "Not playing" dot with a yellow triangle.
+  - In light appearance, chips and dots drawn on dark video glass use
+    light-palette colours (dark on dark).
+  - The toast "Snapshot saved to /full/path…" covers HD/SD and Snapshot for
+    4 s.
+- *Static places:*
+  - Opening a camera cuts to black with a spinner; grid cells start black.
+  - Docking or hiding the sidebar on a wide window jumps.
+  - Camera rows in the sidebar don't slide their selection (Library rows do).
+  - The floating inspector and Preferences vanish in one frame; Preferences
+    tabs swap instantly inside a fixed 600 dp panel that is half empty on
+    About and General.
+  - Stock scrollbars are always visible and take width.
+  - Recent cards have no hover lift; the strip's arrows jump a page.
+  - Refresh shows a toast instead of motion on its own button.
+  - The event transport never hides.
+  - The grid drag leaves the source slot empty.
+  - The sign-in card jumps 16 dp when the error appears.
+- *Missing quick paths:*
+  - No way to jump to a camera from anywhere.
+  - No closer look at a live picture.
+  - Events can't be stepped through from the player.
+  - A finished clip just stops.
+  - New events aren't marked.
+  - A filtered empty list has no way out.
+  - A failed feed can only wait.
+  - Snapshot gives no way to the file.
+- *Stage 7b deferred minors* (all taken up here):
+  - inspector and Preferences have no exit motion;
+  - badges don't pop;
+  - dead code;
+  - checkbox tick timing;
+  - grid springs animate on resize;
+  - dark frames before the first appearance read on light systems;
+  - detection on `context.Background()`;
+  - `grayOf` per-pixel `At` on the UI goroutine;
+  - the Events kind control sits under the toolbar;
+  - the menu scale follows the fade;
+  - the context-menu origin uses the end-of-frame pointer;
+  - the BSD file name;
+  - weak tests;
+  - two screenshot tests that no longer show what they're named for.
+
+**Goals.**
+- Every defect and lying state above fixed, with a test for each.
+- Exit and layout motion where 7b had none: inspector, Preferences,
+  sidebar dock, camera open, grid drag, recent strip, scrollbars.
+- New quick paths:
+  - a quick switcher (`Ctrl+K`);
+  - digital zoom on the live picture;
+  - stepping through events from the player, with "Replay / Next event"
+    at the end of a clip and fullscreen clips;
+  - unseen-event dots;
+  - "Try now" on failed feeds;
+  - a snapshot card with "Show in folder";
+  - click-to-copy in Info.
+- The window looks inactive when it is (mac selection behaviour).
+
+**Non-goals.** Everything in 7b's non-goals still holds (native frame, one
+window, no real blur behind non-video surfaces, no bundled font, no new
+camera features: those are stage 6). No playback speed control (needs FFmpeg
+filter changes). No zoom in grid cells or clips (camera view only).
+
+**Anti-goals.** 7b's anti-goals hold. In particular:
+- No new idle redraws: scrollbar fade, snapshot card, transport hide, zoom
+  locator and badge pop each settle, and then no frame is pending.
+- A closing (exiting) panel never takes input; input acts on the target
+  state at once.
+- Zoom never changes what Snapshot saves (always the full frame).
+
+**Approaches.**
+1. *Fix list only*: the defects and lying states, no new motion or quick
+   paths. Cheap, but leaves the static places and missing paths the user
+   meets every day.
+2. *Polish round on 7b's systems*:
+   - the defects and states;
+   - motion through the existing springs and fades;
+   - quick paths built from the existing kit (menus, fields, video glass,
+     toasts).
+
+   No new module, no new package. **Picked:** everything the audit found,
+   on machinery that is already tested.
+3. *A new interaction layer* (animation timeline, command framework). Ruled
+   out: 7b's spring/fade engine already covers every motion here.
+
+### Fixes (exact)
+
+- **Count badge:**
+  - `countPill` resets `Min` and centres vertically in its row.
+  - It is a capsule at least 18 dp high, 6 dp horizontal padding,
+    `tsSmall` semibold.
+  - When the count rises, it pops: scale springs (bouncy) from 1.25 to 1.
+- **Appearance ring:** drawn deferred (as `focusRing`), 2 dp `colAccent`,
+  3 dp outside the preview, so nothing clips it.
+- **Disabled switch:** drawn in its normal colours at 40 % opacity (track
+  included), like disabled segmented controls.
+- **Text size:** a `Segmented` (90 % … 150 %), as every other choice.
+- **About:**
+  - the name and version are centred under the icon;
+  - a section with no title gets a `gap4` top inset.
+- **Lists:** see Overlay scrollbars. Live tiles get equal left and right
+  margins, and the grid and the tiles share the same right edge.
+- **Camera-view capsules:**
+  - If the letterbox bar is at least capsule height + 2 × 12 dp, the
+    top/bottom capsules sit in the bar, 12 dp from the window edge.
+  - Otherwise they sit inside the picture, 12 dp from its edge.
+- **Recent cards:**
+  - the hover outline and focus ring use the picture's radius (8);
+  - the hover outline is `colControlEdge` (visible in both appearances).
+- **Info:**
+  - inset-grouped (`panelGroupFill` + `formRow`), label and value on one
+    baseline;
+  - MAC, IP and Device ID values are buttons that copy the value to the
+    clipboard, with the toast "Copied".
+- **Copy and icon:** "30+ events"; Save position uses the plus icon.
+- **Sign-in:**
+  - the error line sits under the password field;
+  - its height is reserved, so the card doesn't move when it appears.
+- **Screenshot tests:** `tooltip.png` hovers the real Fullscreen button, and
+  `events-empty.png` shows the Events screen's empty state.
+
+### Honest states on video
+
+- **Colours on video glass:** everything drawn on video glass or
+  `videoTint` (status dots, chip icons on recent cards and tiles, overlay
+  glyphs) uses `darkPalette` colours in both appearances.
+- **Offline:** when a feed's `Availability()` is `Offline` and it isn't
+  playing, the camera view and its grid cell show:
+  - the last thumbnail in greyscale, or black;
+  - the wifi-slash glyph and "Offline";
+  - "since <when>" when known.
+
+  The camera-view chip says "Offline" with the same glyph and
+  `darkPalette.Offline`.
+- **Failed:** the chip and the overlay agree: "Not playing" with
+  `icWarning` in `darkPalette.Warn` on both.
+- **Try now:**
+  - Failed and offline overlays (camera view; grid cells ≥ 200 dp wide)
+    show a small video-glass "Try now" button under the retry line.
+  - It calls `RetryNow()` on feeds that implement it (`video.Feed` does:
+    it cancels the wait and starts a session at once).
+  - It is hidden for feeds that don't.
+- **No picture:** while the camera view has no picture, Snapshot and HD/SD
+  are disabled (dimmed; tooltips still show).
+
+### Motion (exact)
+
+- **Overlay scrollbars** (every scrolling list, including the shortcuts
+  sheet):
+  - Shape: a capsule thumb 6 dp thick, 3 dp from the edge, drawn over the
+    content (takes no width). It widens to 10 dp while the pointer is over
+    its 14 dp track.
+  - Colour: `colText` at 35 % (55 % hovered or dragging).
+  - Showing: it appears (120 ms fade) on scroll, on hover over the track,
+    and while dragging. It fades out (300 ms) 1 s after the last of those.
+  - Size and drag: minimum thumb 32 dp. Hidden when the content fits.
+    Draggable, and a click on the track pages.
+  - Lists cut off by their container show a 16 dp bottom fade to the
+    surface colour while more content is below.
+- **Inspector exit:** the floating inspector slides 24 dp right and fades
+  out (180 ms) on close.
+- **Preferences:**
+  - Exit: it fades and scales to 0.96 (180 ms) on close.
+  - Tabs: content cross-fades (120 ms) on a tab change.
+  - Height: the panel height springs (smooth) to its content, clamped to
+    [320 dp, min(600 dp, window − 48 dp)].
+- **Closing panels:** a closing panel is drawn inert. Reopening it during
+  its exit reverses from where it is.
+- **Sidebar:**
+  - Docking or hiding it on a wide window springs (smooth) both its
+    offset and the content origin.
+  - One selection capsule slides between all sidebar rows (Library and
+    cameras).
+- **Inactive window:** while the window isn't focused (`Config.Focused`),
+  selected sidebar rows and the selected event row use a neutral fill
+  (`SelInactive`: dark #3A3A3C, light #DCDCE0) with `colText`. They return
+  to the accent on focus.
+- **Camera open:**
+  - Opening a camera from a Live tile or a grid cell springs (smooth) the
+    camera's poster from the tile's rectangle to the picture rectangle, in
+    place of the push transition.
+  - The poster is the tile picture or SD thumbnail: dimmed 30 %, with the
+    activity indicator, until the first frame, which cross-fades in (250 ms).
+  - Opening without a tile (sidebar, keyboard, switcher) shows the poster
+    in place.
+  - Reduce motion: no zoom; the poster still shows.
+- **Grid posters:** cells that are starting or connecting show their
+  camera's thumbnail, dimmed, instead of black.
+- **`[` / `]` switch:** the new camera's thumbnail is the poster (the old
+  camera's dimmed frame only when there is none).
+- **Grid:**
+  - Drag: while dragging, the source slot shows a placeholder (a `colControl`
+    rounded rect with a 1 dp `colControlEdge` edge). The hovered target
+    springs into the source slot (swap preview) and springs back when the
+    pointer leaves it.
+  - Springs: cell springs snap on window or sidebar resize; only layout
+    changes and swaps animate.
+  - Double-click on a cell opens that camera.
+  - The layout picker shows 1×1, 2×2 and 3×3 glyphs, with tooltips
+    "1 camera", "4 cameras" and "9 cameras".
+- **Recent strip:**
+  - Cards lift 2 dp with `shadowMd` on hover and scale to 0.98 on press.
+  - The arrows show only while the strip is hovered or focused (120 ms
+    fade).
+  - An arrow click scrolls one page with a smooth spring.
+- **Refresh:** the toolbar glyph spins while a refresh runs (looping at
+  66 ms pacing). There is no "Refreshing cameras…" toast; errors still
+  toast.
+- **Event transport:**
+  - It auto-hides 3 s after the last pointer move while playing, as the
+    live controls do.
+  - The seek thumb grows from 12 to 16 dp on hover, and a time bubble
+    follows the pointer above the bar.
+- **Events list:** rows added by a refresh grow in from 0 height and fade
+  in (smooth).
+- **Menus:** the scale follows a spring (snappy), not the fade.
+- **Snapshot:**
+  - A 120 ms white flash over the picture (none with Reduce motion).
+  - Then a snapshot card slides in from the right at the bottom-right of
+    the video area: a 96 dp-wide thumbnail, "Snapshot saved", the file
+    name, and "Show in folder" when `Deps.OpenFolder` is set.
+  - It dismisses after 5 s; hover holds it.
+  - Opening the folder: `Deps.OpenFolder(path)` shows the file in the
+    system file manager (`xdg-open <dir>` on Linux, `open -R <path>` on
+    macOS, `explorer /select,<path>` on Windows), run in the background.
+- **Toasts** on the camera view and event player sit above the bottom
+  capsule, and show file names, not full paths.
+
+### Quick paths
+
+- **Quick switcher** (`Ctrl+K`, `⌘K` on macOS; works on every signed-in
+  screen, fullscreen included):
+  - Layout: a popover 560 dp wide (window − 32 dp below that), 15 % from
+    the top, on a light scrim. It holds a large search field, then up to 8
+    results.
+  - Results: cameras first (status dot, name, "Offline" in secondary text),
+    then "Go to" items (Live, Grid, Events, Preferences).
+  - Matching: case-insensitive. Prefix matches rank first, then substring,
+    then subsequence. An empty query lists all cameras in sidebar order,
+    then the Go-to items.
+  - Keys: ↑/↓ move the selection; Enter opens; Alt+Enter shows a camera in
+    the grid; Esc or a click outside closes.
+  - Opens with a fade and a scale from 0.96. No matches shows "No results".
+  - Shortcut list and README updated.
+- **Digital zoom** (camera view only):
+  - Zooming: the scroll wheel over the picture zooms toward the pointer,
+    1×–4× in ×1.25 steps, with a snappy spring; `+` and `-` zoom on the
+    centre; `0` resets.
+  - Panning: dragging pans while zoomed (grab cursor); a drag never toggles
+    the controls.
+  - Locator: a 96 dp-wide inset at the bottom-left, above the bottom
+    capsule, shows the visible part. The HUD shows the level ("2.0×"). Both
+    fade out 1.5 s after the last change.
+  - Reset: switching camera or quality resets the zoom. Snapshot always
+    saves the full frame.
+- **Event review:**
+  - The event detail toolbar has ↑ (newer) and ↓ (older) chevron buttons,
+    disabled at the ends of the filtered list.
+  - ↑/↓ and K/J work on Events and the event detail without a focused row,
+    unless typing or a modal is open.
+  - When a clip ends, the player shows a video-glass overlay with "Replay"
+    and "Next event" ("Next event" opens the older event; hidden at the
+    end).
+  - `F` and a double-click on the clip toggle fullscreen: window
+    fullscreen showing only the player and its transport. Esc leaves it.
+- **Unseen events:**
+  - Rows newer than the previous Events visit (`Settings.EventsSeenAt`,
+    saved when you leave Events) show a 6 dp accent dot before the kind
+    icon.
+  - Selecting a row clears its dot.
+  - The first run marks none.
+- **Filtered empty states:**
+  - "No person events" / "No motion events" / "No events from <camera>"
+    (combined when both filters apply).
+  - A "Show all" button resets both filters.
+- **Inspector Events tab:** a "Show all in Events" button opens Events
+  filtered to this camera.
+- **Events toolbar:** at ≥ 800 dp content width, the All/Person/Motion
+  control sits in the toolbar, before the camera filter. Below that, it
+  stays under the toolbar.
+
+### Housekeeping (from 7b's deferred minors)
+
+- **Dead code removed:** `u.tabs`/`Tabs`, `Status.Pulse`, and the
+  placeholder lines.
+- **Checkbox:** tick timing uses the real stroke length, and the checkbox
+  no longer resets its Focus fade.
+- **Appearance detection:**
+  - The file is renamed to `detect_portal.go`, with build tags
+    linux || freebsd || openbsd || netbsd || dragonfly.
+  - Detection runs on a context cancelled when the UI stops.
+- **Startup scheme:** the last detected scheme is saved
+  (`Settings.LastScheme`) and used for the first frame until detection
+  answers.
+- **Greyscale pictures:** made in the background, with a fast path for
+  `*image.RGBA` and `*image.YCbCr`. The UI shows colour until the grey copy
+  is ready.
+- **Context-menu origin:** the press event's position, not the end-of-frame
+  pointer.
+- **Weak tests strengthened:**
+  - the long-name sidebar test can fail;
+  - no tautology in the bottom-bar test;
+  - the large-text matrix covers every toolbar;
+  - the layout matrix includes the camera view.
+- **Stale comments fixed.**
+
+### Testing *(rev 7)*
+
+Headless pixel and router tests, as in 7b:
+- one failing test per defect, state and behaviour above;
+- motion tests drive the clock with Reduce motion off;
+- the idle check covers every new animation;
+- screenshots in both appearances at 400/800/1280/1920 for every changed
+  screen (new: `7c-switcher`, `7c-zoom`, `7c-snapshot-card`,
+  `7c-offline-camera`, `7c-clip-end`, `7c-events-unseen`).
+
+Live check: read-only, saved session, Padest. It covers:
+- zoom on the HD picture;
+- the snapshot card;
+- the switcher;
+- stepping through real events with a clip end.
+
+### Left to the builder
+
+Spring choice within the presets; the exact glyph geometry of the grid-layout
+icons; sub-dp positions; anything this section leaves open, ledgered as a
+ruling.
+
 ## Security & platform
 
 - Server listens on `127.0.0.1:8080` by default. `--listen 0.0.0.0:8080` is
@@ -1118,6 +1489,11 @@ a ruling.
    line icons, glass sidebar and toolbars, blurred glass over video, a
    spring motion system, right-click menus, search, a Preferences panel.
    Built on stage 7's branch before stage 6 (the executor's call).
+7c. **Polish round** *(rev 7)*: the user asked for another round of UI
+   improvements. Every visible defect and lying state from an audit of 7b,
+   exit and layout motion, overlay scrollbars, a quick switcher, digital
+   zoom, event stepping, unseen-event dots, a snapshot card, and 7b's
+   deferred minors. Built on 7b's branch, still before stage 6.
 8. **Release** *(rev 4, queued)*: production readiness, publishing on GitHub,
    CI builds and tests, versioning and tags, release artifacts.
 
