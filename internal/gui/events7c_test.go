@@ -173,3 +173,23 @@ func TestEvents_NoHighlightWithoutSelection(t *testing.T) {
 		t.Fatalf("eventRowIndex of a missing event = %d, want -1", got)
 	}
 }
+
+func TestEvents_FilterHidingSelectionClearsDetail(t *testing.T) {
+	u, _, clips := clipEvents(t, 6)
+	u.recordTexts = true
+	frame(u, 1280, 800)
+	u.rowButton(u.evs.shown[0].ID).Click() // a person event at Padest
+	frame(u, 1280, 800)
+	if u.ev.clip == nil {
+		t.Fatal("the selected event isn't playing")
+	}
+	u.setEventKind(2) // Motion: the selection is filtered out
+	frame(u, 1280, 800)
+	frame(u, 1280, 800)
+	if !hasText(u, "Select an event") {
+		t.Fatalf("texts %q: the detail still shows an event the list hides", u.lastTexts)
+	}
+	if c := (*clips)[0]; c.closes == 0 {
+		t.Fatal("the hidden event's clip keeps playing")
+	}
+}

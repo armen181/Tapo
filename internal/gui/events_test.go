@@ -201,8 +201,13 @@ func TestScreens_Events(t *testing.T) {
 	u.Drain()
 	shoot(t, u, 1280, 800, "event-noclip")
 	u.Back()
+	u.ShowEvents()                    // Back from the split view leaves Events
 	u.setEventFilter("varot_durs-id") // no events for it
 	u.Drain()
+	frame(u, 1280, 800)
+	if !strings.Contains(strings.Join(u.lastTexts, "|"), "No events from varot_durs") && u.recordTexts {
+		t.Fatalf("events-empty shows %q", u.lastTexts)
+	}
 	shoot(t, u, 1280, 800, "events-empty")
 }
 

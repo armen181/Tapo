@@ -141,7 +141,29 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 							return u.iconBtn(gtx, &s.showPass, ic, tip, IconOpts{Size: 32, Color: colTextSecondary, Side: TipLeft})
 						})
 					}),
-					layout.Rigid(layout.Spacer{Height: gap2}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						// The error's slot is always there (two lines), so the
+						// card doesn't move when one appears.
+						h := gtx.Dp(6) + 2*gtx.Sp(tsCallout.Line)
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, h))
+						if s.err != "" {
+							layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return layout.Flex{}.Layout(gtx,
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(16), gtx.Dp(16)))
+										return icWarning.Layout(gtx, colError)
+									}),
+									layout.Rigid(layout.Spacer{Width: 6}.Layout),
+									layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+										l := u.text(tsCallout, colError, s.err)
+										l.MaxLines, l.Alignment = 2, text.Start
+										return l.Layout(gtx)
+									}),
+								)
+							})
+						}
+						return layout.Dimensions{Size: gtx.Constraints.Max}
+					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -155,25 +177,6 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 							label = "Signing in…"
 						}
 						return u.button(gtx, &s.submit, label, BtnOpts{Busy: s.busy, Wide: true, Large: true})
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if s.err == "" {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Top: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
-									return icWarning.Layout(gtx, colError)
-								}),
-								layout.Rigid(layout.Spacer{Width: gap2}.Layout),
-								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-									l := u.text(tsBody, colError, s.err)
-									l.MaxLines, l.Alignment = 4, text.Start
-									return l.Layout(gtx)
-								}),
-							)
-						})
 					}),
 				)
 			})

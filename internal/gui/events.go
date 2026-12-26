@@ -469,7 +469,11 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	off := op.Offset(image.Pt(listW+gtx.Dp(1), 0)).Push(gtx.Ops)
 	dg := gtx
 	dg.Constraints = layout.Exact(image.Pt(size.X-listW-gtx.Dp(1), size.Y))
-	if v.sel == "" || u.ev.e.ID != v.sel {
+	hidden := v.sel != "" && !v.loading && eventRowIndex(eventRows(v.shown, u.d.Now()), v.sel) < 0
+	if hidden && u.ev.clip != nil { // a filter hid the selection: stop its clip
+		u.leaveEvent()
+	}
+	if v.sel == "" || u.ev.e.ID != v.sel || hidden {
 		u.emptyState(dg, icPlay, "Select an event", "Pick an event on the left to play its clip.", nil, "")
 	} else {
 		u.layoutEventDetail(dg, false)

@@ -321,7 +321,7 @@ func (u *UI) layoutPTZTab(gtx layout.Context) layout.Dimensions {
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: gap4, Right: gap4, Top: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return u.button(gtx, &p.add, "Save position", BtnOpts{Variant: Secondary, Icon: icCheck})
+				return u.button(gtx, &p.add, "Save position", BtnOpts{Variant: Secondary, Icon: savePositionIcon})
 			})
 		}),
 	)
@@ -349,3 +349,6 @@ func flowLayout(gtx layout.Context, gap, n int, item func(gtx layout.Context, i 
 	}
 	return layout.Dimensions{Size: image.Pt(width, y+rowH)}
 }
+
+// savePositionIcon is the Save position button's icon.
+var savePositionIcon = icAdd

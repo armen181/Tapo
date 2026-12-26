@@ -66,13 +66,16 @@ func TestScreens_Stage7(t *testing.T) {
 	w.pointerMoved()
 	var x routed
 	x.frame(w, 1280, 800)
-	r := w.cam.videoRect
-	x.send(pointer.Move, f32.Pt(float32(r.Max.X-60), float32(r.Max.Y-30)), 0) // over Fullscreen
+	fs, ok := boundsOf(&x, "Fullscreen (F)")
+	if !ok {
+		t.Fatal("no Fullscreen button")
+	}
+	x.send(pointer.Move, f32.Pt(float32(fs.Min.X+fs.Dx()/2), float32(fs.Min.Y+fs.Dy()/2)), 0) // over Fullscreen
 	x.frame(w, 1280, 800)
 	c.advance(time.Second)
 	w.pointerMoved()
 	x.frame(w, 1280, 800)
-	shoot(t, w, 1280, 800, "tooltip")
+	shootRouted(t, w, &x, 1280, 800, "tooltip") // the same router: the hover stays
 	for i := 0; i < 40 && w.ringTag != &w.cam.snap; i++ {
 		x.r.MoveFocus(key.FocusForward)
 		x.frame(w, 1280, 800)

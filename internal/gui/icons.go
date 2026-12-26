@@ -372,6 +372,20 @@ var (
 		p.frrect(2.2, 6, 14, 12, 3)
 		p.fpoly(15.6, 10.2, 21.6, 6.8, 21.6, 17.2, 15.6, 13.8)
 	})
+	icAdd = newIcon("plus", func(p *pen) {
+		p.line(12, 5, 12, 19)
+		p.line(5, 12, 19, 12)
+	}, func(p *pen) {
+		p.line(12, 4.4, 12, 19.6)
+		p.line(4.4, 12, 19.6, 12)
+	})
+	icCopy = newIcon("doc.on.doc", func(p *pen) {
+		p.rrect(8.4, 8.4, 11.6, 11.6, 2.4)
+		p.poly(5.6, 15.2, 4, 15.2, 4, 4, 15.2, 4, 15.2, 5.6)
+	}, func(p *pen) {
+		p.frrect(8, 8, 12.4, 12.4, 2.6)
+		p.poly(5.6, 15.2, 4, 15.2, 4, 4, 15.2, 4, 15.2, 5.6)
+	})
 	icGrid1 = newIcon("square", func(p *pen) {
 		p.rrect(4, 4, 16, 16, 3)
 	}, func(p *pen) {
@@ -705,7 +719,7 @@ var (
 
 // allIcons lists every icon (tests and the contact sheet).
 var allIcons = []*Icon{
-	icCamera, icGrid, icGrid1, icGrid9, icList, icBack, icSidebar, icInspector, icExpand, icFullscreen, icFullscreenExit,
+	icCamera, icGrid, icGrid1, icGrid9, icAdd, icCopy, icList, icBack, icSidebar, icInspector, icExpand, icFullscreen, icFullscreenExit,
 	icSwap, icChevronLeft, icChevronRight, icChevronUp, icChevronDown, icDropDown, icClose, icCheck,
 	icRefresh, icRestart, icReplay, icSearch, icMore, icSnapshot, icAccount, icLogout, icSettings,
 	icKeyboard, icHelp, icInfo, icTune, icPlay, icPause, icStop, icVolumeUp, icVolumeOff, icBell,

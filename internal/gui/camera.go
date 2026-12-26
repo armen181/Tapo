@@ -24,16 +24,17 @@ import (
 
 type cameraView struct {
 	back, snap, full widget.Clickable
-	tryNow           widget.Clickable // Try now on a failed or offline camera
-	picRect          image.Rectangle  // the picture in the video area, last frame
-	capTop, capBar   image.Rectangle  // the top-left and bottom capsules, last frame
-	flashPending     bool             // a snapshot was taken: flash at the next frame
-	zoomRect         image.Rectangle  // where the picture is drawn (zooming in from a tile), last frame
-	zoomFrom         image.Rectangle  // the tile it opened from, in the window; empty: no zoom
-	zoomPending      bool             // start the zoom at the next frame
-	openZoom         spring           // 0 at the tile → 1 filling the view
-	panelRect        image.Rectangle  // the floating inspector, in the window, last frame (tests)
-	zoom             zoomState        // the digital zoom
+	tryNow           widget.Clickable             // Try now on a failed or offline camera
+	picRect          image.Rectangle              // the picture in the video area, last frame
+	capTop, capBar   image.Rectangle              // the top-left and bottom capsules, last frame
+	flashPending     bool                         // a snapshot was taken: flash at the next frame
+	zoomRect         image.Rectangle              // where the picture is drawn (zooming in from a tile), last frame
+	zoomFrom         image.Rectangle              // the tile it opened from, in the window; empty: no zoom
+	zoomPending      bool                         // start the zoom at the next frame
+	openZoom         spring                       // 0 at the tile → 1 filling the view
+	panelRect        image.Rectangle              // the floating inspector, in the window, last frame (tests)
+	zoom             zoomState                    // the digital zoom
+	copyBtns         map[string]*widget.Clickable // Info rows that copy their value
 	flashAt          time.Time
 	qualitySeg       Segmented
 	video            imgCache
