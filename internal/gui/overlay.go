@@ -27,7 +27,7 @@ func (u *UI) overlayVisible(now time.Time) bool {
 	if u.camFeed == nil || u.camFeed.Status().State != video.Playing {
 		return true
 	}
-	if u.ptzHeld() || u.cam.volume.Dragging() || u.cam.focusIn && u.kbd || u.menu.owner != nil || u.d.Settings.KeepControls {
+	if u.ptzHeld() || u.cam.volume.Dragging() || u.cam.focusIn && u.kbd || u.menu.open() || u.d.Settings.KeepControls {
 		return true
 	}
 	return now.Sub(u.cam.lastMove) < overlayHide

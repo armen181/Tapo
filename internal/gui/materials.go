@@ -174,12 +174,25 @@ func (u *UI) shadow(gtx layout.Context, size image.Point, r unit.Dp, s shadowSpe
 // glass is an app panel: its colour slightly translucent (solid with
 // Reduce transparency), a hairline inside the edge and a lit top edge.
 func (u *UI) glass(gtx layout.Context, size image.Point, r unit.Dp, base color.NRGBA) {
+	a := float32(0.92)
+	if u.d.Settings.ReduceTransparency {
+		a = 1
+	}
+	u.glassA(gtx, size, r, base, a)
+}
+
+// panel is a solid glass panel for text-heavy surfaces (menus, dialogs,
+// tooltips, toasts): without a real blur, letting busy video show through
+// would cost readability.
+func (u *UI) panel(gtx layout.Context, size image.Point, r unit.Dp) {
+	u.glassA(gtx, size, r, colElevated, 1)
+}
+
+func (u *UI) glassA(gtx layout.Context, size image.Point, r unit.Dp, base color.NRGBA, alpha float32) {
 	rr := gtx.Dp(r)
 	rect := image.Rectangle{Max: size}
 	fill := base
-	if !u.d.Settings.ReduceTransparency {
-		fill.A = uint8(float32(base.A) * 0.92)
-	}
+	fill.A = uint8(float32(base.A) * alpha)
 	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(rect, rr).Op(gtx.Ops))
 	line := pick(curPalette.Dark, color.NRGBA{255, 255, 255, 14}, color.NRGBA{0, 0, 0, 15})
 	w := float32(max(1, gtx.Dp(1)))

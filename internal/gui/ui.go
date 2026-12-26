@@ -167,8 +167,13 @@ type UI struct {
 
 	anims     map[any]*widgetAnim      // the controls' motion state (motion.go)
 	shadows   map[shadowKey]*shadowTex // cached shadow slices (materials.go)
-	badgeKey  int                      // the Events badge's motion key
-	badgeLast int                      // the count it showed last
+	menuGhost menuGhost                // a closed menu fading out
+	dlgGhost  *dialogState             // a closed dialog fading out
+	toastFade fade
+	lastPtr   image.Point // the pointer in window coordinates, last seen
+	winSize   image.Point // the window, in pixels
+	badgeKey  int         // the Events badge's motion key
+	badgeLast int         // the count it showed last
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }
@@ -204,6 +209,7 @@ func (u *UI) Screen() Screen { return u.screen }
 func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	gtx.Metric = u.scaled(gtx.Metric)
 	u.winW = widthDp(gtx)
+	u.winSize = gtx.Constraints.Max
 	u.lastDraw.Store(u.d.Now().UnixNano())
 	u.frameNo++
 	u.applyPending()
@@ -332,7 +338,7 @@ func (u *UI) escape() {
 	case u.closeDialog():
 	case u.screen == ScreenCamera && u.cam.listOpen:
 		u.cam.listOpen = false
-		u.cam.listFade.set(false, u.d.Now())
+		u.cam.listSheet.set(false, u.d.Now())
 	case u.screen == ScreenCamera && u.cam.sheetShown && (u.cam.panelOpen || u.cam.fullPanel):
 		u.togglePanel()
 	case u.fullscreen:

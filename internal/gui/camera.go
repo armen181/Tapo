@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"gioui.org/io/event"
 	"image"
 	"math"
 	"time"
@@ -38,18 +39,14 @@ type cameraView struct {
 	panelBtn    widget.Clickable
 	closePanel  widget.Clickable
 	tabsW       Tabs
-	panelFade   fade
-	panelScrim  tapArea
-	panelTag    bool // the panel sheet swallows the pointer
+	panelSheet  sheetState
 	sheetShown  bool // the panel was a bottom sheet last frame
 	panelBeside bool // the panel was beside the video last frame
 	infoList    widget.List
 
 	listOpen  bool // the camera list drawer is open
 	listBtn   widget.Clickable
-	listFade  fade
-	listScrim tapArea
-	listTag   bool
+	listSheet sheetState
 	rows      map[string]*widget.Clickable // camera list rows by id
 	sideList  widget.List
 
@@ -158,7 +155,7 @@ func (u *UI) initPanel() {
 			}
 		}
 	}
-	u.cam.panelFade = fade{on: u.cam.panelOpen}
+	u.cam.panelSheet = sheetState{on: u.cam.panelOpen, wasOn: u.cam.panelOpen, f: fade{on: u.cam.panelOpen}}
 }
 
 // togglePanel shows or hides the camera panel (I) and remembers it.
@@ -166,12 +163,12 @@ func (u *UI) togglePanel() {
 	u.initPanel()
 	if u.fullscreen { // a sheet over the fullscreen video, not remembered
 		u.cam.fullPanel = !u.cam.fullPanel
-		u.cam.panelFade.set(u.cam.fullPanel, u.d.Now())
+		u.cam.panelSheet.set(u.cam.fullPanel, u.d.Now())
 		u.redraw()
 		return
 	}
 	u.cam.panelOpen = !u.cam.panelOpen
-	u.cam.panelFade.set(u.cam.panelOpen, u.d.Now())
+	u.cam.panelSheet.set(u.cam.panelOpen, u.d.Now())
 	u.savePanel()
 	u.redraw()
 }
@@ -207,14 +204,14 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 			u.saveSettings()
 		} else {
 			u.cam.listOpen = !u.cam.listOpen
-			u.cam.listFade.set(u.cam.listOpen, gtx.Now)
+			u.cam.listSheet.set(u.cam.listOpen, gtx.Now)
 		}
 	}
-	if u.cam.listScrim.tapped(gtx) {
+	if u.cam.listSheet.scrim.tapped(gtx) {
 		u.cam.listOpen = false
-		u.cam.listFade.set(false, gtx.Now)
+		u.cam.listSheet.set(false, gtx.Now)
 	}
-	if u.cam.panelScrim.tapped(gtx) {
+	if u.cam.panelSheet.scrim.tapped(gtx) {
 		u.togglePanel()
 	}
 	cl := cameraLayout(u.winW, u.cam.panelOpen, u.d.Settings.HideCamList)
@@ -223,7 +220,7 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 	}
 	if !cl.listDrawer && u.cam.listOpen {
 		u.cam.listOpen = false
-		u.cam.listFade = fade{}
+		u.cam.listSheet = sheetState{}
 	}
 	u.cam.sheetShown, u.cam.panelBeside = cl.panelSheet, cl.panel
 	sheet := u.cam.listOpen || cl.panelSheet
@@ -262,11 +259,11 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		po.Pop()
 	}
 	if cl.panelSheet {
-		u.cam.panelFade.set(u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel, gtx.Now)
-		u.sheet(gtx, SheetBottom, &u.cam.panelFade, &u.cam.panelScrim, &u.cam.panelTag, u.layoutPanel)
+		u.cam.panelSheet.set(u.cam.panelOpen && !u.fullscreen || u.fullscreen && u.cam.fullPanel, gtx.Now)
+		u.sheet(gtx, SheetBottom, &u.cam.panelSheet, u.panelFirstTag(), u.layoutPanel)
 	}
 	if cl.listDrawer {
-		u.sheet(gtx, SheetLeft, &u.cam.listFade, &u.cam.listScrim, &u.cam.listTag, u.layoutCamList)
+		u.sheet(gtx, SheetLeft, &u.cam.listSheet, nil, u.layoutCamList)
 	}
 	u.followListener()
 	return layout.Dimensions{Size: size}
@@ -369,4 +366,19 @@ func (u *UI) cameraQuality(id string) relay.Quality {
 		return relay.QualitySD
 	}
 	return relay.QualityHD
+}
+
+// panelFirstTag is the panel's first control (its selected tab), where the
+// keyboard focus goes when the panel opens as a sheet.
+func (u *UI) panelFirstTag() event.Tag {
+	if len(u.cam.tabsW.btns) == 0 {
+		return nil
+	}
+	sel := 0
+	for i, t := range u.panelTabs() {
+		if t == u.cam.panelTab && i < len(u.cam.tabsW.btns) {
+			sel = i
+		}
+	}
+	return &u.cam.tabsW.btns[sel]
 }

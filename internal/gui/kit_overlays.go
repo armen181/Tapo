@@ -2,8 +2,10 @@ package gui
 
 import (
 	"image"
+	"image/color"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/gesture"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -22,12 +24,18 @@ import (
 type MenuItem struct {
 	Label            string
 	Icon             *Icon
+	Shortcut         string // shown at the right ("S", "Ctrl+,")
 	Danger, Selected bool
 	Disabled         bool // shown, not pickable (e.g. the account's email)
+	Separator        bool // a line between groups of items
 }
 
 type menuState struct {
-	owner   *widget.Clickable
+	owner   *widget.Clickable // the button it opened from; nil for a context menu
+	ctx     event.Tag         // the area of a context menu
+	at      image.Point       // a context menu's corner, in its area's coordinates
+	origin  image.Point       // the area's position in the window, when known
+	hasOrig bool
 	items   []MenuItem
 	pick    func(i int)
 	side    TipSide
@@ -37,7 +45,19 @@ type menuState struct {
 	focus   int  // item to focus on the next frame; -1 none
 	drawn   bool // its owner drew it this frame
 	frame   int  // the frame it opened in
+	f       fade // opening (and, for the ghost, closing)
 }
+
+// menuGhost is a closed menu fading out: drawn where it was, taking no
+// input (clicks reach what is under it).
+type menuGhost struct {
+	m       menuState
+	closing bool // the fade-out has started
+	drawn   bool
+	frame   int // the frame it was closed in
+}
+
+func (m *menuState) open() bool { return m.owner != nil || m.ctx != nil }
 
 // openMenu opens a menu under (or above) owner; pick runs with the chosen
 // item. Opening it again while open closes it.
@@ -46,23 +66,34 @@ func (u *UI) openMenu(owner *widget.Clickable, items []MenuItem, pick func(i int
 		u.closeMenu()
 		return
 	}
+	u.menu = menuState{owner: owner, items: items, pick: pick, side: side, btns: make([]widget.Clickable, len(items)), focus: firstPickable(items), frame: u.frameNo}
+	u.redraw()
+}
+
+// openContext opens a context menu at a point of an area (see contextMenu).
+func (u *UI) openContext(tag event.Tag, at, origin image.Point, hasOrig bool, items []MenuItem, pick func(int)) {
+	u.menu = menuState{ctx: tag, at: at, origin: origin, hasOrig: hasOrig, items: items, pick: pick,
+		btns: make([]widget.Clickable, len(items)), focus: firstPickable(items), frame: u.frameNo}
+	u.redraw()
+}
+
+func firstPickable(items []MenuItem) int {
 	first := 0
 	for i, it := range items {
 		if it.Selected {
 			first = i
 		}
 	}
-	for first < len(items) && items[first].Disabled {
+	for first < len(items) && (items[first].Disabled || items[first].Separator) {
 		first++
 	}
-	u.menu = menuState{owner: owner, items: items, pick: pick, side: side, btns: make([]widget.Clickable, len(items)), focus: first, frame: u.frameNo}
-	u.redraw()
+	return first
 }
 
 // chooseMenu picks item i of the open menu, as a click on it does.
 func (u *UI) chooseMenu(i int) {
 	pick := u.menu.pick
-	if u.menu.owner == nil || i < 0 || i >= len(u.menu.items) || u.menu.items[i].Disabled {
+	if !u.menu.open() || i < 0 || i >= len(u.menu.items) || u.menu.items[i].Disabled || u.menu.items[i].Separator {
 		return
 	}
 	u.closeMenu()
@@ -71,66 +102,183 @@ func (u *UI) chooseMenu(i int) {
 	}
 }
 
-// closeMenu closes an open menu and gives the focus back to its owner.
+// closeMenu closes an open menu (it fades out) and gives the focus back to
+// its owner.
 func (u *UI) closeMenu() bool {
-	if u.menu.owner == nil {
+	if !u.menu.open() {
 		return false
 	}
-	u.refocus = u.menu.owner
+	if u.menu.owner != nil {
+		u.refocus = u.menu.owner
+	} else if u.menu.ctx != nil {
+		u.refocus = u.menu.ctx
+	}
+	if !u.reduceMotion() {
+		u.menuGhost = menuGhost{m: u.menu, frame: u.frameNo}
+	}
 	u.menu = menuState{}
 	u.redraw()
 	return true
 }
 
-// menuAnchor draws the open menu of owner (laid out just before, with size)
-// on top of everything.
+// menuAnchor draws the open menu of owner (laid out just before, with
+// size) on top of everything.
 func (u *UI) menuAnchor(gtx layout.Context, owner *widget.Clickable, size image.Point) {
-	m := &u.menu
-	if m.owner != owner {
-		return
+	if u.menu.owner == owner {
+		u.drawMenu(gtx, &u.menu, size, true)
+	} else if u.menuGhost.m.owner == owner {
+		u.drawMenu(gtx, &u.menuGhost.m, size, false)
 	}
-	m.drawn = true
-	for i := range m.btns {
-		if m.btns[i].Clicked(gtx) && !m.items[i].Disabled {
-			u.chooseMenu(i)
-			return
+}
+
+// contextMenu gives an area of size area a right-click menu (also Shift+F10
+// while tag, the area's focusable widget, has the focus). Call it after
+// laying the area out; it takes no clicks from the area.
+func (u *UI) contextMenu(gtx layout.Context, tag event.Tag, area image.Point, items func() []MenuItem, pick func(i int)) {
+	ca := u.anim(tag)
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: ca, Kinds: pointer.Press | pointer.Move | pointer.Enter})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		local := e.Position.Round()
+		ca.origin, ca.hasOrigin = u.lastPtr.Sub(local), true
+		if e.Kind == pointer.Press && e.Buttons.Contain(pointer.ButtonSecondary) {
+			u.openContext(tag, local, ca.origin, true, items(), pick)
 		}
 	}
-	u.menuKeys(gtx)
-	if m.focus >= 0 && m.focus < len(m.btns) {
-		u.focusTo(gtx, &m.btns[m.focus])
-		m.focus = -1
+	for {
+		ev, ok := gtx.Event(key.Filter{Focus: tag, Name: key.NameF10, Required: key.ModShift})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			u.kbd = true
+			u.openContext(tag, image.Pt(0, area.Y), ca.origin, ca.hasOrigin, items(), pick)
+		}
+	}
+	st := clip.Rect{Max: area}.Push(gtx.Ops)
+	pp := pointer.PassOp{}.Push(gtx.Ops)
+	event.Op(gtx.Ops, ca)
+	pp.Pop()
+	st.Pop()
+	if u.menu.ctx == tag {
+		u.drawMenu(gtx, &u.menu, image.Point{}, true)
+	} else if u.menuGhost.m.ctx == tag {
+		u.drawMenu(gtx, &u.menuGhost.m, image.Point{}, false)
+	}
+}
+
+// drawMenu lays a menu out (deferred, on top of everything): live takes
+// input; a ghost fades out and lets clicks through.
+func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, live bool) {
+	reduce := u.reduceMotion()
+	if live {
+		m.drawn = true
+		for i := range m.btns {
+			if m.btns[i].Clicked(gtx) && !m.items[i].Disabled && !m.items[i].Separator {
+				u.chooseMenu(i)
+				return
+			}
+		}
+		u.menuKeys(gtx)
+		if m.focus >= 0 && m.focus < len(m.btns) {
+			u.focusTo(gtx, &m.btns[m.focus])
+			m.focus = -1
+		}
+		if !m.f.on {
+			m.f.set(true, gtx.Now)
+		}
+	} else {
+		u.menuGhost.drawn = true
+		if !u.menuGhost.closing {
+			u.menuGhost.closing = true
+			m.f.set(false, gtx.Now)
+		}
+	}
+	v := m.f.value(gtx, 140*time.Millisecond, reduce)
+	if !live && v <= 0 {
+		u.menuGhost = menuGhost{}
+		return
 	}
 	rec := op.Record(gtx.Ops)
-	pm := op.Record(gtx.Ops)
 	pgtx := gtx
-	pgtx.Constraints = layout.Constraints{Min: image.Pt(max(size.X, gtx.Dp(200)), 0), Max: image.Pt(max(size.X, gtx.Dp(320)), gtx.Dp(320))}
-	pd := layout.UniformInset(gap1).Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
+	if !live {
+		pgtx = gtx.Disabled()
+	}
+	pgtx.Constraints = layout.Constraints{Min: image.Pt(max(ownerSize.X, gtx.Dp(200)), 0), Max: image.Pt(max(ownerSize.X, gtx.Dp(320)), gtx.Dp(360))}
+	pm := op.Record(gtx.Ops)
+	pd := layout.UniformInset(5).Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
 		m.list.Axis = layout.Vertical
 		return m.list.Layout(gtx, len(m.items), func(gtx layout.Context, i int) layout.Dimensions {
-			return u.menuRow(gtx, i)
+			return u.menuRow(gtx, m, i)
 		})
 	})
 	pc := pm.Stop()
-	y := size.Y + gtx.Dp(4)
-	if m.side == TipAbove {
-		y = -pd.Size.Y - gtx.Dp(4)
+	// Where it goes: under or above its owner, or at a context menu's point
+	// (flipped to stay in the window).
+	var pos image.Point
+	anchor := image.Point{} // the corner it grows from, relative to pos
+	switch {
+	case m.ctx != nil:
+		pos = m.at
+		if m.hasOrig {
+			win := u.winSize
+			wp := m.origin.Add(pos)
+			if wp.X+pd.Size.X > win.X-gtx.Dp(4) {
+				pos.X -= pd.Size.X
+				anchor.X = pd.Size.X
+			}
+			if wp.Y+pd.Size.Y > win.Y-gtx.Dp(4) {
+				pos.Y -= pd.Size.Y
+				anchor.Y = pd.Size.Y
+			}
+			wp = m.origin.Add(pos)
+			pos.X += max(0, gtx.Dp(4)-wp.X)
+			pos.Y += max(0, gtx.Dp(4)-wp.Y)
+		}
+	case m.side == TipAbove:
+		pos = image.Pt(0, -pd.Size.Y-gtx.Dp(4))
+		anchor.Y = pd.Size.Y
+	default:
+		pos = image.Pt(0, ownerSize.Y+gtx.Dp(4))
 	}
-	off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-	rect := image.Rectangle{Max: pd.Size}
-	paint.FillShape(gtx.Ops, colElevated, clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
-	area := clip.Rect(rect).Push(gtx.Ops)
-	event.Op(gtx.Ops, &m.list) // the menu swallows the pointer
-	pc.Add(gtx.Ops)
-	area.Pop()
+	off := op.Offset(pos).Push(gtx.Ops)
+	s := lerp(0.96, 1, v)
+	tr := op.Affine(f32.AffineId().Scale(f32.Pt(float32(anchor.X), float32(anchor.Y)), f32.Pt(s, s))).Push(gtx.Ops)
+	op_ := paint.PushOpacity(gtx.Ops, v)
+	r := gtx.Dp(12)
+	u.shadow(gtx, pd.Size, 12, u.shadowLg())
+	u.panel(gtx, pd.Size, 12)
+	if live {
+		area := clip.Rect(image.Rectangle{Max: pd.Size}).Push(gtx.Ops)
+		event.Op(gtx.Ops, &m.list) // the menu swallows the pointer
+		pc.Add(gtx.Ops)
+		area.Pop()
+	} else {
+		pp := pointer.PassOp{}.Push(gtx.Ops)
+		pc.Add(gtx.Ops)
+		pp.Pop()
+	}
+	_ = r
+	op_.Pop()
+	tr.Pop()
 	off.Pop()
 	op.Defer(gtx.Ops, rec.Stop())
 }
 
-func (u *UI) menuRow(gtx layout.Context, i int) layout.Dimensions {
-	m := &u.menu
+func (u *UI) menuRow(gtx layout.Context, m *menuState, i int) layout.Dimensions {
 	it := m.items[i]
+	if it.Separator {
+		h := gtx.Dp(9)
+		y := h / 2
+		paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(8), y, gtx.Constraints.Max.X-gtx.Dp(8), y+max(1, gtx.Dp(1)))).Op())
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
+	}
 	b := &m.btns[i]
 	g := gtx
 	if it.Disabled {
@@ -139,44 +287,51 @@ func (u *UI) menuRow(gtx layout.Context, i int) layout.Dimensions {
 	return b.Layout(g, func(gtx layout.Context) layout.Dimensions {
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(it.Label).Add(gtx.Ops)
-		gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(36))
-		fg := colText
+		gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(28))
+		hot := (b.Hovered() || u.focusable(gtx, b)) && gtx.Enabled()
+		fg, sc := colText, colTextSecondary
 		switch {
+		case hot:
+			fg, sc = colOnAccent, colorAlpha(colOnAccent, 200)
 		case it.Danger:
 			fg = colError
 		case it.Disabled:
 			fg = colTextSecondary
 		}
 		rm := op.Record(gtx.Ops)
-		d := layout.Inset{Left: gap3, Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		d := layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					ic := it.Icon
 					if it.Selected {
 						ic = icCheck
 					}
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
 					if ic == nil {
-						return layout.Dimensions{Size: gtx.Constraints.Min}
+						return layout.Dimensions{Size: image.Pt(gtx.Dp(16), gtx.Dp(16))}
 					}
 					c := fg
-					if it.Selected {
+					if it.Selected && !hot {
 						c = colAccentText
 					}
-					return ic.Layout(gtx, c)
+					return u.icon(gtx, ic, 16, c, false)
 				}),
-				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
+				layout.Rigid(layout.Spacer{Width: gap2}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return vcenter(gtx, u.text(tsBody, fg, it.Label).Layout) // centred in the row
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if it.Shortcut == "" {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Left: gap4}.Layout(gtx, u.text(tsCallout, sc, it.Shortcut).Layout)
 				}),
 			)
 		})
 		rc := rm.Stop()
-		if (b.Hovered() || u.focusable(gtx, b)) && gtx.Enabled() {
-			paint.FillShape(gtx.Ops, colControlPressed, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(rControl)).Op(gtx.Ops))
+		if hot {
+			paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(6)).Op(gtx.Ops))
 		}
 		rc.Add(gtx.Ops)
-		u.focusRing(gtx, b, d.Size, rControl)
 		return d
 	})
 }
@@ -224,17 +379,20 @@ func (u *UI) menuKeys(gtx layout.Context) {
 
 // dropOrphanMenu closes a menu whose owner wasn't drawn this frame (the
 // screen changed, the window narrowed): an invisible menu would eat the
-// next click.
+// next click. A ghost whose owner is gone just ends.
 func (u *UI) dropOrphanMenu() {
-	if u.menu.owner != nil && !u.menu.drawn && u.menu.frame < u.frameNo {
+	if u.menu.open() && !u.menu.drawn && u.menu.frame < u.frameNo {
 		u.menu = menuState{}
+	}
+	if !u.menuGhost.drawn && u.menuGhost.frame < u.frameNo {
+		u.menuGhost = menuGhost{}
 	}
 }
 
 // layoutMenuCatcher lays a window-wide catcher under an open menu: a press
 // outside the menu closes it and goes no further.
 func (u *UI) layoutMenuCatcher(gtx layout.Context) {
-	if u.menu.owner == nil {
+	if !u.menu.open() {
 		return
 	}
 	for {
@@ -259,7 +417,9 @@ type Dialog struct {
 	Danger      bool   // the confirm button is a Danger button and Cancel is the default
 	Body        func(gtx layout.Context) layout.Dimensions
 	OnConfirm   func()
-	NoCancel    bool // an information dialog: only the confirm button
+	NoCancel    bool    // an information dialog: only the confirm button
+	Width       unit.Dp // 0: an alert's 320 dp; wider for lists
+	NoIcon      bool    // no app mark (content dialogs)
 }
 
 type dialogState struct {
@@ -269,6 +429,9 @@ type dialogState struct {
 	panel      bool // the panel's pointer tag
 	focus      bool // focus the default button on the next frame
 	list       widget.List
+	f          fade   // scrim and panel opacity
+	sc         spring // panel scale
+	closing    bool   // a ghost fading out
 }
 
 // openDialog shows d; the screen under it takes no input until it closes.
@@ -289,10 +452,15 @@ func (u *UI) confirmDialog() {
 	}
 }
 
-// closeDialog cancels an open dialog.
+// closeDialog cancels an open dialog; it fades out taking no input.
 func (u *UI) closeDialog() bool {
 	if u.dlg.d == nil {
 		return false
+	}
+	if !u.reduceMotion() {
+		g := u.dlg
+		g.closing = true
+		u.dlgGhost = &g
 	}
 	u.dlg = dialogState{}
 	u.redraw()
@@ -303,6 +471,11 @@ func (u *UI) closeDialog() bool {
 func (u *UI) modal() bool { return u.dlg.d != nil }
 
 func (u *UI) layoutDialog(gtx layout.Context) {
+	if g := u.dlgGhost; g != nil {
+		if u.dlg.d != nil || !u.drawDialog(gtx, g) {
+			u.dlgGhost = nil
+		}
+	}
 	s := &u.dlg
 	d := s.d
 	if d == nil {
@@ -324,75 +497,150 @@ func (u *UI) layoutDialog(gtx layout.Context) {
 		}
 		u.focusTo(gtx, def)
 	}
-	paint.FillShape(gtx.Ops, colScrim, clip.Rect{Max: gtx.Constraints.Max}.Op())
-	s.scrim.layout(gtx, gtx.Constraints.Max)
-	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(440))
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		gtx.Constraints.Max.Y -= gtx.Dp(32)
-		m := op.Record(gtx.Ops)
-		dims := layout.UniformInset(gap6).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					l := u.text(tsTitle, colText, d.Title)
-					l.MaxLines = 2
+	u.drawDialog(gtx, s)
+}
+
+// drawDialog draws a dialog in the macOS alert layout: app mark, centred
+// title and text, then equal-width capsule buttons. It scales in with a
+// bounce over a fading scrim; a closing one (a ghost) fades out and takes
+// no input. It reports whether anything is still shown.
+func (u *UI) drawDialog(gtx layout.Context, s *dialogState) bool {
+	d := s.d
+	reduce := u.reduceMotion()
+	if !s.closing && !s.f.on {
+		s.f.set(true, gtx.Now)
+		s.sc.snap(0.94)
+		s.sc.set(1)
+	}
+	if s.closing && s.f.on {
+		s.f.set(false, gtx.Now)
+	}
+	dur := 160 * time.Millisecond
+	if s.closing {
+		dur = 120 * time.Millisecond
+	}
+	v := s.f.value(gtx, dur, reduce)
+	if s.closing && v <= 0 {
+		return false
+	}
+	scale := float32(1)
+	if !s.closing {
+		scale = s.sc.value(gtx, springBouncy, reduce)
+	}
+	if s.closing {
+		gtx = gtx.Disabled()
+	}
+	scrimA := pick[float32](curPalette.Dark, 0.35, 0.2)
+	paint.FillShape(gtx.Ops, color.NRGBA{A: uint8(255 * scrimA * v)}, clip.Rect{Max: gtx.Constraints.Max}.Op())
+	if !s.closing {
+		s.scrim.layout(gtx, gtx.Constraints.Max)
+	}
+	win := gtx.Constraints.Max
+	width := gtx.Dp(320)
+	if d.Width > 0 {
+		width = gtx.Dp(d.Width)
+	}
+	if win.X < gtx.Dp(400) {
+		width = gtx.Dp(260)
+	}
+	width = min(width, win.X-gtx.Dp(24))
+	gg := gtx
+	gg.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, win.Y-gtx.Dp(32))}
+	m := op.Record(gtx.Ops)
+	dims := layout.UniformInset(gap5).Layout(gg, func(gtx layout.Context) layout.Dimensions {
+		inner := gtx.Constraints.Max.X
+		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if d.NoIcon {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 48) })
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				l := u.text(tsTitle, colText, d.Title)
+				l.MaxLines, l.Alignment = 3, text.Middle
+				return l.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if d.Text == "" {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Top: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					l := u.text(TypeStyle{13, 18, tsBody.Weight}, colTextSecondary, d.Text)
+					l.MaxLines, l.Alignment = 8, text.Middle
 					return l.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if d.Text == "" {
-						return layout.Dimensions{}
-					}
-					return layout.Inset{Top: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						l := u.text(tsBody, colTextSecondary, d.Text)
-						l.MaxLines = 6
-						return l.Layout(gtx)
-					})
-				}),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					if d.Body == nil {
-						return layout.Dimensions{}
-					}
-					gtx.Constraints.Min.Y = 0
-					return layout.Inset{Top: gap4}.Layout(gtx, d.Body)
-				}),
-				layout.Rigid(layout.Spacer{Height: gap6}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								if d.NoCancel {
-									return layout.Dimensions{}
-								}
-								label := d.Cancel
-								if label == "" {
-									label = "Cancel"
-								}
-								return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									return u.button(gtx, &s.cancel, label, BtnOpts{Variant: Secondary})
-								})
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								v := Primary
-								if d.Danger {
-									v = Danger
-								}
-								return u.button(gtx, &s.ok, d.Confirm, BtnOpts{Variant: v})
-							}),
-						)
-					})
-				}),
-			)
-		})
-		c := m.Stop()
-		rect := image.Rectangle{Max: dims.Size}
-		paint.FillShape(gtx.Ops, colElevated, clip.UniformRRect(rect, gtx.Dp(rCard)).Op(gtx.Ops))
-		paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rCard)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
-		area := clip.Rect(rect).Push(gtx.Ops)
+				})
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if d.Body == nil {
+					return layout.Dimensions{}
+				}
+				gtx.Constraints.Min = image.Pt(inner, 0)
+				return layout.Inset{Top: gap4}.Layout(gtx, d.Body)
+			}),
+			layout.Rigid(layout.Spacer{Height: gap5}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.dialogButtons(gtx, s, inner)
+			}),
+		)
+	})
+	c := m.Stop()
+	at := image.Pt((win.X-dims.Size.X)/2, (win.Y-dims.Size.Y)/2)
+	off := op.Offset(at).Push(gtx.Ops)
+	ctr := f32.Pt(float32(dims.Size.X)/2, float32(dims.Size.Y)/2)
+	tr := op.Affine(f32.AffineId().Scale(ctr, f32.Pt(scale, scale))).Push(gtx.Ops)
+	opa := paint.PushOpacity(gtx.Ops, v)
+	u.shadow(gtx, dims.Size, rPanel, u.shadowLg())
+	u.panel(gtx, dims.Size, rPanel)
+	if s.closing {
+		pp := pointer.PassOp{}.Push(gtx.Ops)
+		c.Add(gtx.Ops)
+		pp.Pop()
+	} else {
+		area := clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops)
 		event.Op(gtx.Ops, &s.panel) // clicks on the panel don't reach the scrim
 		c.Add(gtx.Ops)
 		area.Pop()
-		return dims
-	})
+	}
+	opa.Pop()
+	tr.Pop()
+	off.Pop()
+	return true
+}
+
+// dialogButtons lays out Cancel and the confirm button at equal widths,
+// side by side (stacked when narrow), Cancel first.
+func (u *UI) dialogButtons(gtx layout.Context, s *dialogState, width int) layout.Dimensions {
+	d := s.d
+	v := Primary
+	if d.Danger {
+		v = Destructive
+	}
+	cancel := d.Cancel
+	if cancel == "" {
+		cancel = "Cancel"
+	}
+	ok := func(gtx layout.Context) layout.Dimensions {
+		return u.button(gtx, &s.ok, d.Confirm, BtnOpts{Variant: v, Wide: true})
+	}
+	cn := func(gtx layout.Context) layout.Dimensions {
+		return u.button(gtx, &s.cancel, cancel, BtnOpts{Variant: Secondary, Wide: true})
+	}
+	gtx.Constraints = layout.Exact(image.Pt(width, gtx.Constraints.Max.Y))
+	gtx.Constraints.Min.Y = 0
+	if d.NoCancel {
+		return ok(gtx)
+	}
+	if width < gtx.Dp(220) {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(ok),
+			layout.Rigid(layout.Spacer{Height: gap2}.Layout),
+			layout.Rigid(cn))
+	}
+	return layout.Flex{}.Layout(gtx,
+		layout.Flexed(1, cn),
+		layout.Rigid(layout.Spacer{Width: gap2}.Layout),
+		layout.Flexed(1, ok))
 }
 
 // SheetSide is where a sheet slides in from.
@@ -404,41 +652,90 @@ const (
 	SheetBottom
 )
 
-// sheet draws a panel sliding in from side over a scrim, while f is on (and
-// while it slides out). The caller closes it when scrim is clicked. The
-// panel swallows the pointer.
-func (u *UI) sheet(gtx layout.Context, side SheetSide, f *fade, scrim *tapArea, panelTag event.Tag, w layout.Widget) {
-	v := f.value(gtx, 200*time.Millisecond, u.reduceMotion())
+// sheetState is one sliding panel: whether it's wanted, its slide, its
+// scrim and panel tags, and where the keyboard focus came from.
+type sheetState struct {
+	on      bool
+	f       fade
+	scrim   tapArea
+	panel   bool      // the panel's pointer tag
+	opener  event.Tag // gets the focus back when it closes
+	focusIn bool      // move the focus into it at the next frame
+	wasOn   bool
+}
+
+// set shows or hides the sheet.
+func (s *sheetState) set(on bool, now time.Time) {
+	s.on = on
+	s.f.set(on, now)
+}
+
+// toggle shows or hides it; opener (may be nil) gets the focus back.
+func (s *sheetState) toggle(u *UI, opener event.Tag) {
+	if !s.on {
+		s.opener = opener
+	}
+	s.on = !s.on
+	u.redraw()
+}
+
+// sheet draws a panel sliding in from side over a scrim while st is on
+// (and while it slides out, taking no input then). The caller closes it
+// when its scrim is tapped. Opened from the keyboard, the focus moves to
+// firstTag; when it closes, the focus goes back to its opener.
+func (u *UI) sheet(gtx layout.Context, side SheetSide, st *sheetState, firstTag event.Tag, w layout.Widget) {
+	st.f.set(st.on, gtx.Now)
+	switch {
+	case st.on && !st.wasOn:
+		st.focusIn = u.kbd && firstTag != nil
+	case !st.on && st.wasOn:
+		if st.opener != nil && u.kbd {
+			u.refocus = st.opener
+		}
+		st.opener = nil
+	}
+	st.wasOn = st.on
+	v := st.f.value(gtx, 240*time.Millisecond, u.reduceMotion())
 	if v <= 0 {
 		return
 	}
-	paint.FillShape(gtx.Ops, colorAlpha(colScrim, uint8(float32(colScrim.A)*v)), clip.Rect{Max: gtx.Constraints.Max}.Op())
-	scrim.layout(gtx, gtx.Constraints.Max)
-	max := gtx.Constraints.Max
+	closing := !st.on
+	if closing {
+		gtx = gtx.Disabled()
+	}
+	paint.FillShape(gtx.Ops, colorAlpha(colScrim, uint8(float32(colScrim.A)*v*0.6)), clip.Rect{Max: gtx.Constraints.Max}.Op())
+	if !closing {
+		st.scrim.layout(gtx, gtx.Constraints.Max)
+	}
+	mx := gtx.Constraints.Max
 	var size image.Point
 	switch side {
 	case SheetBottom:
-		size = image.Pt(max.X, max.Y*6/10)
+		size = image.Pt(mx.X, mx.Y*6/10)
 	default:
-		size = image.Pt(min(gtx.Dp(320), max.X-gtx.Dp(48)), max.Y)
+		size = image.Pt(min(gtx.Dp(320), mx.X-gtx.Dp(48)), mx.Y)
 	}
 	pg := gtx
 	pg.Constraints = layout.Exact(size)
 	m := op.Record(gtx.Ops)
 	w(pg)
 	c := m.Stop()
+	if st.focusIn && !closing {
+		st.focusIn = false
+		u.focusTo(gtx, firstTag)
+	}
 	var at image.Point
 	switch side {
 	case SheetLeft:
 		at = image.Pt(int(float32(-size.X)*(1-v)), 0)
 	case SheetRight:
-		at = image.Pt(max.X-int(float32(size.X)*v), 0)
+		at = image.Pt(mx.X-int(float32(size.X)*v), 0)
 	case SheetBottom:
-		at = image.Pt(0, max.Y-int(float32(size.Y)*v))
+		at = image.Pt(0, mx.Y-int(float32(size.Y)*v))
 	}
 	off := op.Offset(at).Push(gtx.Ops)
 	rect := image.Rectangle{Max: size}
-	r := gtx.Dp(rCard)
+	r := gtx.Dp(rPanel)
 	var rr clip.RRect
 	switch side {
 	case SheetLeft:
@@ -448,11 +745,17 @@ func (u *UI) sheet(gtx layout.Context, side SheetSide, f *fade, scrim *tapArea, 
 	default:
 		rr = clip.RRect{Rect: rect, NW: r, NE: r}
 	}
-	paint.FillShape(gtx.Ops, colSidebar, rr.Op(gtx.Ops))
-	area := clip.Rect(rect).Push(gtx.Ops)
-	event.Op(gtx.Ops, panelTag)
-	c.Add(gtx.Ops)
-	area.Pop()
+	paint.FillShape(gtx.Ops, colElevated, rr.Op(gtx.Ops))
+	if closing {
+		pp := pointer.PassOp{}.Push(gtx.Ops)
+		c.Add(gtx.Ops)
+		pp.Pop()
+	} else {
+		area := clip.Rect(rect).Push(gtx.Ops)
+		event.Op(gtx.Ops, &st.panel)
+		c.Add(gtx.Ops)
+		area.Pop()
+	}
 	off.Pop()
 }
 
@@ -463,48 +766,65 @@ func (u *UI) toastErr(msg string) {
 	u.redraw()
 }
 
-// layoutToast draws the toast at the bottom centre, above the bottom bar.
+// layoutToast draws the toast: a HUD capsule at the bottom centre that
+// rises and fades in, and fades out at its end.
 func (u *UI) layoutToast(gtx layout.Context) {
 	if u.toast == "" || !u.d.Now().Before(u.toastUntil) {
 		u.toast, u.toastIsErr = "", false
+		u.toastFade = fade{}
 		return
 	}
-	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(u.toastUntil.Sub(u.d.Now()))})
-	bottom := gap6
-	if u.bottomBarShown {
-		bottom += 64
+	left := u.toastUntil.Sub(u.d.Now())
+	const out = 180 * time.Millisecond
+	if left > out {
+		u.toastFade.set(true, gtx.Now)
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left - out)})
+	} else {
+		u.toastFade.set(false, gtx.Now)
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
 	}
-	layout.S.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Bottom: bottom, Left: gap4, Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(560))
-			gtx.Constraints.Min.X = 0
-			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 10, Bottom: 10, Left: gap4, Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !u.toastIsErr {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
-							return icWarning.Layout(gtx, colError)
-						})
-					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						l := u.text(tsBody, colText, u.toast)
-						l.MaxLines, l.Alignment = 3, text.Start
-						return l.Layout(gtx)
-					}),
-				)
-			})
-			c := m.Stop()
-			rect := image.Rectangle{Max: dims.Size}
-			paint.FillShape(gtx.Ops, colControlPressed, clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
-			c.Add(gtx.Ops)
-			return dims
-		})
+	v := u.toastFade.value(gtx, out, u.reduceMotion())
+	if v <= 0 && left <= out {
+		return
+	}
+	bottom := gtx.Dp(gap6)
+	if u.bottomBarShown {
+		bottom += gtx.Dp(64)
+	}
+	g := gtx
+	g.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(560))
+	g.Constraints.Min = image.Point{}
+	m := op.Record(gtx.Ops)
+	dims := layout.Inset{Top: 10, Bottom: 10, Left: gap4, Right: gap5}.Layout(g, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				ic, c := icCheck, colAccentText
+				if u.toastIsErr {
+					ic, c = icWarning, colError
+				}
+				return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return u.icon(gtx, ic, 18, c, false)
+				})
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				l := u.text(tsBody, colText, u.toast)
+				l.MaxLines, l.Alignment = 3, text.Start
+				return l.Layout(gtx)
+			}),
+		)
 	})
+	c := m.Stop()
+	win := gtx.Constraints.Max
+	rise := int((1 - v) * float32(gtx.Dp(12)))
+	at := image.Pt((win.X-dims.Size.X)/2, win.Y-bottom-dims.Size.Y+rise)
+	off := op.Offset(at).Push(gtx.Ops)
+	opa := paint.PushOpacity(gtx.Ops, v)
+	r := unit.Dp(float32(min(dims.Size.Y/2, gtx.Dp(22))) / gtx.Metric.PxPerDp)
+	u.shadow(gtx, dims.Size, r, u.shadowMd())
+	u.panel(gtx, dims.Size, r)
+	c.Add(gtx.Ops)
+	opa.Pop()
+	off.Pop()
 }
 
 // tapArea takes clicks on an area without being focusable (scrims).

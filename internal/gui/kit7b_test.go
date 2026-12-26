@@ -324,9 +324,13 @@ func TestButton_CapsuleHeights(t *testing.T) {
 	var s, r, l widget.Clickable
 	u, _ := kitUI(t, func(u *UI, gtx layout.Context) {
 		gtx.Constraints.Max.X = 180 // wide buttons: the probe column misses the label
-		at(gtx, 20, 10, func(gtx layout.Context) layout.Dimensions { return u.button(gtx, &s, "Small", BtnOpts{Small: true, Wide: true}) })
+		at(gtx, 20, 10, func(gtx layout.Context) layout.Dimensions {
+			return u.button(gtx, &s, "Small", BtnOpts{Small: true, Wide: true})
+		})
 		at(gtx, 20, 60, func(gtx layout.Context) layout.Dimensions { return u.button(gtx, &r, "Regular", BtnOpts{Wide: true}) })
-		at(gtx, 20, 110, func(gtx layout.Context) layout.Dimensions { return u.button(gtx, &l, "Large", BtnOpts{Large: true, Wide: true}) })
+		at(gtx, 20, 110, func(gtx layout.Context) layout.Dimensions {
+			return u.button(gtx, &l, "Large", BtnOpts{Large: true, Wide: true})
+		})
 	})
 	p := newPix(t, 220, 170)
 	var x routed

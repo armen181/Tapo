@@ -95,7 +95,7 @@ func TestScreens_Sidebar(t *testing.T) {
 	cur.frame, cur.status = testPicture(1280, 720, color.RGBA{60, 160, 220, 255}), video.Status{State: video.Playing}
 	shoot(t, u, 1920, 1000, "camera-list-1920")
 	u.cam.listOpen = true
-	u.cam.listFade = fade{on: true}
+	u.cam.listSheet = sheetState{on: true, wasOn: true, f: fade{on: true}}
 	shoot(t, u, 400, 700, "camera-drawer-400")
 }
 

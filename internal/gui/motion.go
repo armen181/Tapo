@@ -105,7 +105,10 @@ type widgetAnim struct {
 	Press spring // the press scale
 	Focus fade   // the focus ring settling in
 	Pos   spring // a position (switch knob, tick)
-	seen  int    // the frame it was last used
+
+	origin    image.Point // where the control is in the window (from the pointer)
+	hasOrigin bool
+	seen      int // the frame it was last used
 }
 
 // anim gives a control's motion state (made on first use).

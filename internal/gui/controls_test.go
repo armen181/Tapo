@@ -120,7 +120,7 @@ func TestScreens_ControlsTab(t *testing.T) {
 	u.Drain()
 	f.frame, f.status = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}
 	u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab = true, true, tabControls
-	u.cam.panelFade = fade{on: true}
+	u.cam.panelSheet = sheetState{on: true, wasOn: true, f: fade{on: true}}
 	shoot(t, u, 1280, 800, "camera-controls")
 	shoot(t, u, 400, 700, "camera-controls-400")
 	u.askRestart()

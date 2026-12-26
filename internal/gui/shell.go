@@ -256,7 +256,7 @@ var shortcuts = []shortcut{
 
 // openShortcuts shows the keyboard shortcut sheet.
 func (u *UI) openShortcuts() {
-	u.openDialog(Dialog{Title: "Keyboard shortcuts", Confirm: "Close", NoCancel: true, Body: u.shortcutList})
+	u.openDialog(Dialog{Title: "Keyboard shortcuts", Confirm: "Close", NoCancel: true, Body: u.shortcutList, Width: 560, NoIcon: true})
 }
 
 func (u *UI) shortcutList(gtx layout.Context) layout.Dimensions {
@@ -311,7 +311,7 @@ func (u *UI) updateTitle() {
 // singleKeysOn reports whether single-key shortcuts may act now: not
 // turned off, nothing typed into, no dialog or menu open.
 func (u *UI) singleKeysOn() bool {
-	return !u.d.Settings.NoSingleKeys && !u.typing && !u.modal() && u.menu.owner == nil
+	return !u.d.Settings.NoSingleKeys && !u.typing && !u.modal() && !u.menu.open()
 }
 
 // shellKeys are the shortcuts that work on every signed-in screen.

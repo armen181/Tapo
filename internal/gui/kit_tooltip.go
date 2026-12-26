@@ -31,6 +31,7 @@ type tipState struct {
 // tooltip shows tip for b after 500 ms of hover, or at once when b has the
 // keyboard focus; it stays while the pointer is over b or the tip.
 func (u *UI) tooltip(gtx layout.Context, b *widget.Clickable, tip string, side TipSide, size image.Point) {
+	u.trackOrigin(gtx, b, size)
 	t := &u.tip
 	if t.owner == b {
 		for {
@@ -65,9 +66,9 @@ func (u *UI) tooltip(gtx layout.Context, b *widget.Clickable, tip string, side T
 	t.fade.set(true, gtx.Now)
 	alpha := t.fade.value(gtx, 150*time.Millisecond, u.reduceMotion())
 	m := op.Record(gtx.Ops)
-	lbl := u.text(tsCaption, colorAlpha(colText, uint8(255*alpha)), tip)
+	lbl := u.text(tsCaption, colText, tip)
 	lm := op.Record(gtx.Ops)
-	ld := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, lbl.Layout)
+	ld := layout.Inset{Top: 5, Bottom: 5, Left: 9, Right: 9}.Layout(gtx, lbl.Layout)
 	lc := lm.Stop()
 	gap := gtx.Dp(6)
 	var at image.Point
@@ -81,11 +82,33 @@ func (u *UI) tooltip(gtx layout.Context, b *widget.Clickable, tip string, side T
 	default:
 		at = image.Pt((size.X-ld.Size.X)/2, size.Y+gap)
 	}
+	// Keep it in the window (where the button is, is known from the
+	// pointer once it has been over it).
+	if wa := u.anim(b); wa.hasOrigin {
+		mg := gtx.Dp(8)
+		wp := wa.origin.Add(at)
+		win := u.winSize
+		if wp.X+ld.Size.X > win.X-mg {
+			at.X -= wp.X + ld.Size.X - (win.X - mg)
+		}
+		if wp.X < mg {
+			at.X += mg - wp.X
+		}
+		if wp.Y+ld.Size.Y > win.Y-mg {
+			at.Y = -ld.Size.Y - gap
+		}
+		if wa.origin.Y+at.Y < mg {
+			at.Y = size.Y + gap
+		}
+	}
 	off := op.Offset(at).Push(gtx.Ops)
+	opa := paint.PushOpacity(gtx.Ops, alpha)
 	rect := image.Rectangle{Max: ld.Size}
-	paint.FillShape(gtx.Ops, colorAlpha(colControlPressed, uint8(250*alpha)), clip.UniformRRect(rect, gtx.Dp(rControl)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, colorAlpha(colSeparator, uint8(255*alpha)), clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rControl)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+	u.shadow(gtx, ld.Size, 6, u.shadowSm())
+	paint.FillShape(gtx.Ops, colElevated, clip.UniformRRect(rect, gtx.Dp(6)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(6)).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
 	lc.Add(gtx.Ops)
+	opa.Pop()
 	area := clip.Rect(rect).Push(gtx.Ops)
 	event.Op(gtx.Ops, &t.hoverTag)
 	area.Pop()
@@ -101,4 +124,23 @@ func (u *UI) dismissTip() bool {
 	u.tip.dismissed, u.tip.shown, u.tip.wasShown = u.tip.owner, false, false
 	u.redraw()
 	return true
+}
+
+// trackOrigin learns where a control is in the window from the pointer
+// passing over it (Gio doesn't say where a widget is drawn): the window
+// position of the pointer minus its position in the control.
+func (u *UI) trackOrigin(gtx layout.Context, tag any, size image.Point) {
+	wa := u.anim(tag)
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: wa, Kinds: pointer.Move | pointer.Enter | pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok {
+			wa.origin, wa.hasOrigin = u.lastPtr.Sub(e.Position.Round()), true
+		}
+	}
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, wa)
 }

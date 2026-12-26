@@ -59,7 +59,7 @@ func TestScreens_InfoMedium(t *testing.T) {
 	u.OpenCamera(a.cams[0].DeviceID)
 	f.frame, f.status, f.fps = testPicture(1280, 720, color.RGBA{40, 140, 200, 255}), video.Status{State: video.Playing}, 15
 	u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab = true, true, tabInfo
-	u.cam.panelFade = fade{on: true}
+	u.cam.panelSheet = sheetState{on: true, wasOn: true, f: fade{on: true}}
 	shoot(t, u, 800, 600, "camera-sheet-800")
 }
 

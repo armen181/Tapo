@@ -106,7 +106,7 @@ func TestScreens_Overlay(t *testing.T) {
 	shoot(t, u, 1280, 800, "camera-overlay-hidden")
 	u.cam.lastMove = time.Now()
 	u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab = true, true, tabInfo
-	u.cam.panelFade = fade{on: true}
+	u.cam.panelSheet = sheetState{on: true, wasOn: true, f: fade{on: true}}
 	shoot(t, u, 1280, 800, "camera-info")
 	shoot(t, u, 400, 700, "camera-info-400")
 	u.cam.panelOpen = false

@@ -65,7 +65,7 @@ func TestInfoSheet_AbsorbsClicks(t *testing.T) {
 	u.OpenCamera(a.cams[0].DeviceID)
 	f.frame, f.status = testPicture(1280, 720, colorRGBA(40, 140, 200)), video.Status{State: video.Playing}
 	u.cam.panelInit, u.cam.panelOpen, u.cam.panelTab = true, true, tabInfo
-	u.cam.panelFade = fade{on: true}
+	u.cam.panelSheet = sheetState{on: true, wasOn: true, f: fade{on: true}}
 	var x routed
 	x.frame(u, 400, 700)
 	p := f32.Pt(200, 690) // inside the bottom sheet, over the video

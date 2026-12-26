@@ -21,7 +21,7 @@ const camListWidth unit.Dp = 240
 // released and the new one starts at its saved quality.
 func (u *UI) switchCamera(id string) {
 	u.cam.listOpen = false
-	u.cam.listFade.set(false, u.d.Now())
+	u.cam.listSheet.set(false, u.d.Now())
 	if id == u.cameraID || u.screen != ScreenCamera {
 		return
 	}

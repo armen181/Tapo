@@ -371,12 +371,18 @@ func (u *UI) beginInput(gtx layout.Context) {
 		u.focusTo(gtx, u.refocus)
 		u.refocus = nil
 	}
+	u.menuGhost.drawn = false
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &u.ptrTag, Kinds: pointer.Press})
+		ev, ok := gtx.Event(pointer.Filter{Target: &u.ptrTag, Kinds: pointer.Press | pointer.Move | pointer.Drag})
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Press {
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		u.lastPtr = e.Position.Round()
+		if e.Kind == pointer.Press {
 			u.kbd, u.pressedThisFrame = false, true
 		}
 	}
