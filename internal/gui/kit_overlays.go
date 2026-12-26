@@ -808,6 +808,7 @@ func (u *UI) layoutToast(gtx layout.Context) {
 	if u.toast == "" || !u.d.Now().Before(u.toastUntil) {
 		u.toast, u.toastIsErr = "", false
 		u.toastFade = fade{}
+		u.toastRect = image.Rectangle{}
 		return
 	}
 	left := u.toastUntil.Sub(u.d.Now())
@@ -823,7 +824,7 @@ func (u *UI) layoutToast(gtx layout.Context) {
 	if v <= 0 && left <= out {
 		return
 	}
-	bottom := gtx.Dp(gap6)
+	bottom := max(gtx.Dp(gap6), u.toastLift)
 	g := gtx
 	g.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(560))
 	g.Constraints.Min = image.Point{}
@@ -850,6 +851,7 @@ func (u *UI) layoutToast(gtx layout.Context) {
 	win := gtx.Constraints.Max
 	rise := int((1 - v) * float32(gtx.Dp(12)))
 	at := image.Pt((win.X-dims.Size.X)/2, win.Y-bottom-dims.Size.Y+rise)
+	u.toastRect = image.Rectangle{Min: at, Max: at.Add(dims.Size)}
 	off := op.Offset(at).Push(gtx.Ops)
 	opa := paint.PushOpacity(gtx.Ops, v)
 	r := unit.Dp(float32(min(dims.Size.Y/2, gtx.Dp(22))) / gtx.Metric.PxPerDp)

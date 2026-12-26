@@ -167,13 +167,15 @@ func TestNoPicture_SnapshotDisabled(t *testing.T) {
 	f.mu.Lock()
 	f.frame, f.status = testPicture(1280, 720, colorRGBA(40, 140, 200)), video.Status{State: video.Playing}
 	f.mu.Unlock()
+	u.pointerMoved() // playing: the controls show after a move
 	x.frame(u, 1280, 800)
+	b, _ = boundsOf(x, "Snapshot (S)") // the capsule moved into the picture (thin bars)
 	x.click(f32.Pt(float32(b.Min.X+b.Dx()/2), float32(b.Min.Y+b.Dy()/2)))
 	x.frame(u, 1280, 800)
 	u.Drain()
 	x.frame(u, 1280, 800)
-	if !strings.Contains(u.toast, "Snapshot saved") {
-		t.Fatalf("toast %q after a snapshot with a picture", u.toast)
+	if !u.snap.on {
+		t.Fatalf("no snapshot card after a snapshot with a picture (toast %q)", u.toast)
 	}
 }
 

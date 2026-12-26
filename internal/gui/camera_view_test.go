@@ -174,8 +174,9 @@ func TestShortcuts_CameraKeys(t *testing.T) {
 		t.Fatal("M didn't start listening")
 	}
 	press("S")
-	if !strings.Contains(u.toast, "Snapshot") {
-		t.Fatalf("S: toast %q", u.toast)
+	u.Drain()
+	if !u.snap.on && !strings.Contains(u.toast, "Snapshot") { // stage 7c: the snapshot card
+		t.Fatalf("S: no snapshot card (toast %q)", u.toast)
 	}
 	press("I")
 	if !u.cam.panelOpen {

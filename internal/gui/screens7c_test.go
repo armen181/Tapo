@@ -29,5 +29,15 @@ func TestScreens_Stage7c(t *testing.T) {
 		u.OpenCamera(a.cams[1].DeviceID)
 		frame(u, 1280, 800)
 		shoot(t, u, 1280, 800, "7c-failed-camera-"+look)
+
+		h := feeds.feed(a.cams[2].DeviceID)
+		h.frame, h.status = testPicture(1280, 720, color.RGBA{60, 160, 220, 255}), video.Status{State: video.Playing}
+		u.OpenCamera(a.cams[2].DeviceID)
+		u.d.OpenFolder = func(string) error { return nil }
+		u.pointerMoved()
+		frame(u, 1280, 800)
+		u.showSnapCard(h.frame, "/home/me/Pictures/Tapo/avto-20261226-101500.png")
+		frame(u, 1280, 800)
+		shoot(t, u, 1280, 800, "7c-snapshot-card-"+look)
 	}
 }

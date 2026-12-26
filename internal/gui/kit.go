@@ -383,6 +383,7 @@ func (u *UI) beginInput(gtx layout.Context) {
 	}
 	u.menuGhost.drawn = false
 	u.signin.looped = false
+	u.toastLift = 0 // the camera view and event player set it again
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &u.ptrTag, Kinds: pointer.Press | pointer.Move | pointer.Drag})
 		if !ok {

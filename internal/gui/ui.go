@@ -76,6 +76,7 @@ type Deps struct {
 	FFmpegPath    func() string                                  // where FFmpeg was found; may be nil
 	Version       string                                         // the app's version ("" for a development build)
 	Appearance    func(context.Context) appearance.Info          // reads the system's light/dark and accent; may be nil
+	OpenFolder    func(path string) error                        // shows a file in the system file manager; may be nil
 }
 
 // Refresher refreshes stale camera pictures in the background
@@ -177,6 +178,9 @@ type UI struct {
 	lastPtr   image.Point                   // the pointer in window coordinates, last seen
 	lastPress image.Point                   // where the last press was, in window coordinates
 	scrolls   map[*widget.List]*scrollState // overlay scrollbars, by list
+	toastRect image.Rectangle               // the toast, in the window, last frame (tests)
+	toastLift int                           // extra room under the toast this frame (camera controls)
+	snap      snapCard                      // the snapshot card
 	winSize   image.Point                   // the window, in pixels
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen

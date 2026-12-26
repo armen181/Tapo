@@ -314,6 +314,9 @@ func (u *UI) layoutTransport(gtx layout.Context, c Clip, state video.ClipState, 
 	w := min(size.X-gtx.Dp(24), gtx.Dp(560))
 	h := gtx.Dp(40)
 	at := image.Pt((size.X-w)/2, size.Y-h-gtx.Dp(12))
+	if !u.ev.videoWin.Empty() { // toasts keep clear of the transport
+		u.toastLift = u.winSize.Y - (u.ev.videoWin.Min.Y + at.Y) + gtx.Dp(gap3)
+	}
 	off := op.Offset(at).Push(gtx.Ops)
 	defer off.Pop()
 	u.videoGlass(gtx, &u.ev.glass, pic.Sub(at), image.Rectangle{Max: image.Pt(w, h)}, unit.Dp(float32(h)/2/gtx.Metric.PxPerDp))

@@ -189,9 +189,23 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 	}
 	plain := IconOpts{OnVideo: true, Plain: true}
 	d, _ := u.device(u.cameraID)
+	// The capsules sit in the letterbox bars when they fit there, else
+	// inside the picture: never half on each (spec "Stage 7c: Fixes").
+	topY := func(h int) int {
+		if bar := video.Min.Y; bar > 0 && !capsuleInBar(bar, h, mg) {
+			return video.Min.Y + mg
+		}
+		return mg
+	}
+	bottomY := func(h int) int {
+		if bar := size.Y - video.Max.Y; bar > 0 && !capsuleInBar(bar, h, mg) {
+			return video.Max.Y - mg - h
+		}
+		return size.Y - mg - h
+	}
 
 	// Top left: Back · name · status.
-	u.videoGroup(gtx, &c.glass, video, func(sz image.Point) image.Point { return image.Pt(mg, mg-drift) },
+	c.capTop = u.videoGroup(gtx, &c.glass, video, func(sz image.Point) image.Point { return image.Pt(mg, topY(sz.Y)-drift) },
 		func(gtx layout.Context) layout.Dimensions {
 			return u.iconBtn(gtx, &c.back, icBack, "Back", plain)
 		},
@@ -214,7 +228,7 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 		})
 
 	// Top right: Cameras (when the sidebar is hidden) · Inspector.
-	u.videoGroup(gtx, &c.glass, video, func(sz image.Point) image.Point { return image.Pt(size.X-mg-sz.X, mg-drift) },
+	u.videoGroup(gtx, &c.glass, video, func(sz image.Point) image.Point { return image.Pt(size.X-mg-sz.X, topY(sz.Y)-drift) },
 		func(gtx layout.Context) layout.Dimensions {
 			tip := "Cameras"
 			if u.sidebarDocked() {
@@ -237,7 +251,7 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 	above := plain
 	above.Side = TipAbove
 	bar := u.videoGroup(gtx, &c.glass, video, func(sz image.Point) image.Point {
-		return image.Pt((size.X-sz.X)/2, size.Y-mg-sz.Y+drift)
+		return image.Pt((size.X-sz.X)/2, bottomY(sz.Y)+drift)
 	},
 		func(gtx layout.Context) layout.Dimensions {
 			sel := 0
@@ -300,6 +314,7 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 			return u.iconBtn(gtx, &c.full, fullIcon, fullTip, above)
 		},
 	)
+	c.capBar = bar
 	if u.ptzVisible() && c.pad { // after the bars: Tab follows the visual order
 		u.layoutPTZ(gtx, video, image.Pt(size.X-mg, bar.Min.Y-mg))
 	}
@@ -361,6 +376,10 @@ func (u *UI) camAvailability() (video.Availability, time.Time) {
 	}
 	return u.d.Feeds.Get(d, relay.QualitySD).Availability()
 }
+
+// capsuleInBar reports whether a capsule h tall fits in a letterbox bar
+// with its margins.
+func capsuleInBar(bar, h, margin int) bool { return bar >= h+2*margin }
 
 // camLive reports a live picture in the camera view (something to save).
 func (u *UI) camLive() bool {

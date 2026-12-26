@@ -25,6 +25,10 @@ import (
 type cameraView struct {
 	back, snap, full widget.Clickable
 	tryNow           widget.Clickable // Try now on a failed or offline camera
+	picRect          image.Rectangle  // the picture in the video area, last frame
+	capTop, capBar   image.Rectangle  // the top-left and bottom capsules, last frame
+	flashPending     bool             // a snapshot was taken: flash at the next frame
+	flashAt          time.Time
 	qualitySeg       Segmented
 	video            imgCache
 
@@ -417,6 +421,12 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 		widget.Image{Src: c.video.get(img), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
 		opa.Pop()
 	}
+	picRect := image.Rectangle{Max: size}
+	if img != nil {
+		picRect = containRect(img.Bounds().Size(), size)
+	}
+	c.picRect = picRect
+	u.layoutFlash(gtx, picRect)
 	st := u.camFeed.Status()
 	av, since := u.camAvailability()
 	poster := img != nil || c.prevOK
@@ -437,6 +447,11 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	c.ovFade.set(visible, gtx.Now)
 	v := c.ovFade.value(gtx, 180*time.Millisecond, u.reduceMotion())
 	c.ovV = v
+	// The toast keeps clear of the bottom capsule (where it is, or was).
+	if !c.capBar.Empty() {
+		u.toastLift = u.winSize.Y - (c.videoRect.Min.Y + c.capBar.Min.Y) + gtx.Dp(gap3)
+	}
+	defer u.layoutSnapCard(gtx, size)
 	if v <= 0 {
 		c.ovDrift = 0
 		pointer.CursorNone.Add(gtx.Ops)
@@ -444,10 +459,6 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	}
 	if visible && img != nil && !u.d.Settings.ReduceTransparency {
 		c.glass.update(img, gtx.Now)
-	}
-	picRect := image.Rectangle{Max: size}
-	if img != nil {
-		picRect = containRect(img.Bounds().Size(), size)
 	}
 	g := gtx
 	if !visible {

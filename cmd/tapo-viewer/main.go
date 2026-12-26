@@ -80,6 +80,7 @@ func main() {
 		},
 		CanNotify:  notifier.Available,
 		FFmpegPath: feeds.FFmpegPath,
+		OpenFolder: openFolder,
 		Version:    version(),
 		Appearance: appearance.Detect,
 		NewClip: func(e tapo.Event) gui.Clip {
@@ -124,6 +125,7 @@ func main() {
 // pauses while the window isn't drawn).
 var (
 	_ interface{ ClearThumbs() }          = feedsAdapter{}
+	_ interface{ RetryNow() }             = (*video.Feed)(nil) // Try now
 	_ interface{ SetActive(func() bool) } = (*video.Refresher)(nil)
 )
 
