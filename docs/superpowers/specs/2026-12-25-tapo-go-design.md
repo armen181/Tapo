@@ -37,6 +37,13 @@ and an audit of today's GUI. The user opted out of design questions ("lets
 implement stage 7 as it is, i will ask fixes if needed"), so every choice in
 the "Stage 7" section is the builder's call. Marked *(rev 5)*.
 
+**Revision 6 (2026-12-26):** after stage 7, the user asked to continue the
+redesign ("do deep investigation, analyze all, every small detail … make it
+modern, with animations … kind of mac application style") without new
+questions, as for stage 7. The "Stage 7b" section is the builder's design,
+from an audit of stage 7's screens. It reverses two stage 7 non-goals: a
+light theme and a new icon set. Marked *(rev 6)*.
+
 Source of truth for protocol behaviour: the Flutter app in `~/tapo_cam_viewer`
 (`lib/src/api/*`, `lib/src/players/relay_stream_proxy.dart`,
 `lib/src/crypto/tapo_crypto.dart`). This doc records what to carry over, what
@@ -701,6 +708,372 @@ user's account checks Live, Camera (Padest) and Events.
 Exact component APIs and file layout; icon choices within the Material set;
 copy wording beyond what is fixed above; animation helper design.
 
+## Stage 7b: Mac-style look and motion *(rev 6)*
+
+**Intent.** Stage 7 gave the app one design system and one navigation model,
+but it still looks like an Android app on a desktop: Material filled icons, a
+navigation rail and a phone-style bottom bar, underline tabs, flat
+blue-black surfaces, a teal accent on every control, and no motion at all
+(things appear and vanish in one frame). The user asked to continue the
+redesign: "do deep investigation, analyse all, every small detail, think how
+it would be better, make it modern, with animations, that user will like
+use it, kind of mac application style". Success: the app feels like a
+current macOS app (macOS 26 style: floating glass sidebar, toolbar
+capsules, soft depth, spring motion) on all three systems. Every stage 1–7
+feature, shortcut and setting is still there, and nothing gets slower.
+
+**Audit of stage 7 (what this stage fixes, from screenshots at 400–1920 dp).**
+- *Identity:* rail + bottom bar + Material icons read as Android. The teal
+  accent fills every selected control (segmented thumbs, switches, chips,
+  rail pill), so nothing stands out. Surfaces are blue-black and flat, with
+  no depth between sidebar, content and popovers.
+- *Hierarchy:* the 28 sp page titles ("Live", "Settings") are phone-style
+  large titles. The toolbar controls sit at different heights from the
+  title. Section headers and body text are close in size and weight.
+- *Small defects:*
+  - The Settings volume slider's inactive track is invisible on its card.
+  - "Updated just now" on a bright tile picture is hard to read.
+  - The "Stay signed in" label sits 5 px above its checkbox's centre.
+  - At 400 dp the Live header truncates to "10 cameras · 10 o…".
+  - The recent-events strip cuts its last card with no edge fade.
+  - Online tiles show no status, only offline ones do.
+  - The camera view's top-right glyphs (list, "view day") don't say what
+    they do.
+  - The grid's per-cell header strips take 40 dp from every cell's video.
+- *Structure:* cameras are picked in three places (tiles, the camera-view
+  list drawer, grid menus). Settings is one long column at any width.
+  Overlays, sheets and menus pop with no transition; tooltips can leave the
+  window (stage 7 deferred minors).
+- *Missing desktop conventions:* no right-click menus, no search, no
+  appearance choice (light/dark, accent), no hover feedback beyond colour.
+
+**Goals.** One mac-style look on Windows, macOS and Linux:
+- Light, Dark and System appearance, plus accent colours.
+- Own thin-line icons.
+- A floating glass sidebar that also lists the cameras, and a unified
+  toolbar per screen.
+- Glass controls over video that blur the live picture behind them.
+- A motion system (springs and fades) used by every interactive element.
+- Right-click menus and camera search.
+- A Preferences panel in place of the long Settings page.
+- All stage 7 accessibility kept (keyboard, focus, contrast AA in both
+  appearances, text size, Reduce motion), plus Reduce transparency.
+
+**Non-goals.**
+- A custom window title bar. The native frame stays: Gio's undecorated
+  windows lose OS snapping on Windows and resizing behaviour on Linux.
+- A separate Settings window. Gio supports more windows, but shared state
+  across window goroutines is a new class of bugs; a floating panel looks
+  the same.
+- Real blur behind non-video surfaces. Gio cannot read back the frame, so
+  sidebar, menus and dialogs use tinted solid "glass".
+- Bundling a font: SF Pro and Inter are OTF or variable-only, Gio draws
+  nothing for CFF2, and bundling needs a download nobody approved.
+- New camera features (stage 6). A screen-reader bridge (Gio has none).
+
+**Anti-goals.**
+- An animation that delays input: every transition is interruptible, and a
+  click during one acts on the target state.
+- Redraws while idle: once settled, nothing requests a frame. Only the
+  spinner, the live-dot pulse and the sign-in background loop, and never
+  while video plays.
+- Lost features, shortcuts or settings.
+- Text below WCAG AA in either appearance.
+- A camera view whose video is smaller than stage 7's at the same window size.
+- Colour as the only signal of a state.
+
+**Approaches.**
+1. *Re-skin stage 7*: new tokens, icons and fades on today's layout. Cheap,
+   but the rail, bottom bar and three camera pickers stay, and it does not
+   read as a mac app.
+2. *Design system v2 + mac shell + motion engine on stage 7's structure*:
+   - new palette and appearance;
+   - an icon set, materials (glass, shadows) and springs;
+   - the kit restyled on them;
+   - shell and screens re-laid, reusing all non-visual state and every
+     tested behaviour.
+
+   **Picked:** it changes what the user sees and touches, and keeps the
+   logic stage 7's 14 test packages pin down.
+3. *Another toolkit with native widgets* (Fyne, a web view, per-OS
+   AppKit/WinUI). Ruled out: the user requires a native Go app without a
+   browser, and per-OS widgets triple the GUI code.
+
+### Design language
+
+**Appearance.** Settings → Appearance: *System* (default), *Light*, *Dark*.
+System follows the OS:
+- *Linux:* the XDG portal `org.freedesktop.appearance color-scheme`
+  (1 = dark, 2 = light), through `busctl` or else `gdbus`; else dark.
+- *macOS:* `defaults read -g AppleInterfaceStyle`.
+- *Windows:* registry `AppsUseLightTheme`, read with `x/sys/windows/registry`
+  (no console window).
+
+The OS is re-read every 15 s in the background. The video area stays black
+in both appearances.
+
+**Accent.** *System* (default; the OS accent where it reports one: the
+portal `accent-color`, macOS `AppleAccentColor`, Windows DWM `AccentColor`;
+else Blue), or one of Blue `#0A84FF`, Purple `#BF5AF2`, Pink `#FF375F`,
+Red `#FF453A`, Orange `#FF9F0A`, Yellow `#FFD60A`, Green `#32D74B`, Teal
+`#2CC5B5` (stage 7's), Graphite `#8E8E93`. Each accent gives three derived
+colours, computed and contrast-tested for both appearances:
+- `accentFill`: buttons, selected rows. Its text is white, or black when
+  white needs the fill darkened by more than 25 %. Text on the fill
+  ≥ 4.5:1.
+- `accentText`: links, icons, tinted labels; ≥ 4.5:1 on every surface.
+- `focus`: `accentText` at 75 %, a 3 dp ring outside the control.
+
+**Palettes.** Status colours keep an icon or word beside them.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `bg` | `#161618` | `#F2F2F5` | window |
+| `sidebar` | `#232326` | `#E6E6EB` | sidebar glass (solid) |
+| `surface` | `#1F1F22` | `#FFFFFF` | tiles, groups, cards |
+| `elevated` | `#2A2A2D` | `#FFFFFF` | menus, dialogs, inspector, popovers |
+| `control` | `#313135` | `#E4E4E9` | button/field/segment fill |
+| `controlHover` | `#3A3A3F` | `#DADADF` | hover |
+| `controlPressed` | `#45454A` | `#CFCFD5` | pressed |
+| `separator` | `#323236` | `#DCDCE1` | hairlines |
+| `controlEdge` | `#7C7C84` | `#8A8A92` | field/switch/checkbox edges (≥ 3:1) |
+| `text` | `#F5F5F7` | `#1D1D1F` | primary text |
+| `textSecondary` | `#A1A1A8` | `#636368` | secondary (≥ 4.5:1 on bg, sidebar, surface, elevated) |
+| `textTertiary` | `#6C6C72` | `#A1A1A6` | disabled only |
+| `live` | `#30D158` | `#1F9D45` | Live, online |
+| `warn` | `#FFD60A` | `#B58A00` | Connecting |
+| `error` | `#FF6961` | `#D70015` | errors |
+| `offline` | `#8E8E93` | `#6E6E73` | Offline |
+| `person` | `#FF9F0A` | `#C46A00` | person events |
+| `motion` | `#64D2FF` | `#0071A4` | motion events |
+
+On video (both appearances): glass tint `#1C1C1E` at 55 %, text white,
+hairline white 14 %.
+
+**Type.** Typeface list unchanged (Segoe UI, Helvetica Neue, Noto Sans,
+Go). Mac-style scale:
+
+| Style | Size/line, weight | Use |
+|---|---|---|
+| `largeTitle` | 26/32 bold | sign-in, empty states |
+| `title` | 17/22 semibold | toolbar titles, dialog titles |
+| `headline` | 15/20 semibold | section headers |
+| `body` | 14/20 regular | text, rows |
+| `callout` | 13/18 medium | buttons, segments, sidebar rows |
+| `caption` | 12/16 regular | subtitles, metadata |
+| `small` | 11/14 semibold | badges, sidebar section headers |
+
+**Shape and metrics.** 4 dp grid. Radii:
+- capsule (height/2) for buttons, segmented controls and toolbar groups;
+- 10 for fields and inset rows;
+- 12 for groups and tiles;
+- 16 for floating panels (sidebar, inspector, popovers, dialogs). A panel
+  inset 8 dp from the window edge has a 16 dp radius, concentric with its
+  content's 8 dp.
+
+Control heights: 28 small, 32 regular, 40 large (sign-in), all with a
+≥ 32 dp hit area (small ones grow the hit area, not the look). Sidebar
+rows 32. Toolbar 52. Content padding 20.
+
+**Materials.**
+- *Glass (app):* the panel colour at 92 % (100 % with Reduce transparency),
+  a 1 dp top-lit hairline (white 8 % dark / black 6 % light), a soft
+  shadow.
+- *Glass (over video):* the live picture under the control, blurred:
+  1. downscale the current frame to ~1/16;
+  2. box-blur it twice;
+  3. draw it with linear filtering, aligned to the video and clipped to the
+     control;
+  4. tint `#1C1C1E` 55 %.
+
+  The blur is refreshed at most 4 times a second, and at no cost when the
+  controls are hidden. With Reduce transparency it is a solid
+  `#1C1C1E` 85 %.
+- *Shadows:* a 9-slice of a pre-blurred rounded rectangle, cached per size.
+  `shadowSm` (y 1, blur 3), `shadowMd` (y 4, blur 12) and `shadowLg`
+  (y 12, blur 32); alpha 0.18 / 0.28 / 0.36 dark, 0.08 / 0.12 / 0.18
+  light.
+
+**Icons.** An own set of ~45 thin-line icons in the SF Symbols manner,
+drawn in code as paths on a 24-unit grid: 1.6 units stroke, round ends,
+filled variants for selected states. They replace every Material icon; no
+download.
+
+### Motion
+
+**Engine.** Two primitives, both driven by the frame clock:
+- *Springs* (SwiftUI-style response/damping), interruptible: a new target
+  keeps the current velocity.
+  - snappy: response 0.25 s, damping 1;
+  - smooth: 0.4 s, 1;
+  - bouncy: 0.35 s, 0.75.
+- *Tweens* with ease-out-cubic for fades: 120 ms hover, 180 ms appear,
+  120 ms disappear.
+
+A value requests a frame only while it moves. Reduce motion makes every
+transition instant (no slides, scales or fades). The spinner becomes a
+still glyph, and the pulses and the sign-in background stop.
+
+**Where motion is used.**
+- *Hover:* hover fills fade (buttons, rows, tiles, segments, menu items).
+  Press scales a control to 0.97 with snappy.
+- *Selection:* selection indicators slide between items, spring-driven:
+  sidebar highlight, segmented thumb, event-list selection. Switch knobs
+  slide; checkbox ticks draw in.
+- *Screens:* destinations fade in and rise 8 dp. Detail screens slide 24 dp
+  from the right, and back slides from the left.
+- *Panels:* the sidebar, inspector and sheets slide in and out. Menus and
+  popovers fade and scale from 0.96 at their anchor. Dialogs scale from
+  0.94 with bouncy over a fading scrim; their exit is a 120 ms fade. Toasts
+  rise and fade.
+- *Video controls:* fade and drift 6 dp when hiding.
+- *Pictures:*
+  - tile pictures cross-fade when a new snapshot arrives;
+  - camera switches cross-fade from the last frame;
+  - loading pictures shimmer;
+  - grid cells move and resize with smooth when the layout changes or two
+    cells swap.
+- *Small details:*
+  - the focus ring settles from 8 dp outside to 3 dp in 180 ms;
+  - count badges pop;
+  - the live dot pulses on tiles (not over playing video);
+  - a wrong password shakes the sign-in card.
+
+### Shell
+
+- **Sidebar** (floating glass, inset 8 dp, radius 16, width 232, 200–320 by
+  dragging its edge, remembered):
+  - the app mark and name;
+  - *Library:* **Live** and **Events** (with the unseen badge); stage 6 adds
+    **Recordings**;
+  - *Cameras:* every camera with a status dot and name. Click opens it,
+    right-click gives a menu (Open, Open in grid, Snapshot, Info);
+  - the footer: the account (initial avatar, email) with a menu (Preferences…,
+    Keyboard shortcuts, Sign out).
+
+  The selected row has a sliding highlight. With the window ≥ 1000 dp the
+  sidebar is docked; below that it is hidden and slides over the content
+  (scrim, `Esc` closes). `Ctrl+\` or the toolbar's sidebar button shows or
+  hides it at any width (remembered).
+
+  The camera view starts with the sidebar hidden, so its video is at least
+  as large as stage 7's (1280 dp: 1280 wide vs 1200 beside the rail). Its
+  own shown/hidden state is remembered separately.
+
+  The camera view's list drawer and the bottom bar are removed: the
+  sidebar's Cameras section replaces both. In fullscreen, the top capsule's
+  Cameras button slides the sidebar in, and `[`/`]` show a HUD with the new
+  camera's name.
+- **Toolbar** (per screen, 52 dp):
+  - leading: the sidebar button when the sidebar is hidden, Back on detail
+    screens;
+  - the title (17 semibold) and a subtitle (12);
+  - trailing: glass capsule groups.
+
+  Content scrolls under it with a fading edge.
+- **Shortcuts:**
+  - `Ctrl+,` opens Preferences;
+  - `Ctrl+F` focuses the camera search;
+  - `Ctrl+\` toggles the sidebar;
+  - all stage 7 shortcuts stay (`Ctrl+3` opens Preferences).
+
+### Screens
+
+- **Live.**
+  - *Toolbar:* "Live", "10 cameras · 9 online", a search field ("Search
+    cameras"; it filters tiles and the sidebar list), a [Cameras | Grid]
+    segmented control, in Grid a [1 | 4 | 9] layout control, and Refresh.
+  - *Recent events:* a carousel with edge fades and glass arrow buttons on
+    hover.
+  - *Tiles:*
+    - radius 12, the name and a status line ("● Live", "Offline · since
+      00:49", or the picture age when over 1 min) on a glass pill over the
+      picture;
+    - hover lifts the tile (scale 1.015, `shadowMd`);
+    - offline tiles show the last picture in greyscale;
+    - right-click gives the camera menu.
+- **Grid.** Cells have 6 dp gaps and radius 12. The name pill sits at the
+  bottom-left and fades out 3 s after the pointer leaves, so the camera's
+  own clock (top-left) stays visible. The 40 dp header strips are gone, so
+  the video gets bigger. Status and the cell menu move into the pill and
+  the right-click menu. Layout changes and swaps animate. A dragged cell
+  lifts with `shadowLg`.
+- **Camera view.** Video fills the content area, letterboxed.
+  - *Top glass capsules:* left Back · name · status; right Cameras (in
+    fullscreen) · Inspector.
+  - *Bottom (QuickTime-style):* one centred glass capsule with
+    [HD | SD] · volume (icon + slider) · Listen · Snapshot · Pan & tilt pad
+    toggle · Fullscreen.
+  - *Pan & tilt:* the pad is a round glass ring with four chevrons and a
+    home dot, at the bottom-right.
+  - *Inspector:* a floating glass panel (width 320, inset 8, radius 16)
+    with a segmented [Controls | Pan & tilt | Events | Info] header and
+    inset-grouped rows. Below 1100 dp it slides over the video; below
+    600 dp it is a bottom sheet.
+- **Events.** Mail-style.
+  - *Toolbar:* "Events", the count, an [All | Person | Motion] segmented
+    control and a camera pop-up button.
+  - *List:* sticky date headers. Rows hold a 96×54 rounded thumbnail, the
+    kind icon and word in its colour, the camera, and the time at the top
+    right. The accent selection highlight slides between rows.
+  - *Detail:* the rounded video with a floating glass transport (play/pause,
+    scrubber with elapsed/total time), then the metadata (camera, time,
+    kind) and "Open live view". Right-click on a row: Play, Open live view.
+- **Preferences** (`Ctrl+,`, the account menu, `Ctrl+3`).
+  - *Shape:* a centred floating panel (680 × up to 600, radius 16,
+    `shadowLg`). A toolbar of icon+label tabs: General, Appearance, Video,
+    Notifications, Account, About. Inset-grouped rows (label left, control
+    right, hairlines between). Fills the window below 720 dp. `Esc` closes.
+  - *Appearance tab:*
+    - System/Light/Dark with small window previews;
+    - accent swatches (System + 9);
+    - Text size;
+    - Reduce motion;
+    - Reduce transparency.
+- **Sign-in.** A slow ambient gradient (accent-tinted, 20 s loop; still with
+  Reduce motion). A glass card with a 64 dp app icon, "Welcome to Tapo
+  Viewer", large fields (40 dp, accent focus glow) and a full-width capsule
+  button. A wrong password shakes the card (3 cycles, 300 ms).
+- **Overlays.**
+  - *Menus:* glass, radius 12, 28 dp rows with a 4 dp-inset accent
+    highlight, shortcuts right-aligned, separators.
+  - *Dialogs:* macOS alert layout: app icon, bold title, text, capsule
+    buttons, default button accent.
+  - *Toasts:* a bottom-centre HUD capsule with an icon.
+  - *Tooltips:* a small rounded bubble kept inside the window.
+  - *Spinner:* the mac activity indicator (12 fading spokes).
+  - *Loading:* a shimmer.
+
+### Accessibility *(rev 6 additions)*
+
+Contrast AA is tested for every text/surface pair, every accent, and both
+appearances. The focus ring stays visible on every control. Reduce
+transparency (solid surfaces, no video blur) joins Reduce motion and Text
+size. Right-click menus repeat actions that are also reachable by keyboard
+(the context-menu key and `Shift+F10` open them on the focused item).
+
+### Testing *(rev 6)*
+
+- *Unit tests:*
+  - palettes and accents (contrast);
+  - the OS appearance parsers (sample outputs per OS);
+  - springs and tweens (convergence, interruption, Reduce motion, no frame
+    requested once settled);
+  - shadow and blur generators;
+  - every icon drawing inside its box.
+- *Behaviour tests:* through the real input router, as in stage 7. The test
+  UI turns Reduce motion on, so layout is final in one frame; motion tests
+  turn it off and drive the clock.
+- *Screens:* the layout matrix runs in both appearances.
+- *Screenshots and live check:* every screen in light and dark, at
+  400/800/1280/1920. Then a live read-only check against the account.
+
+### Left to the builder
+
+Exact icon geometry; per-component spring choice within the presets; glass
+hairline alphas within ±4 %; anything this section leaves open, ledgered as
+a ruling.
+
 ## Security & platform
 
 - Server listens on `127.0.0.1:8080` by default. `--listen 0.0.0.0:8080` is
@@ -739,6 +1112,12 @@ copy wording beyond what is fixed above; animation helper design.
    design guidance, WCAG 2.2) and an audit of today's GUI; one shared design
    system, then every screen. The user opted out of design questions ("I
    will ask fixes if needed").
+7b. **Mac-style look and motion** *(rev 6)*: the user asked to continue the
+   redesign: deep investigation, every small detail, modern, animated, "kind
+   of mac application style". Light/Dark/System appearance and accents, own
+   line icons, glass sidebar and toolbars, blurred glass over video, a
+   spring motion system, right-click menus, search, a Preferences panel.
+   Built on stage 7's branch before stage 6 (the executor's call).
 8. **Release** *(rev 4, queued)*: production readiness, publishing on GitHub,
    CI builds and tests, versioning and tags, release artifacts.
 
