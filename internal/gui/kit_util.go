@@ -2,6 +2,8 @@ package gui
 
 import (
 	"image"
+
+	"gioui.org/f32"
 	"image/color"
 
 	"gioui.org/layout"
@@ -22,14 +24,20 @@ func layoutAt(gtx layout.Context, pt image.Point, w layout.Widget) layout.Dimens
 	return w(gtx)
 }
 
-// appMark is the app's round mark: a camera on the accent colour.
+// appMark is the app's icon: a rounded square with an accent gradient and
+// a white camera.
 func appMark(gtx layout.Context, size unit.Dp) layout.Dimensions {
 	d := gtx.Dp(size)
-	paint.FillShape(gtx.Ops, colAccent, clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
-	in := d / 4
+	r := d * 9 / 40
+	rect := image.Rectangle{Max: image.Pt(d, d)}
+	st := clip.UniformRRect(rect, r).Push(gtx.Ops)
+	top := lerpColor(colAccent, rgb(0xFFFFFF), 0.28)
+	paint.LinearGradientOp{Stop1: f32.Pt(0, 0), Color1: top, Stop2: f32.Pt(0, float32(d)), Color2: colAccent}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	st.Pop()
+	in := d * 9 / 40
 	off := op.Offset(image.Pt(in, in)).Push(gtx.Ops)
-	gtx.Constraints = layout.Exact(image.Pt(d-2*in, d-2*in))
-	icCamera.Layout(gtx, colOnAccent)
+	drawIcon(gtx, icCamera, d-2*in, rgb(0xFFFFFF), true)
 	off.Pop()
 	return layout.Dimensions{Size: image.Pt(d, d)}
 }

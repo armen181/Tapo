@@ -372,6 +372,7 @@ func (u *UI) beginInput(gtx layout.Context) {
 		u.refocus = nil
 	}
 	u.menuGhost.drawn = false
+	u.signin.looped = false
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &u.ptrTag, Kinds: pointer.Press | pointer.Move | pointer.Drag})
 		if !ok {
