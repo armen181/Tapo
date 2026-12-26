@@ -181,7 +181,7 @@ func (u *UI) layoutEventDetail(gtx layout.Context, back bool) layout.Dimensions 
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(u.text(tsSubtitle, colText, k.Label+" at "+e.Camera).Layout),
-							layout.Rigid(u.text(tsCaption, colTextMuted, e.Time.Format("Mon 2 Jan, 15:04")).Layout),
+							layout.Rigid(u.text(tsCaption, colTextSecondary, e.Time.Format("Mon 2 Jan, 15:04")).Layout),
 						)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -217,7 +217,7 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 		layout.S.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Bottom: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{} // as wide as the text
-				return u.statusChip(gtx, Status{Label: "No video for this event", Icon: icInfo, Color: colTextMuted})
+				return u.statusChip(gtx, Status{Label: "No video for this event", Icon: icInfo, Color: colTextSecondary})
 			})
 		})
 		return layout.Dimensions{Size: size}

@@ -14,29 +14,18 @@ import (
 	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-// Design tokens (spec "Stage 7: GUI redesign — Design system"). Elevation is
-// shown by tone; black is only used behind video.
+// Colour tokens (spec "Stage 7b: Palettes"): set from the palette and
+// accent in use by setColours (palette.go); black is only used behind video.
 var (
-	colBg            = rgb(0x0E1013) // window background
-	colSurface1      = rgb(0x15181D) // rail, panels, sheets
-	colSurface2      = rgb(0x1B1F25) // cards, tiles, rows
-	colSurface3      = rgb(0x232830) // hover, inputs, menus, dialogs
-	colSurface4      = rgb(0x2C323C) // pressed, selected
-	colOutline       = rgb(0x2F3540) // hairlines, dividers
-	colOutlineStrong = rgb(0x7A8494) // control edges (≥ 3:1 on surfaces)
-	colText          = rgb(0xECEEF1) // primary text
-	colTextMuted     = rgb(0xA7AFBB) // secondary text
-	colTextFaint     = rgb(0x6F7785) // disabled only, never information
-	colAccent        = rgb(0x2CC5B5) // primary actions, selection
-	colOnAccent      = rgb(0x00201D) // text on accent
-	colFocus         = rgb(0x8FEDE2) // keyboard focus ring
-	colLive          = rgb(0x3FCF8E) // Live, online
-	colWarn          = rgb(0xF2B544) // Connecting, motion events
-	colError         = rgb(0xFF6B6B) // errors, failures
-	colOffline       = rgb(0x8B93A0) // Offline (always with an icon)
-	colPerson        = rgb(0xFF8A65) // person events
-	colBlack         = rgb(0x000000) // behind video
-	colScrim         = color.NRGBA{A: 0x99}
+	colBg, colSidebar, colSurface, colElevated      color.NRGBA
+	colControl, colControlHover, colControlPressed  color.NRGBA
+	colSeparator, colControlEdge                    color.NRGBA
+	colText, colTextSecondary, colTextTertiary      color.NRGBA
+	colAccent, colOnAccent, colAccentText, colFocus color.NRGBA // accent fill, its text, tinted text, focus ring
+	colLive, colWarn, colError, colOffline          color.NRGBA
+	colPerson, colMotion                            color.NRGBA
+	colBlack                                        = rgb(0x000000) // behind video
+	colScrim                                        = color.NRGBA{A: 0x99}
 )
 
 // scrimAlpha is the darkest point of the gradient behind text on video: text
@@ -124,10 +113,15 @@ func luminance(c color.NRGBA) float64 {
 func newTheme() *material.Theme {
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
-	th.Palette = material.Palette{Bg: colBg, Fg: colText, ContrastBg: colAccent, ContrastFg: colOnAccent}
+	th.Palette = themePalette()
 	th.Face = uiTypeface
 	th.TextSize = tsBody.Size
 	return th
+}
+
+// themePalette is the material theme's palette for the colours in use.
+func themePalette() material.Palette {
+	return material.Palette{Bg: colBg, Fg: colText, ContrastBg: colAccent, ContrastFg: colOnAccent}
 }
 
 // text is a label in one of the type styles.

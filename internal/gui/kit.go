@@ -116,26 +116,26 @@ func (u *UI) buttonColors(o BtnOpts, b *widget.Clickable, enabled bool) (bg, fg,
 			bg = rgb(0x23A99B)
 		}
 	case Secondary, Danger:
-		bg, fg, border = colSurface3, colText, colOutline
+		bg, fg, border = colControl, colText, colSeparator
 		if o.Variant == Danger {
 			fg = colError
 		}
 		if hover {
-			bg = colSurface4
+			bg = colControlPressed
 		}
 	case Ghost:
 		fg = colText
 		if hover {
-			bg = colSurface3
+			bg = colControl
 		}
 		if press {
-			bg = colSurface4
+			bg = colControlPressed
 		}
 	}
 	if !enabled && !o.Busy {
-		fg = colTextFaint
+		fg = colTextTertiary
 		if o.Variant == Primary {
-			bg = colSurface3
+			bg = colControl
 		}
 	}
 	return bg, fg, border
@@ -185,7 +185,7 @@ func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *widget.Icon, t
 		}
 		switch {
 		case o.Toggled:
-			bg, fg = colSurface4, colAccent
+			bg, fg = colControlPressed, colAccentText
 		case o.OnVideo:
 			bg = color.NRGBA{A: 0x73}
 		}
@@ -193,14 +193,14 @@ func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *widget.Icon, t
 			if o.OnVideo && !o.Toggled {
 				bg = color.NRGBA{A: 0xA6}
 			} else {
-				bg = colSurface3
+				bg = colControl
 				if o.Toggled {
-					bg = colSurface4
+					bg = colControlPressed
 				}
 			}
 		}
 		if !gtx.Enabled() {
-			fg = colTextFaint
+			fg = colTextTertiary
 		}
 		if bg.A != 0 {
 			paint.FillShape(gtx.Ops, bg, clip.Ellipse{Max: sz}.Op(gtx.Ops))

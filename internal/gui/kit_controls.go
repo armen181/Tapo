@@ -25,11 +25,11 @@ func (u *UI) chip(gtx layout.Context, b *widget.Clickable, label string, selecte
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(label).Add(gtx.Ops)
 		semantic.SelectedOp(selected).Add(gtx.Ops)
-		bg, fg, border := colSurface3, colText, colOutline
+		bg, fg, border := colControl, colText, colSeparator
 		if selected {
 			bg, fg, border = colorAlpha(colAccent, 0x38), colText, colAccent
 		} else if b.Hovered() {
-			bg = colSurface4
+			bg = colControlPressed
 		}
 		gtx.Constraints.Min = image.Pt(gtx.Dp(32), gtx.Dp(32))
 		m := op.Record(gtx.Ops)
@@ -43,7 +43,7 @@ func (u *UI) chip(gtx layout.Context, b *widget.Clickable, label string, selecte
 						}
 						return layout.Inset{Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(16), gtx.Dp(16)))
-							return icCheck.Layout(gtx, colAccent)
+							return icCheck.Layout(gtx, colAccentText)
 						})
 					}),
 					layout.Rigid(u.text(tsLabel, fg, label).Layout),
@@ -184,13 +184,13 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 					semantic.RadioButton.Add(gtx.Ops)
 					semantic.LabelOp(labels[i]).Add(gtx.Ops)
 					semantic.SelectedOp(i == sel).Add(gtx.Ops)
-					fg := colTextMuted
+					fg := colTextSecondary
 					var bg color.NRGBA
 					switch {
 					case i == sel:
 						bg, fg = colAccent, colOnAccent
 					case b.Hovered():
-						bg, fg = colSurface4, colText
+						bg, fg = colControlPressed, colText
 					}
 					gtx.Constraints.Min = image.Pt(gtx.Dp(36), gtx.Dp(30))
 					cm := op.Record(gtx.Ops)
@@ -229,7 +229,7 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 		return layout.Flex{}.Layout(gtx, children...)
 	})
 	c := m.Stop()
-	paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(rButton)-2).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(rButton)-2).Op(gtx.Ops))
 	c.Add(gtx.Ops)
 	return dims, picked
 }
@@ -250,9 +250,9 @@ func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc stri
 			minH = 56
 		}
 		gtx.Constraints.Min.Y = gtx.Dp(minH)
-		tc, dc := colText, colTextMuted
+		tc, dc := colText, colTextSecondary
 		if !gtx.Enabled() {
-			tc, dc = colTextFaint, colTextFaint
+			tc, dc = colTextTertiary, colTextTertiary
 		}
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Left: gap4, Right: gap4, Top: gap2, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -266,7 +266,7 @@ func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc stri
 		})
 		c := m.Stop()
 		if b.Hovered() && gtx.Enabled() {
-			paint.FillShape(gtx.Ops, colorAlpha(colSurface3, 0xA0), clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(rButton)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colorAlpha(colControl, 0xA0), clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(rButton)).Op(gtx.Ops))
 		}
 		c.Add(gtx.Ops)
 		u.focusRing(gtx, b, dims.Size, rButton)
@@ -292,12 +292,12 @@ func (u *UI) switchText(gtx layout.Context, title, desc string, tc, dc color.NRG
 // drawSwitch is the switch itself: 40×22 dp.
 func (u *UI) drawSwitch(gtx layout.Context, on, enabled bool) layout.Dimensions {
 	w, h := gtx.Dp(40), gtx.Dp(22)
-	track, knob, border := colSurface4, colTextMuted, colOutlineStrong
+	track, knob, border := colControlPressed, colTextSecondary, colControlEdge
 	if on {
 		track, knob, border = colAccent, colOnAccent, colAccent
 	}
 	if !enabled {
-		track, knob, border = colSurface3, colTextFaint, colOutline
+		track, knob, border = colControl, colTextTertiary, colSeparator
 	}
 	rect := image.Rectangle{Max: image.Pt(w, h)}
 	paint.FillShape(gtx.Ops, track, clip.UniformRRect(rect, h/2).Op(gtx.Ops))
@@ -333,9 +333,9 @@ func (u *UI) tabs(gtx layout.Context, t *Tabs, labels []string, icons []*widget.
 			return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				semantic.LabelOp(labels[i]).Add(gtx.Ops)
 				semantic.SelectedOp(i == sel).Add(gtx.Ops)
-				fg := colTextMuted
+				fg := colTextSecondary
 				if i == sel {
-					fg = colAccent
+					fg = colAccentText
 				} else if b.Hovered() {
 					fg = colText
 				}
@@ -416,10 +416,10 @@ func (u *UI) listRow(gtx layout.Context, b *widget.Clickable, selected bool, w l
 		r := gtx.Dp(rButton)
 		switch {
 		case selected:
-			paint.FillShape(gtx.Ops, colSurface4, clip.UniformRRect(rect, r).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colControlPressed, clip.UniformRRect(rect, r).Op(gtx.Ops))
 			paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(image.Rect(0, gtx.Dp(10), gtx.Dp(3), dims.Size.Y-gtx.Dp(10)), gtx.Dp(2)).Op(gtx.Ops))
 		case b.Hovered():
-			paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(rect, r).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(rect, r).Op(gtx.Ops))
 		}
 		c.Add(gtx.Ops)
 		u.focusRing(gtx, b, dims.Size, rButton)
@@ -437,7 +437,7 @@ func (u *UI) card(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	m := op.Record(gtx.Ops)
 	dims := w(gtx)
 	c := m.Stop()
-	paint.FillShape(gtx.Ops, colSurface2, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(rCard)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colSurface, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(rCard)).Op(gtx.Ops))
 	c.Add(gtx.Ops)
 	return dims
 }
@@ -453,7 +453,7 @@ func (u *UI) emptyState(gtx layout.Context, ic *widget.Icon, title, msg string, 
 					return layout.Dimensions{}
 				}
 				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(48), gtx.Dp(48)))
-				return ic.Layout(gtx, colTextMuted)
+				return ic.Layout(gtx, colTextSecondary)
 			}),
 			layout.Rigid(layout.Spacer{Height: gap3}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -466,7 +466,7 @@ func (u *UI) emptyState(gtx layout.Context, ic *widget.Icon, title, msg string, 
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Top: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					l := u.text(tsBody, colTextMuted, msg)
+					l := u.text(tsBody, colTextSecondary, msg)
 					l.Alignment, l.MaxLines = text.Middle, 6
 					return l.Layout(gtx)
 				})

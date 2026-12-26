@@ -256,8 +256,8 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		po := op.Offset(image.Pt(listW+videoW, 0)).Push(gtx.Ops)
 		pg := main
 		pg.Constraints = layout.Exact(image.Pt(panelW, size.Y))
-		paint.FillShape(gtx.Ops, colSurface1, clip.Rect{Max: pg.Constraints.Max}.Op())
-		paint.FillShape(gtx.Ops, colOutline, clip.Rect{Max: image.Pt(gtx.Dp(1), size.Y)}.Op())
+		paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: pg.Constraints.Max}.Op())
+		paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Max: image.Pt(gtx.Dp(1), size.Y)}.Op())
 		u.layoutPanel(pg)
 		po.Pop()
 	}
@@ -282,7 +282,7 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	fill(gtx, colBlack)
 	size := gtx.Constraints.Max
 	if u.camFeed == nil {
-		return layout.Center.Layout(gtx, u.text(tsBody, colTextMuted, "Camera not found").Layout)
+		return layout.Center.Layout(gtx, u.text(tsBody, colTextSecondary, "Camera not found").Layout)
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	u.handleVideoInput(gtx, size)
@@ -348,13 +348,13 @@ func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small
 					return l.Layout(gtx)
 				}),
 				layout.Rigid(layout.Spacer{Height: 6}.Layout),
-				layout.Rigid(u.text(TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}, colTextMuted, retry).Layout),
+				layout.Rigid(u.text(TypeStyle{textSize - 1, textSize + 5, tsCaption.Weight}, colTextSecondary, retry).Layout),
 			)
 		default:
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, spin) }),
 				layout.Rigid(layout.Spacer{Height: 12}.Layout),
-				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colTextMuted, "Connecting…").Layout),
+				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colTextSecondary, "Connecting…").Layout),
 			)
 		}
 	})

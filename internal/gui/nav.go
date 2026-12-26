@@ -36,6 +36,7 @@ const savedNotice = "Couldn't save your sign-in to the system keychain; you'll s
 
 // Start begins: FFmpeg check, then restoring the saved session.
 func (u *UI) Start() {
+	u.checkAppearance()
 	if u.d.FFmpegErr != nil {
 		u.setScreen(ScreenNoFFmpeg)
 		return

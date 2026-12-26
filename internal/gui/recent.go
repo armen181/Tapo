@@ -124,7 +124,7 @@ func eventKind(e tapo.Event) Status {
 	if label == "" {
 		label = "Motion"
 	}
-	return Status{Label: label, Icon: icMotion, Color: colWarn}
+	return Status{Label: label, Icon: icMotion, Color: colMotion}
 }
 
 // eventWhen is "21:40" today, else "Yesterday 21:40" or "Wed 23 Dec 21:40".
@@ -155,11 +155,11 @@ func (u *UI) recentCardView(gtx layout.Context, e tapo.Event) layout.Dimensions 
 			gtx.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Sp(tsLabel.Line+tsCaption.Line))}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(u.text(tsLabel, colText, e.Camera).Layout),
-				layout.Rigid(u.text(tsCaption, colTextMuted, eventWhen(e.Time, u.d.Now())).Layout),
+				layout.Rigid(u.text(tsCaption, colTextSecondary, eventWhen(e.Time, u.d.Now())).Layout),
 			)
 		})
 		if b.Hovered() {
-			paint.FillShape(gtx.Ops, colOutlineStrong, clip.Stroke{Path: clip.UniformRRect(image.Rect(0, 0, w, ph), gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+			paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: clip.UniformRRect(image.Rect(0, 0, w, ph), gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 		}
 		u.focusRing(gtx, b, image.Pt(w, ph), rButton)
 		return layout.Dimensions{Size: gtx.Constraints.Max}

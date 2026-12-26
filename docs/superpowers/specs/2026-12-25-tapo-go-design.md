@@ -819,7 +819,7 @@ Red `#FF453A`, Orange `#FF9F0A`, Yellow `#FFD60A`, Green `#32D74B`, Teal
 `#2CC5B5` (stage 7's), Graphite `#8E8E93`. Each accent gives three derived
 colours, computed and contrast-tested for both appearances:
 - `accentFill`: buttons, selected rows. Its text is white, or black when
-  white needs the fill darkened by more than 25 %. Text on the fill
+  white needs the fill darkened by more than 18 %. Text on the fill
   ≥ 4.5:1.
 - `accentText`: links, icons, tinted labels; ≥ 4.5:1 on every surface.
 - `focus`: `accentText` at 75 %, a 3 dp ring outside the control.
@@ -840,11 +840,11 @@ colours, computed and contrast-tested for both appearances:
 | `text` | `#F5F5F7` | `#1D1D1F` | primary text |
 | `textSecondary` | `#A1A1A8` | `#636368` | secondary (≥ 4.5:1 on bg, sidebar, surface, elevated) |
 | `textTertiary` | `#6C6C72` | `#A1A1A6` | disabled only |
-| `live` | `#30D158` | `#1F9D45` | Live, online |
-| `warn` | `#FFD60A` | `#B58A00` | Connecting |
-| `error` | `#FF6961` | `#D70015` | errors |
-| `offline` | `#8E8E93` | `#6E6E73` | Offline |
-| `person` | `#FF9F0A` | `#C46A00` | person events |
+| `live` | `#30D158` | `#1A7F37` | Live, online |
+| `warn` | `#FFD60A` | `#946B00` | Connecting |
+| `error` | `#FF7E76` | `#C00013` | errors (≥ 4.5:1 on control and hover fills too) |
+| `offline` | `#98989D` | `#6E6E73` | Offline |
+| `person` | `#FF9F0A` | `#A85A00` | person events |
 | `motion` | `#64D2FF` | `#0071A4` | motion events |
 
 On video (both appearances): glass tint `#1C1C1E` at 55 %, text white,

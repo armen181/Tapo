@@ -120,7 +120,7 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(u.text(title, colText, "Live").Layout),
-							layout.Rigid(u.text(tsBody, colTextMuted, u.liveSummaryNow()).Layout),
+							layout.Rigid(u.text(tsBody, colTextSecondary, u.liveSummaryNow()).Layout),
 						)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -169,7 +169,7 @@ func (u *UI) noticeCard(gtx layout.Context, msg string) layout.Dimensions {
 				}),
 				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					l := u.text(tsBody, colTextMuted, msg)
+					l := u.text(tsBody, colTextSecondary, msg)
 					l.MaxLines, l.Alignment = 4, text.Start
 					return l.Layout(gtx)
 				}),
@@ -286,7 +286,7 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 		size := image.Pt(w, w*9/16)
 		r := gtx.Dp(rCard)
 		cl := clip.UniformRRect(image.Rectangle{Max: size}, r).Push(gtx.Ops)
-		paint.FillShape(gtx.Ops, colSurface2, clip.Rect{Max: size}.Op())
+		paint.FillShape(gtx.Ops, colSurface, clip.Rect{Max: size}.Op())
 		pg := gtx
 		pg.Constraints = layout.Exact(size)
 		u.thumbnail(pg, d, feed)
@@ -312,7 +312,7 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 						if at.IsZero() {
 							return layout.Dimensions{}
 						}
-						return u.text(tsCaption, colTextMuted, "Updated "+humanAgo(u.d.Now().Sub(at))).Layout(gtx)
+						return u.text(tsCaption, colTextSecondary, "Updated "+humanAgo(u.d.Now().Sub(at))).Layout(gtx)
 					}),
 				)
 			}),
@@ -327,7 +327,7 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 		to.Pop()
 		cl.Pop()
 		if btn.Hovered() {
-			paint.FillShape(gtx.Ops, colOutlineStrong, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+			paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 		}
 		u.focusRing(gtx, btn, size, rCard)
 		return layout.Dimensions{Size: size}

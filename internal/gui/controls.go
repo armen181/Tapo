@@ -249,7 +249,7 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: gap4, Right: gap4, Top: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					l := u.text(tsBody, colTextMuted, "Couldn't reach the camera: "+friendly(c.err))
+					l := u.text(tsBody, colTextSecondary, "Couldn't reach the camera: "+friendly(c.err))
 					l.MaxLines = 4
 					return l.Layout(gtx)
 				}),
@@ -265,7 +265,7 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	section := func(title string) {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: gap4, Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsLabel, colTextMuted, title).Layout)
+				return layout.Inset{Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsLabel, colTextSecondary, title).Layout)
 			})
 		})
 	}
@@ -335,5 +335,5 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 }
 
 func (u *UI) panelNote(gtx layout.Context, msg string) layout.Dimensions {
-	return layout.Inset{Left: gap4, Right: gap4, Top: gap3, Bottom: gap3}.Layout(gtx, u.text(tsBody, colTextMuted, msg).Layout)
+	return layout.Inset{Left: gap4, Right: gap4, Top: gap3, Bottom: gap3}.Layout(gtx, u.text(tsBody, colTextSecondary, msg).Layout)
 }

@@ -40,7 +40,7 @@ func (u *UI) ghostPill(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	d := layout.Inset{Top: gap2, Bottom: gap2, Left: gap3, Right: gap3}.Layout(gtx, w)
 	c := m.Stop()
 	rect := image.Rectangle{Max: d.Size}
-	paint.FillShape(gtx.Ops, colorAlpha(colSurface4, 0xF0), clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colorAlpha(colControlPressed, 0xF0), clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, colAccent, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 	c.Add(gtx.Ops)
 	return d

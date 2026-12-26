@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"tapo-go/internal/appearance"
 	"time"
 
 	"gioui.org/app"
@@ -80,6 +81,7 @@ func main() {
 		CanNotify:  notifier.Available,
 		FFmpegPath: feeds.FFmpegPath,
 		Version:    version(),
+		Appearance: appearance.Detect,
 		NewClip: func(e tapo.Event) gui.Clip {
 			k := acc.Keeper()
 			if k == nil || e.Clip == nil {

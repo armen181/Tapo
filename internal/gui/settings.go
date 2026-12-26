@@ -8,19 +8,22 @@ import (
 
 // Settings persist between runs (spec: <UserConfigDir>/tapo-go/settings.json).
 type Settings struct {
-	Grid         []string          `json:"grid"`                // device ids of the grid cells
-	GridLayout   int               `json:"gridLayout"`          // 1, 4 or 9 cells
-	Quality      map[string]string `json:"quality,omitempty"`   // device id → "HD" / "VGA"
-	Vol          *float64          `json:"volume,omitempty"`    // listening volume 0..1 (nil: full)
-	Alerts       map[string]bool   `json:"alerts,omitempty"`    // device id → false when alerts are off
-	TextScale    float64           `json:"textScale,omitempty"` // one of textScales; 0 = 100 %
-	ReduceMotion bool              `json:"reduceMotion,omitempty"`
-	DefQuality   string            `json:"defaultQuality,omitempty"` // quality for cameras opened the first time: "" (HD) or "VGA"
-	KeepControls bool              `json:"keepControls,omitempty"`   // video controls never auto-hide
-	NoSingleKeys bool              `json:"noSingleKeys,omitempty"`   // single-key shortcuts turned off
-	Panel        string            `json:"panel,omitempty"`          // camera panel: "" never set, "none" closed, else its tab
-	HideCamList  bool              `json:"hideCameraList,omitempty"` // the camera list beside the video is hidden
-	LiveView     string            `json:"liveView,omitempty"`       // "" / "cameras" or "grid"
+	Grid               []string          `json:"grid"`                // device ids of the grid cells
+	GridLayout         int               `json:"gridLayout"`          // 1, 4 or 9 cells
+	Quality            map[string]string `json:"quality,omitempty"`   // device id → "HD" / "VGA"
+	Vol                *float64          `json:"volume,omitempty"`    // listening volume 0..1 (nil: full)
+	Alerts             map[string]bool   `json:"alerts,omitempty"`    // device id → false when alerts are off
+	TextScale          float64           `json:"textScale,omitempty"` // one of textScales; 0 = 100 %
+	ReduceMotion       bool              `json:"reduceMotion,omitempty"`
+	DefQuality         string            `json:"defaultQuality,omitempty"`     // quality for cameras opened the first time: "" (HD) or "VGA"
+	KeepControls       bool              `json:"keepControls,omitempty"`       // video controls never auto-hide
+	NoSingleKeys       bool              `json:"noSingleKeys,omitempty"`       // single-key shortcuts turned off
+	Panel              string            `json:"panel,omitempty"`              // camera panel: "" never set, "none" closed, else its tab
+	HideCamList        bool              `json:"hideCameraList,omitempty"`     // the camera list beside the video is hidden
+	LiveView           string            `json:"liveView,omitempty"`           // "" / "cameras" or "grid"
+	Appearance         string            `json:"appearance,omitempty"`         // "" (follow the system), "light" or "dark"
+	Accent             string            `json:"accent,omitempty"`             // "" (the system's) or an accent ID
+	ReduceTransparency bool              `json:"reduceTransparency,omitempty"` // solid surfaces, no blur over video
 
 	path string
 }
@@ -49,6 +52,12 @@ func LoadSettings(path string) *Settings {
 	}
 	if s.LiveView != "cameras" && s.LiveView != "grid" {
 		s.LiveView = ""
+	}
+	if s.Appearance != "light" && s.Appearance != "dark" {
+		s.Appearance = ""
+	}
+	if !validAccent(s.Accent) {
+		s.Accent = ""
 	}
 	if s.Quality == nil {
 		s.Quality = map[string]string{}

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"tapo-go/internal/appearance"
 	"time"
 
 	"gioui.org/io/event"
@@ -74,6 +75,7 @@ type Deps struct {
 	CanNotify     func() bool                                    // the system can show notifications; may be nil
 	FFmpegPath    func() string                                  // where FFmpeg was found; may be nil
 	Version       string                                         // the app's version ("" for a development build)
+	Appearance    func(context.Context) appearance.Info          // reads the system's light/dark and accent; may be nil
 }
 
 // Refresher refreshes stale camera pictures in the background
@@ -156,6 +158,13 @@ type UI struct {
 	toastIsErr       bool
 	bottomBarShown   bool // the compact bottom bar was drawn last frame
 
+	// Appearance (palette.go).
+	look          lookKey         // what the colours were last derived from
+	lookSet       bool            // look is valid
+	lookChecking  bool            // a system appearance read is running
+	lookCheckedAt time.Time       // when it was last started
+	osLook        appearance.Info // what the system reported last
+
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }
 
@@ -193,6 +202,7 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.lastDraw.Store(u.d.Now().UnixNano())
 	u.frameNo++
 	u.applyPending()
+	u.applyAppearance()
 	u.beginInput(gtx)
 	u.shellKeys(gtx)
 	u.handleKeys(gtx)
@@ -346,7 +356,7 @@ func (u *UI) layoutStarting(gtx layout.Context) {
 			layout.Rigid(layout.Spacer{Height: gap6}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 32) }),
 			layout.Rigid(layout.Spacer{Height: gap4}.Layout),
-			layout.Rigid(u.text(tsBody, colTextMuted, "Connecting to Tapo…").Layout),
+			layout.Rigid(u.text(tsBody, colTextSecondary, "Connecting to Tapo…").Layout),
 		)
 	})
 }

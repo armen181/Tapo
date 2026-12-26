@@ -87,13 +87,13 @@ func (u *UI) infoBody(gtx layout.Context) layout.Dimensions {
 	return list.Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 		it := items[i]
 		if it.header != "" {
-			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsLabel, colTextMuted, it.header).Layout)
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsLabel, colTextSecondary, it.header).Layout)
 		}
 		return layout.Inset{Left: gap4, Right: gap4, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(96), gtx.Dp(96)
-					return u.text(tsCaption, colTextMuted, it.row.Label).Layout(gtx)
+					return u.text(tsCaption, colTextSecondary, it.row.Label).Layout(gtx)
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					l := u.text(tsBody, colText, it.row.Value)

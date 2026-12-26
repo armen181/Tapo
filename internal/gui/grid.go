@@ -496,7 +496,7 @@ func (u *UI) layoutDragGhost(gtx layout.Context) {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
-					return icCamera.Layout(gtx, colAccent)
+					return icCamera.Layout(gtx, colAccentText)
 				}),
 				layout.Rigid(layout.Spacer{Width: 8}.Layout),
 				layout.Rigid(u.text(tsLabel, colText, g.cells[g.drag].Name()).Layout),
@@ -525,7 +525,7 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 	gtx.Constraints = layout.Exact(size)
 	cl := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(rCard)).Push(gtx.Ops)
 	headR, vidR := gridCellRects(size, gtx.Dp(gridHeadDp))
-	paint.FillShape(gtx.Ops, colSurface2, clip.Rect(headR).Op())
+	paint.FillShape(gtx.Ops, colSurface, clip.Rect(headR).Op())
 	paint.FillShape(gtx.Ops, colBlack, clip.Rect(vidR).Op())
 	var f Feed
 	if i < len(g.feeds) {
@@ -536,7 +536,7 @@ func (u *UI) gridCell(gtx layout.Context, i int, draggable bool) layout.Dimensio
 	layoutAt(vid, vidR.Min, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 		if f == nil {
-			return layout.Center.Layout(gtx, u.text(tsCaption, colTextMuted, "Starting…").Layout)
+			return layout.Center.Layout(gtx, u.text(tsCaption, colTextSecondary, "Starting…").Layout)
 		}
 		hasPicture := false
 		if img := f.Frame(); img != nil {
@@ -603,14 +603,14 @@ func (u *UI) cellName(gtx layout.Context, i int) layout.Dimensions {
 					layout.Rigid(u.text(tsLabel, colText, g.cells[i].Name()).Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
-						return icDropDown.Layout(gtx, colTextMuted)
+						return icDropDown.Layout(gtx, colTextSecondary)
 					}),
 				)
 			})
 		})
 		c := m.Stop()
 		if b.Hovered() {
-			paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(rControl)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(rControl)).Op(gtx.Ops))
 		}
 		c.Add(gtx.Ops)
 		u.focusRing(gtx, b, d.Size, rControl)

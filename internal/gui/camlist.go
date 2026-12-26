@@ -64,8 +64,8 @@ func (u *UI) nextCamera(step int) {
 func (u *UI) layoutCamList(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	gtx.Constraints = layout.Exact(size)
-	paint.FillShape(gtx.Ops, colSurface1, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, colOutline, clip.Rect{Min: image.Pt(size.X-gtx.Dp(1), 0), Max: size}.Op())
+	paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Min: image.Pt(size.X-gtx.Dp(1), 0), Max: size}.Op())
 	cams := u.d.Account.Cameras()
 	for _, d := range cams {
 		if u.sideRow(d.DeviceID).Clicked(gtx) {
@@ -130,7 +130,7 @@ func (u *UI) camListRow(gtx layout.Context, d tapo.Device) layout.Dimensions {
 											return st.Icon.Layout(gtx, st.Color)
 										}),
 										layout.Rigid(layout.Spacer{Width: gap1}.Layout),
-										layout.Rigid(u.text(tsCaption, colTextMuted, st.Label).Layout),
+										layout.Rigid(u.text(tsCaption, colTextSecondary, st.Label).Layout),
 									)
 								})
 							}),

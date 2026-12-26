@@ -19,6 +19,7 @@ import (
 
 // settingsView is the Settings screen.
 type settingsView struct {
+	lookGen            int // bumped on entering Settings: only the newest lookups apply
 	list               widget.List
 	signOut, test      widget.Clickable
 	alerts             map[string]*widget.Clickable
@@ -46,16 +47,26 @@ func (s *settingsView) alertBtn(id string) *widget.Clickable {
 func (u *UI) initSettings() {
 	u.onEnter[ScreenSettings] = func() {
 		u.set.notify = true
+		u.set.lookGen++ // an older lookup still running must not win
+		gen := u.set.lookGen
 		if f := u.d.CanNotify; f != nil {
 			u.run(func() func() {
 				ok := f()
-				return func() { u.set.notify = ok }
+				return func() {
+					if gen == u.set.lookGen {
+						u.set.notify = ok
+					}
+				}
 			})
 		}
 		if f := u.d.FFmpegPath; f != nil {
 			u.run(func() func() {
 				p := f()
-				return func() { u.set.ffmpeg = p }
+				return func() {
+					if gen == u.set.lookGen {
+						u.set.ffmpeg = p
+					}
+				}
 			})
 		}
 	}
@@ -178,7 +189,7 @@ func (u *UI) layoutSettings(gtx layout.Context) layout.Dimensions {
 			return u.button(gtx, &s.signOut, "Sign out", BtnOpts{Variant: Danger, Icon: icLogout})
 		}),
 	}})
-	alertRows := []layout.Widget{text(tsBody, colTextMuted, "Show a desktop notification when a camera sees motion or a person. Alerts check every 30 seconds while the app is open.")}
+	alertRows := []layout.Widget{text(tsBody, colTextSecondary, "Show a desktop notification when a camera sees motion or a person. Alerts check every 30 seconds while the app is open.")}
 	for _, d := range cams {
 		alertRows = append(alertRows, sw(s.alertBtn(d.DeviceID), d.Name(), "", st.AlertOn(d.DeviceID)))
 	}
@@ -254,10 +265,10 @@ func (u *UI) layoutSettings(gtx layout.Context) layout.Dimensions {
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Dp(140)
 						gtx.Constraints.Max.X = gtx.Dp(140)
-						return u.text(tsLabel, colAccent, k.Keys).Layout(gtx)
+						return u.text(tsLabel, colAccentText, k.Keys).Layout(gtx)
 					}),
 					layout.Flexed(1, u.text(tsBody, colText, k.What).Layout),
-					layout.Rigid(u.text(tsCaption, colTextMuted, k.Where).Layout),
+					layout.Rigid(u.text(tsCaption, colTextSecondary, k.Where).Layout),
 				)
 			})
 		})
@@ -277,9 +288,9 @@ func (u *UI) layoutSettings(gtx layout.Context) layout.Dimensions {
 	}
 	sections = append(sections, section{"About", []layout.Widget{
 		text(tsBody, colText, "Tapo Viewer · "+version),
-		text(tsCaption, colTextMuted, "FFmpeg: "+ffmpeg),
-		text(tsCaption, colTextMuted, "Settings: "+settingsDir),
-		text(tsCaption, colTextMuted, "Snapshots: "+u.d.SnapshotDir),
+		text(tsCaption, colTextSecondary, "FFmpeg: "+ffmpeg),
+		text(tsCaption, colTextSecondary, "Settings: "+settingsDir),
+		text(tsCaption, colTextSecondary, "Snapshots: "+u.d.SnapshotDir),
 	}})
 	type item struct {
 		title string
@@ -341,7 +352,7 @@ func (u *UI) cardRow(gtx layout.Context, first, last bool, w layout.Widget) layo
 	if last {
 		rr.SW, rr.SE = r, r
 	}
-	paint.FillShape(gtx.Ops, colSurface2, rr.Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colSurface, rr.Op(gtx.Ops))
 	c.Add(gtx.Ops)
 	return d
 }

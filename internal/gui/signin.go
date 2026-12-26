@@ -101,7 +101,7 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 					layout.Rigid(layout.Spacer{Height: gap4}.Layout),
 					layout.Rigid(centred(tsTitle, colText, "Tapo Viewer")),
 					layout.Rigid(layout.Spacer{Height: gap1}.Layout),
-					layout.Rigid(centred(tsBody, colTextMuted, "Sign in with your TP-Link account")),
+					layout.Rigid(centred(tsBody, colTextSecondary, "Sign in with your TP-Link account")),
 					layout.Rigid(layout.Spacer{Height: gap6}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.field(gtx, &s.email, "Email", nil) }),
 					layout.Rigid(layout.Spacer{Height: gap3}.Layout),
@@ -111,7 +111,7 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 							if s.password.Mask == 0 {
 								ic, tip = icHide, "Hide password"
 							}
-							return u.iconBtn(gtx, &s.showPass, ic, tip, IconOpts{Size: 36, Color: colTextMuted, Side: TipLeft})
+							return u.iconBtn(gtx, &s.showPass, ic, tip, IconOpts{Size: 36, Color: colTextSecondary, Side: TipLeft})
 						})
 					}),
 					layout.Rigid(layout.Spacer{Height: gap2}.Layout),
@@ -157,7 +157,7 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 // field is an outlined single-line editor with an optional trailing widget.
 func (u *UI) field(gtx layout.Context, ed *widget.Editor, hint string, trailing layout.Widget) layout.Dimensions {
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	border, width := colOutlineStrong, gtx.Dp(1)
+	border, width := colControlEdge, gtx.Dp(1)
 	if gtx.Focused(ed) {
 		border, width = colAccent, gtx.Dp(2)
 		u.typingNext = true
@@ -169,7 +169,7 @@ func (u *UI) field(gtx layout.Context, ed *widget.Editor, hint string, trailing 
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 					e := material.Editor(u.th, ed, hint)
-					e.Color, e.HintColor, e.SelectionColor = colText, colTextMuted, colorAlpha(colAccent, 0x60)
+					e.Color, e.HintColor, e.SelectionColor = colText, colTextSecondary, colorAlpha(colAccent, 0x60)
 					e.TextSize = tsSubtitle.Size
 					return e.Layout(gtx)
 				})
@@ -185,7 +185,7 @@ func (u *UI) field(gtx layout.Context, ed *widget.Editor, hint string, trailing 
 	c := m.Stop()
 	rect := image.Rectangle{Max: d.Size}
 	r := gtx.Dp(rButton)
-	paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(rect, r).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(rect, r).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, border, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(width)}.Op())
 	c.Add(gtx.Ops)
 	return d
@@ -210,7 +210,7 @@ func (u *UI) checkRow(gtx layout.Context, b *widget.Clickable, label string, on 
 						icCheck.Layout(c, colOnAccent)
 						off.Pop()
 					} else {
-						paint.FillShape(gtx.Ops, colOutlineStrong, clip.Stroke{Path: clip.UniformRRect(image.Rect(1, 1, sz-1, sz-1), r).Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
+						paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: clip.UniformRRect(image.Rect(1, 1, sz-1, sz-1), r).Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
 					}
 					return layout.Dimensions{Size: image.Pt(sz, sz)}
 				}),

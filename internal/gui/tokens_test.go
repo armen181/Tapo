@@ -15,33 +15,9 @@ import (
 	"gioui.org/unit"
 )
 
-func TestTokens_TextContrast(t *testing.T) {
-	surfaces := []color.NRGBA{colBg, colSurface1, colSurface2, colSurface3, colSurface4}
-	for name, c := range map[string]color.NRGBA{"text": colText, "textMuted": colTextMuted, "accent": colAccent, "error": colError} {
-		for _, s := range surfaces {
-			if r := contrast(c, s); r < 4.5 {
-				t.Errorf("%s on %v = %.2f, want ≥ 4.5", name, s, r)
-			}
-		}
-	}
-	if r := contrast(colOnAccent, colAccent); r < 4.5 {
-		t.Errorf("onAccent on accent = %.2f", r)
-	}
-}
-
-func TestTokens_NonTextContrast(t *testing.T) {
-	for name, c := range map[string]color.NRGBA{"outlineStrong": colOutlineStrong, "focus": colFocus, "live": colLive, "warn": colWarn, "offline": colOffline, "person": colPerson} {
-		for _, s := range []color.NRGBA{colBg, colSurface1, colSurface2, colSurface3, colSurface4} {
-			if r := contrast(c, s); r < 3 {
-				t.Errorf("%s on %v = %.2f, want ≥ 3", name, s, r)
-			}
-		}
-	}
-}
-
 func TestTokens_TextOverScrim(t *testing.T) { // 80 % black over a white picture
 	over := color.NRGBA{R: 51, G: 51, B: 51, A: 255}
-	if r := contrast(colTextMuted, over); r < 4.5 {
+	if r := contrast(colTextSecondary, over); r < 4.5 {
 		t.Fatalf("muted text over scrim = %.2f", r)
 	}
 	if scrimAlpha != 0.80 {

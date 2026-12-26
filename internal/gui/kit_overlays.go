@@ -118,8 +118,8 @@ func (u *UI) menuAnchor(gtx layout.Context, owner *widget.Clickable, size image.
 	}
 	off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 	rect := image.Rectangle{Max: pd.Size}
-	paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, colOutline, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+	paint.FillShape(gtx.Ops, colElevated, clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 	area := clip.Rect(rect).Push(gtx.Ops)
 	event.Op(gtx.Ops, &m.list) // the menu swallows the pointer
 	pc.Add(gtx.Ops)
@@ -145,7 +145,7 @@ func (u *UI) menuRow(gtx layout.Context, i int) layout.Dimensions {
 		case it.Danger:
 			fg = colError
 		case it.Disabled:
-			fg = colTextMuted
+			fg = colTextSecondary
 		}
 		rm := op.Record(gtx.Ops)
 		d := layout.Inset{Left: gap3, Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -161,7 +161,7 @@ func (u *UI) menuRow(gtx layout.Context, i int) layout.Dimensions {
 					}
 					c := fg
 					if it.Selected {
-						c = colAccent
+						c = colAccentText
 					}
 					return ic.Layout(gtx, c)
 				}),
@@ -173,7 +173,7 @@ func (u *UI) menuRow(gtx layout.Context, i int) layout.Dimensions {
 		})
 		rc := rm.Stop()
 		if (b.Hovered() || u.focusable(gtx, b)) && gtx.Enabled() {
-			paint.FillShape(gtx.Ops, colSurface4, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(rControl)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colControlPressed, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(rControl)).Op(gtx.Ops))
 		}
 		rc.Add(gtx.Ops)
 		u.focusRing(gtx, b, d.Size, rControl)
@@ -343,7 +343,7 @@ func (u *UI) layoutDialog(gtx layout.Context) {
 						return layout.Dimensions{}
 					}
 					return layout.Inset{Top: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						l := u.text(tsBody, colTextMuted, d.Text)
+						l := u.text(tsBody, colTextSecondary, d.Text)
 						l.MaxLines = 6
 						return l.Layout(gtx)
 					})
@@ -385,8 +385,8 @@ func (u *UI) layoutDialog(gtx layout.Context) {
 		})
 		c := m.Stop()
 		rect := image.Rectangle{Max: dims.Size}
-		paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(rect, gtx.Dp(rCard)).Op(gtx.Ops))
-		paint.FillShape(gtx.Ops, colOutline, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rCard)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+		paint.FillShape(gtx.Ops, colElevated, clip.UniformRRect(rect, gtx.Dp(rCard)).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rCard)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 		area := clip.Rect(rect).Push(gtx.Ops)
 		event.Op(gtx.Ops, &s.panel) // clicks on the panel don't reach the scrim
 		c.Add(gtx.Ops)
@@ -448,7 +448,7 @@ func (u *UI) sheet(gtx layout.Context, side SheetSide, f *fade, scrim *tapArea, 
 	default:
 		rr = clip.RRect{Rect: rect, NW: r, NE: r}
 	}
-	paint.FillShape(gtx.Ops, colSurface1, rr.Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colSidebar, rr.Op(gtx.Ops))
 	area := clip.Rect(rect).Push(gtx.Ops)
 	event.Op(gtx.Ops, panelTag)
 	c.Add(gtx.Ops)
@@ -499,8 +499,8 @@ func (u *UI) layoutToast(gtx layout.Context) {
 			})
 			c := m.Stop()
 			rect := image.Rectangle{Max: dims.Size}
-			paint.FillShape(gtx.Ops, colSurface4, clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, colOutline, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+			paint.FillShape(gtx.Ops, colControlPressed, clip.UniformRRect(rect, gtx.Dp(rButton)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 			c.Add(gtx.Ops)
 			return dims
 		})

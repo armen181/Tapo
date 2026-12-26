@@ -85,8 +85,8 @@ func (u *UI) tooltip(gtx layout.Context, b *widget.Clickable, tip string, side T
 	}
 	off := op.Offset(at).Push(gtx.Ops)
 	rect := image.Rectangle{Max: ld.Size}
-	paint.FillShape(gtx.Ops, colorAlpha(colSurface4, uint8(250*alpha)), clip.UniformRRect(rect, gtx.Dp(rControl)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, colorAlpha(colOutline, uint8(255*alpha)), clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rControl)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+	paint.FillShape(gtx.Ops, colorAlpha(colControlPressed, uint8(250*alpha)), clip.UniformRRect(rect, gtx.Dp(rControl)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colorAlpha(colSeparator, uint8(255*alpha)), clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(rControl)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 	lc.Add(gtx.Ops)
 	area := clip.Rect(rect).Push(gtx.Ops)
 	event.Op(gtx.Ops, &t.hoverTag)

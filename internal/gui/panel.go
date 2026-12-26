@@ -178,7 +178,7 @@ func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 										layout.Rigid(u.text(tsLabel, colText, k.Label).Layout),
 									)
 								}),
-								layout.Rigid(u.text(tsCaption, colTextMuted, eventWhen(e.Time, u.d.Now())).Layout),
+								layout.Rigid(u.text(tsCaption, colTextSecondary, eventWhen(e.Time, u.d.Now())).Layout),
 							)
 						}),
 					)

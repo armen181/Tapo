@@ -120,8 +120,8 @@ func (u *UI) layoutShell(gtx layout.Context, content layout.Widget) layout.Dimen
 var destIcons = [...]*widget.Icon{icLive, icBell, icSettings}
 
 func (u *UI) rail(gtx layout.Context, size image.Point) {
-	paint.FillShape(gtx.Ops, colSurface1, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, colOutline, clip.Rect{Min: image.Pt(size.X-gtx.Dp(1), 0), Max: size}.Op())
+	paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Min: image.Pt(size.X-gtx.Dp(1), 0), Max: size}.Op())
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &u.shell.railBg)
 	area.Pop()
@@ -144,14 +144,14 @@ func (u *UI) rail(gtx layout.Context, size image.Point) {
 	// Account at the bottom.
 	ab := gtx.Dp(40)
 	off := op.Offset(image.Pt((size.X-ab)/2, size.Y-ab-gtx.Dp(16))).Push(gtx.Ops)
-	d := u.iconBtn(gtx, &u.shell.account, icAccount, "Account", IconOpts{Side: TipRight, Color: colTextMuted})
+	d := u.iconBtn(gtx, &u.shell.account, icAccount, "Account", IconOpts{Side: TipRight, Color: colTextSecondary})
 	u.menuAnchor(gtx, &u.shell.account, d.Size)
 	off.Pop()
 }
 
 func (u *UI) bottomBar(gtx layout.Context, size image.Point, top int) {
-	paint.FillShape(gtx.Ops, colSurface1, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, colOutline, clip.Rect{Max: image.Pt(size.X, gtx.Dp(1))}.Op())
+	paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Max: image.Pt(size.X, gtx.Dp(1))}.Op())
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &u.shell.railBg)
 	area.Pop()
@@ -181,13 +181,13 @@ func (u *UI) navItem(gtx layout.Context, d Dest, selected, bar bool) layout.Dime
 			top = gtx.Dp(6)
 		}
 		pill := image.Rect((size.X-pw)/2, top, (size.X+pw)/2, top+ph)
-		fg, lc := colTextMuted, colTextMuted
+		fg, lc := colTextSecondary, colTextSecondary
 		switch {
 		case selected:
 			paint.FillShape(gtx.Ops, colorAlpha(colAccent, 0x33), clip.UniformRRect(pill, ph/2).Op(gtx.Ops))
-			fg, lc = colAccent, colText
+			fg, lc = colAccentText, colText
 		case b.Hovered():
-			paint.FillShape(gtx.Ops, colSurface3, clip.UniformRRect(pill, ph/2).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(pill, ph/2).Op(gtx.Ops))
 			fg, lc = colText, colText
 		}
 		is := gtx.Dp(24)
@@ -268,10 +268,10 @@ func (u *UI) shortcutList(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Dp(132)
 					gtx.Constraints.Max.X = gtx.Dp(132)
-					return u.text(tsLabel, colAccent, s.Keys).Layout(gtx)
+					return u.text(tsLabel, colAccentText, s.Keys).Layout(gtx)
 				}),
 				layout.Flexed(1, u.text(tsBody, colText, s.What).Layout),
-				layout.Rigid(u.text(tsCaption, colTextMuted, s.Where).Layout),
+				layout.Rigid(u.text(tsCaption, colTextSecondary, s.Where).Layout),
 			)
 		})
 	})

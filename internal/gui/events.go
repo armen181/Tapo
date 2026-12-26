@@ -432,7 +432,7 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	lg := gtx
 	lg.Constraints = layout.Exact(image.Pt(listW, size.Y))
 	list(lg)
-	paint.FillShape(gtx.Ops, colOutline, clip.Rect{Min: image.Pt(listW, 0), Max: image.Pt(listW+gtx.Dp(1), size.Y)}.Op())
+	paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Min: image.Pt(listW, 0), Max: image.Pt(listW+gtx.Dp(1), size.Y)}.Op())
 	off := op.Offset(image.Pt(listW+gtx.Dp(1), 0)).Push(gtx.Ops)
 	dg := gtx
 	dg.Constraints = layout.Exact(image.Pt(size.X-listW-gtx.Dp(1), size.Y))
@@ -508,7 +508,7 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 				})
 			}
 			if r := rows[i]; r.header != "" {
-				return layout.Inset{Top: gap4, Bottom: gap2}.Layout(gtx, u.text(tsLabel, colTextMuted, r.header).Layout)
+				return layout.Inset{Top: gap4, Bottom: gap2}.Layout(gtx, u.text(tsLabel, colTextSecondary, r.header).Layout)
 			}
 			e := *rows[i].event
 			return u.eventRowView(gtx, e, split && e.ID == v.sel)
@@ -601,7 +601,7 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool) layou
 									if e.Clip != nil {
 										dur = fmtDur(e.Clip.Duration)
 									}
-									return u.text(tsCaption, colTextMuted, e.Time.Format("15:04")+" · "+dur).Layout(gtx)
+									return u.text(tsCaption, colTextSecondary, e.Time.Format("15:04")+" · "+dur).Layout(gtx)
 								}),
 							)
 						})
@@ -621,10 +621,10 @@ func (u *UI) snapBox(gtx layout.Context, e tapo.Event, w, h unit.Dp) layout.Dime
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(rControl)).Push(gtx.Ops).Pop()
 	img := u.eventSnap(e)
 	if img == nil {
-		paint.FillShape(gtx.Ops, colSurface3, clip.Rect{Max: size}.Op())
+		paint.FillShape(gtx.Ops, colControl, clip.Rect{Max: size}.Op())
 		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(22), gtx.Dp(22)))
-			return icCamera.Layout(gtx, colTextFaint)
+			return icCamera.Layout(gtx, colTextTertiary)
 		})
 		return layout.Dimensions{Size: size}
 	}
