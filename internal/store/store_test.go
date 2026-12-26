@@ -71,7 +71,7 @@ func TestTerminalUUID_Stable(t *testing.T) {
 	if a != b || !uuidV4.MatchString(a) {
 		t.Fatalf("uuids %q %q", a, b)
 	}
-	if kr.m["github.com/armen181/Tapo/terminal-uuid"] != a {
+	if kr.m["tapo-go/terminal-uuid"] != a {
 		t.Fatalf("not persisted under tapo-go/terminal-uuid: %v", kr.m)
 	}
 }
