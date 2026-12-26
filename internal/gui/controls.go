@@ -243,7 +243,7 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 		return u.panelNote(gtx, "Camera controls aren't available.")
 	case c.loading:
 		return layout.Inset{Top: gap6, Bottom: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 28) })
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 28, colTextSecondary) })
 		})
 	case c.err != nil:
 		return layout.Inset{Left: gap4, Right: gap4, Top: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

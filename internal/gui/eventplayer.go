@@ -249,7 +249,7 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 	state := c.State()
 	switch state {
 	case video.ClipLoading:
-		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 36) })
+		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 36, colTextSecondary) })
 	case video.ClipFailed:
 		layout.Center.Layout(gtx, u.text(tsBody, colText, "Couldn't play the clip: "+friendly(c.Err())).Layout)
 	}

@@ -352,7 +352,7 @@ func (u *UI) videoOverlay(gtx layout.Context, st video.Status, hasPicture, small
 			)
 		default:
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, spin) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, spin, colTextSecondary) }),
 				layout.Rigid(layout.Spacer{Height: 12}.Layout),
 				layout.Rigid(u.text(TypeStyle{textSize, textSize + 6, tsBody.Weight}, colTextSecondary, "Connecting…").Layout),
 			)

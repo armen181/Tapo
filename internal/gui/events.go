@@ -483,7 +483,7 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 	v := &u.evs
 	switch {
 	case len(v.items) == 0 && v.loading:
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 32) })
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 32, colTextSecondary) })
 	case len(v.items) == 0 && v.err != nil:
 		return u.emptyState(gtx, icWarning, "Couldn't load events", friendly(v.err), &v.retry, "Try again")
 	case len(v.items) == 0:

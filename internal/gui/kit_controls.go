@@ -483,7 +483,3 @@ func (u *UI) emptyState(gtx layout.Context, ic *widget.Icon, title, msg string, 
 	})
 }
 
-// spinner is the accent progress ring.
-func (u *UI) spinner(gtx layout.Context, size unit.Dp) layout.Dimensions {
-	return u.spinnerColor(gtx, size, colAccent)
-}

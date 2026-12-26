@@ -2,7 +2,6 @@ package gui
 
 import (
 	"image"
-	"image/color"
 	"time"
 
 	"gioui.org/io/event"
@@ -12,7 +11,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 )
 
 const tipDelay = 500 * time.Millisecond
@@ -103,10 +101,4 @@ func (u *UI) dismissTip() bool {
 	u.tip.dismissed, u.tip.shown, u.tip.wasShown = u.tip.owner, false, false
 	u.redraw()
 	return true
-}
-
-func materialLoader(u *UI, c color.NRGBA) material.LoaderStyle {
-	l := material.Loader(u.th)
-	l.Color = c
-	return l
 }

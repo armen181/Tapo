@@ -69,7 +69,7 @@ func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o Btn
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						switch {
 						case o.Busy:
-							return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinnerColor(gtx, 16, fg) })
+							return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 16, fg) })
 						case o.Icon != nil:
 							return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
@@ -372,14 +372,3 @@ func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
 
 func (u *UI) reduceMotion() bool { return u.d.Settings.ReduceMotion }
 
-// spinnerColor is a progress ring (a still ring with Reduce motion).
-func (u *UI) spinnerColor(gtx layout.Context, size unit.Dp, c color.NRGBA) layout.Dimensions {
-	s := gtx.Dp(size)
-	gtx.Constraints = layout.Exact(image.Pt(s, s))
-	if u.reduceMotion() {
-		paint.FillShape(gtx.Ops, c, clip.Stroke{Path: clip.Ellipse{Max: image.Pt(s, s)}.Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
-		return layout.Dimensions{Size: image.Pt(s, s)}
-	}
-	l := materialLoader(u, c)
-	return l.Layout(gtx)
-}

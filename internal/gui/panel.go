@@ -149,7 +149,7 @@ func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 	case v.loading && len(v.items) == 0:
 		return layout.Inset{Top: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 28) })
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 28, colTextSecondary) })
 		})
 	case v.err != nil:
 		return u.emptyState(gtx, icWarning, "Couldn't load events", friendly(v.err), &v.retry, "Try again")

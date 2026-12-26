@@ -165,7 +165,8 @@ type UI struct {
 	lookCheckedAt time.Time       // when it was last started
 	osLook        appearance.Info // what the system reported last
 
-	anims map[any]*widgetAnim // the controls' motion state (motion.go)
+	anims   map[any]*widgetAnim      // the controls' motion state (motion.go)
+	shadows map[shadowKey]*shadowTex // cached shadow slices (materials.go)
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }
@@ -356,7 +357,7 @@ func (u *UI) layoutStarting(gtx layout.Context) {
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 48) }),
 			layout.Rigid(layout.Spacer{Height: gap6}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.spinner(gtx, 32) }),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 32, colTextSecondary) }),
 			layout.Rigid(layout.Spacer{Height: gap4}.Layout),
 			layout.Rigid(u.text(tsBody, colTextSecondary, "Connecting to Tapo…").Layout),
 		)
