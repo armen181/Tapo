@@ -95,12 +95,11 @@ func TestMenu_OwnerGoneCloses(t *testing.T) {
 	if u.menu.owner != nil {
 		t.Fatal("the menu stayed open after its button disappeared")
 	}
-	r := u.navRects[1]
-	x.click(f32.Pt(float32(r.Min.X+r.Dx()/2), float32(r.Min.Y+r.Dy()/2)))
+	x.click(centre(t, &x, "Show the sidebar"))
 	x.frame(u, 400, 700)
 	x.frame(u, 400, 700)
-	if u.Screen() != ScreenEvents {
-		t.Fatalf("the first click after the resize was lost (screen %v)", u.Screen())
+	if !u.side.overlayOpen {
+		t.Fatal("the first click after the resize was lost (the sidebar didn't open)")
 	}
 }
 

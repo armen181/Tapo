@@ -20,13 +20,18 @@ func TestLayout_EverySizeAndScale(t *testing.T) {
 				for _, show := range shows {
 					show()
 					u.Drain()
-					frame(u, sz.X, sz.Y) // must not panic
-					frame(u, sz.X, sz.Y)
-					if u.Screen() == ScreenCamera && sz.X < 600 {
-						continue // a detail screen on compact: a back button instead
+					var x routed
+					x.frame(u, sz.X, sz.Y) // must not panic
+					x.frame(u, sz.X, sz.Y)
+					if u.Screen() == ScreenCamera {
+						continue // a detail screen: Back and its own controls
 					}
-					if len(u.navRects) != 3 {
-						t.Errorf("screen %v: %d navigation targets", u.Screen(), len(u.navRects))
+					if u.sidebarDocked() {
+						if len(u.navRects) != 2 {
+							t.Errorf("screen %v: %d navigation targets in the sidebar", u.Screen(), len(u.navRects))
+						}
+					} else if b, ok := boundsOf(&x, "Show the sidebar"); !ok || b.Dx() < 32 || b.Dy() < 32 {
+						t.Errorf("screen %v: no sidebar button (%v) with the sidebar hidden", u.Screen(), b)
 					}
 					for _, r := range u.navRects {
 						if r.Dx() < 32 || r.Dy() < 32 || !r.In(image.Rect(0, 0, sz.X, sz.Y)) {

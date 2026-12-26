@@ -134,6 +134,9 @@ func (u *UI) OpenCamera(id string) {
 	}
 	u.leave(u.screen)
 	u.cameraID = id
+	if u.screen != ScreenCamera {
+		u.startTransition(u.screen, ScreenCamera)
+	}
 	u.lastScreen, u.screen = u.screen, ScreenCamera
 	u.enter(ScreenCamera)
 	u.updateTitle()
@@ -173,6 +176,7 @@ func (u *UI) setScreen(s Screen) {
 		return
 	}
 	u.leave(u.screen)
+	u.startTransition(u.screen, s)
 	u.lastScreen, u.screen = u.screen, s
 	u.rememberLiveView(s)
 	u.enter(s)

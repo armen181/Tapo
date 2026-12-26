@@ -105,7 +105,10 @@ type UI struct {
 	onLeave    map[Screen]func()
 
 	signin        signinForm
-	shell         shellState
+	side          sidebarState
+	sidebarAt     image.Point       // where the sidebar is drawn, last frame
+	trans         transition        // the screen transition
+	transOffset   image.Point       // its content offset, last frame
 	navRects      []image.Rectangle // destination targets in window coordinates, last frame (tests)
 	contentOrigin image.Point       // where the screen's content starts in the window, last frame
 	frameNo       int               // frames drawn (pictures remember when they were last drawn)
@@ -156,7 +159,6 @@ type UI struct {
 	dlg              dialogState
 	refocus          event.Tag // gets the focus on the next frame (a closed menu's owner)
 	toastIsErr       bool
-	bottomBarShown   bool // the compact bottom bar was drawn last frame
 
 	// Appearance (palette.go).
 	look          lookKey         // what the colours were last derived from
@@ -336,6 +338,7 @@ func (u *UI) escape() {
 	case u.dismissTip():
 	case u.closeMenu():
 	case u.closeDialog():
+	case u.closeSidebarOverlay():
 	case u.screen == ScreenCamera && u.cam.listOpen:
 		u.cam.listOpen = false
 		u.cam.listSheet.set(false, u.d.Now())

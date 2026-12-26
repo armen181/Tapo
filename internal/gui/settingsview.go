@@ -305,25 +305,25 @@ func (u *UI) layoutSettings(gtx layout.Context) layout.Dimensions {
 			items = append(items, item{row: r, first: i == 0, last: i == len(sec.rows)-1})
 		}
 	}
-	title := tsTitle
-	if widthClass(widthDp(gtx)) >= WExpanded {
-		title = tsLargeTitle
-	}
 	s.list.Axis = layout.Vertical
-	return material.List(u.th, &s.list).Layout(gtx, len(items)+1, func(gtx layout.Context, i int) layout.Dimensions {
-		return layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(720))
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			if i == 0 {
-				return layout.Inset{Top: pad, Bottom: gap2}.Layout(gtx, u.text(title, colText, "Settings").Layout)
-			}
-			it := items[i-1]
-			if it.title != "" {
-				return u.sectionHeader(gtx, it.title)
-			}
-			return u.cardRow(gtx, it.first, it.last, it.row)
-		})
-	})
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.toolbar(gtx, Toolbar{Title: "Settings"})
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return material.List(u.th, &s.list).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
+				return layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(720))
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					it := items[i]
+					if it.title != "" {
+						return u.sectionHeader(gtx, it.title)
+					}
+					return u.cardRow(gtx, it.first, it.last, it.row)
+				})
+			})
+		}),
+	)
 }
 
 // colorT is a colour (short name for the closures above).

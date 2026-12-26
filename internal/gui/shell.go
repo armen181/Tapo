@@ -2,16 +2,13 @@ package gui
 
 import (
 	"image"
+	"runtime"
+	"time"
 
-	"gioui.org/io/event"
 	"gioui.org/io/key"
-	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
-	"gioui.org/widget"
 )
 
 // Dest is a top-level destination of the app (spec "Shell and navigation").
@@ -67,165 +64,124 @@ func (u *UI) rememberLiveView(s Screen) {
 // ShowSettings shows the Settings screen.
 func (u *UI) ShowSettings() { u.setScreen(ScreenSettings) }
 
-// shellState holds the rail / bottom bar widgets.
-type shellState struct {
-	dest    [3]widget.Clickable
-	account widget.Clickable
-	railBg  bool // swallows clicks on the rail's empty parts
-}
-
-// isDetail reports screens that replace the bottom bar with a back button.
+// isDetail reports screens shown in place of a destination (Back returns).
 func isDetail(s Screen) bool { return s == ScreenCamera || s == ScreenEvent }
 
-// layoutShell draws the rail (≥ 600 dp) or the bottom bar (compact, not on
-// detail screens) around content.
+// layoutShell draws the sidebar (docked beside the content, or sliding over
+// it) and the content with the current screen transition.
 func (u *UI) layoutShell(gtx layout.Context, content layout.Widget) layout.Dimensions {
-	for i := range u.shell.dest {
-		if u.shell.dest[i].Clicked(gtx) {
-			u.goDest(Dest(i))
-		}
-	}
-	if u.shell.account.Clicked(gtx) {
-		u.openAccountMenu()
-	}
-	u.navRects = u.navRects[:0]
-	u.bottomBarShown = false
-	u.contentOrigin = image.Point{}
+	u.sidebarClicks(gtx)
 	size := gtx.Constraints.Max
-	if widthClass(widthDp(gtx)) == WCompact {
-		if isDetail(u.screen) {
-			return content(gtx)
-		}
-		barH := max(gtx.Dp(64), gtx.Dp(6+32+4)+gtx.Sp(tsCaption.Line)+gtx.Dp(4))
-		cg := gtx
-		cg.Constraints = layout.Exact(image.Pt(size.X, size.Y-barH))
-		content(cg)
-		off := op.Offset(image.Pt(0, size.Y-barH)).Push(gtx.Ops)
-		u.bottomBar(gtx, image.Pt(size.X, barH), size.Y-barH)
-		off.Pop()
-		u.bottomBarShown = true
-		return layout.Dimensions{Size: size}
+	docked := u.sidebarDocked()
+	if docked {
+		u.side.overlayOpen = false
 	}
-	railW := gtx.Dp(80)
-	u.contentOrigin = image.Pt(railW, 0)
-	u.rail(gtx, image.Pt(railW, size.Y))
-	off := op.Offset(image.Pt(railW, 0)).Push(gtx.Ops)
+	u.contentOrigin = image.Point{}
+	if docked {
+		u.contentOrigin = image.Pt(gtx.Dp(u.sidebarW())+2*gtx.Dp(sidebarInset), 0)
+	}
 	cg := gtx
-	cg.Constraints = layout.Exact(image.Pt(size.X-railW, size.Y))
-	content(cg)
+	cg.Constraints = layout.Exact(image.Pt(size.X-u.contentOrigin.X, size.Y))
+	off := op.Offset(u.contentOrigin).Push(gtx.Ops)
+	u.withTransition(cg, content)
 	off.Pop()
+	u.navRects = u.navRects[:0]
+	u.sidebarLayer(gtx, docked)
 	return layout.Dimensions{Size: size}
 }
 
-var destIcons = [...]*Icon{icLive, icBell, icSettings}
+// Screen transitions (spec "Stage 7b: Motion"): destinations fade in and
+// rise 8 dp; detail screens slide in 24 dp from the right; Back from the
+// left.
+const (
+	transRise = iota
+	transPush
+	transPop
+)
 
-func (u *UI) rail(gtx layout.Context, size image.Point) {
-	paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Min: image.Pt(size.X-gtx.Dp(1), 0), Max: size}.Op())
-	area := clip.Rect{Max: size}.Push(gtx.Ops)
-	event.Op(gtx.Ops, &u.shell.railBg)
-	area.Pop()
-	// App mark.
-	mark := op.Offset(image.Pt((size.X-gtx.Dp(32))/2, gtx.Dp(16))).Push(gtx.Ops)
-	appMark(gtx, 32)
-	mark.Pop()
-	y := gtx.Dp(72)
-	itemH := gtx.Dp(8+32+4) + gtx.Sp(tsCaption.Line) + gtx.Dp(6) // pill + label (grows with Text size)
-	cur := destOf(u.screen)
-	for i := range u.shell.dest {
-		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-		g := gtx
-		g.Constraints = layout.Exact(image.Pt(size.X, itemH))
-		u.navItem(g, Dest(i), Dest(i) == cur, false)
-		off.Pop()
-		u.navRects = append(u.navRects, image.Rect(0, y, size.X, y+itemH))
-		y += itemH + gtx.Dp(4)
+type transition struct {
+	kind    int
+	f       fade
+	pending bool
+}
+
+// startTransition begins the transition into screen s from old.
+func (u *UI) startTransition(old, s Screen) {
+	k := transRise
+	switch {
+	case isDetail(s) && !isDetail(old):
+		k = transPush
+	case isDetail(old) && !isDetail(s):
+		k = transPop
 	}
-	// Account at the bottom.
-	ab := gtx.Dp(40)
-	off := op.Offset(image.Pt((size.X-ab)/2, size.Y-ab-gtx.Dp(16))).Push(gtx.Ops)
-	d := u.iconBtn(gtx, &u.shell.account, icAccount, "Account", IconOpts{Side: TipRight, Color: colTextSecondary})
-	u.menuAnchor(gtx, &u.shell.account, d.Size)
-	off.Pop()
+	u.trans = transition{kind: k, pending: true}
 }
 
-func (u *UI) bottomBar(gtx layout.Context, size image.Point, top int) {
-	paint.FillShape(gtx.Ops, colSidebar, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Max: image.Pt(size.X, gtx.Dp(1))}.Op())
-	area := clip.Rect{Max: size}.Push(gtx.Ops)
-	event.Op(gtx.Ops, &u.shell.railBg)
-	area.Pop()
-	w := size.X / len(u.shell.dest)
-	cur := destOf(u.screen)
-	for i := range u.shell.dest {
-		off := op.Offset(image.Pt(i*w, 0)).Push(gtx.Ops)
-		g := gtx
-		g.Constraints = layout.Exact(image.Pt(w, size.Y))
-		u.navItem(g, Dest(i), Dest(i) == cur, true)
-		off.Pop()
-		u.navRects = append(u.navRects, image.Rect(i*w, top, (i+1)*w, top+size.Y))
+// withTransition draws content faded and offset by the running transition.
+func (u *UI) withTransition(gtx layout.Context, content layout.Widget) {
+	t := &u.trans
+	if t.pending {
+		t.pending = false
+		t.f = fade{}
+		t.f.set(true, gtx.Now)
 	}
+	v := float32(1)
+	if !t.f.at.IsZero() {
+		v = t.f.value(gtx, 220*time.Millisecond, u.reduceMotion())
+	}
+	off := image.Point{}
+	switch t.kind {
+	case transRise:
+		off.Y = int((1 - v) * float32(gtx.Dp(8)))
+	case transPush:
+		off.X = int((1 - v) * float32(gtx.Dp(24)))
+	case transPop:
+		off.X = -int((1 - v) * float32(gtx.Dp(24)))
+	}
+	u.transOffset = off
+	if v >= 1 {
+		content(gtx)
+		return
+	}
+	st := op.Offset(off).Push(gtx.Ops)
+	opa := paint.PushOpacity(gtx.Ops, v)
+	content(gtx)
+	opa.Pop()
+	st.Pop()
 }
 
-// navItem is one destination: a pill with the icon, and the label below.
-func (u *UI) navItem(gtx layout.Context, d Dest, selected, bar bool) layout.Dimensions {
-	b := &u.shell.dest[d]
-	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(destLabels[d]).Add(gtx.Ops)
-		semantic.SelectedOp(selected).Add(gtx.Ops)
-		size := gtx.Constraints.Max
-		pw, ph := gtx.Dp(56), gtx.Dp(32)
-		top := gtx.Dp(8)
-		if bar {
-			top = gtx.Dp(6)
-		}
-		pill := image.Rect((size.X-pw)/2, top, (size.X+pw)/2, top+ph)
-		fg, lc := colTextSecondary, colTextSecondary
-		switch {
-		case selected:
-			paint.FillShape(gtx.Ops, colorAlpha(colAccent, 0x33), clip.UniformRRect(pill, ph/2).Op(gtx.Ops))
-			fg, lc = colAccentText, colText
-		case b.Hovered():
-			paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(pill, ph/2).Op(gtx.Ops))
-			fg, lc = colText, colText
-		}
-		is := gtx.Dp(24)
-		io := op.Offset(image.Pt((size.X-is)/2, top+(ph-is)/2)).Push(gtx.Ops)
-		ig := gtx
-		ig.Constraints = layout.Exact(image.Pt(is, is))
-		n := 0
-		if d == DestEvents {
-			n = u.newEvents
-		}
-		u.badge(ig, n, func(gtx layout.Context) layout.Dimensions { return destIcons[d].Layout(gtx, fg) })
-		io.Pop()
-		lo := op.Offset(image.Pt(0, top+ph+gtx.Dp(4))).Push(gtx.Ops)
-		lg := gtx
-		lg.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: image.Pt(size.X, gtx.Sp(tsCaption.Line))}
-		l := u.text(tsCaption, lc, destLabels[d])
-		l.Alignment = text.Middle
-		if selected {
-			l.Font.Weight = tsCallout.Weight
-		}
-		l.Layout(lg)
-		lo.Pop()
-		u.focusRing(gtx, b, size, rButton)
-		return layout.Dimensions{Size: size}
-	})
-}
-
-// openAccountMenu opens the account menu: the email, and Sign out.
+// openAccountMenu opens the account menu: the email, Preferences,
+// Keyboard shortcuts and Sign out.
 func (u *UI) openAccountMenu() {
 	email := u.d.Account.Status().Email
 	if email == "" {
 		email = "Signed in"
 	}
-	u.openMenu(&u.shell.account, []MenuItem{{Label: email, Icon: icAccount, Disabled: true}, {Label: "Sign out", Icon: icLogout}}, func(i int) {
-		if i == 1 {
+	u.openMenu(&u.side.account, []MenuItem{
+		{Label: email, Icon: icAccount, Disabled: true},
+		{Separator: true},
+		{Label: "Preferences…", Icon: icSettings, Shortcut: shortcutKey(",")},
+		{Label: "Keyboard shortcuts", Icon: icKeyboard, Shortcut: "?"},
+		{Separator: true},
+		{Label: "Sign out", Icon: icLogout},
+	}, func(i int) {
+		switch i {
+		case 2:
+			u.ShowSettings()
+		case 3:
+			u.openShortcuts()
+		case 5:
 			u.SignOut()
 		}
 	}, TipAbove)
+}
+
+// shortcutKey names a Ctrl (Cmd on macOS) shortcut.
+func shortcutKey(k string) string {
+	if runtime.GOOS == "darwin" {
+		return "⌘" + k
+	}
+	return "Ctrl+" + k
 }
 
 // shortcut is one keyboard shortcut, for the sheet and Settings.
@@ -234,7 +190,8 @@ type shortcut struct{ Keys, What, Where string }
 var shortcuts = []shortcut{
 	{"Ctrl+1", "Live", "Everywhere"},
 	{"Ctrl+2", "Events", "Everywhere"},
-	{"Ctrl+3", "Settings", "Everywhere"},
+	{"Ctrl+3 or Ctrl+,", "Settings", "Everywhere"},
+	{"Ctrl+\\", "Show or hide the sidebar", "Everywhere"},
 	{"Esc", "Close or go back", "Everywhere"},
 	{"? or F1", "This list", "Everywhere"},
 	{"Tab / Shift+Tab", "Move between controls", "Everywhere"},
@@ -322,6 +279,8 @@ func (u *UI) shellKeys(gtx layout.Context) {
 			key.Filter{Name: "1", Required: key.ModShortcut},
 			key.Filter{Name: "2", Required: key.ModShortcut},
 			key.Filter{Name: "3", Required: key.ModShortcut},
+			key.Filter{Name: ",", Required: key.ModShortcut},
+			key.Filter{Name: `\`, Required: key.ModShortcut},
 			key.Filter{Name: "?", Optional: key.ModShift},
 			key.Filter{Name: "/", Required: key.ModShift},
 			key.Filter{Name: key.NameF1},
@@ -340,6 +299,15 @@ func (u *UI) shellKeys(gtx layout.Context) {
 			}
 			u.closeMenu()
 			u.goDest(Dest(e.Name[0] - '1'))
+		case ",":
+			if !u.modal() {
+				u.closeMenu()
+				u.ShowSettings()
+			}
+		case `\`:
+			if !u.modal() {
+				u.toggleSidebar()
+			}
 		case "?", "/":
 			if u.singleKeysOn() {
 				u.openShortcuts()

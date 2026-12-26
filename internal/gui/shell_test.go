@@ -48,24 +48,20 @@ func TestShell_CtrlNumberShortcuts(t *testing.T) {
 	}
 }
 
-func TestShell_RailWideBottomBarCompact(t *testing.T) {
+func TestShell_SidebarWideHiddenCompact(t *testing.T) {
 	u, a, _ := signedInUI(t, 4)
 	frame(u, 1280, 800)
-	if len(u.navRects) != 3 || u.navRects[0].Max.X > 80 || u.navRects[0].Dy() < 56 {
-		t.Fatalf("wide: rects %v (rail items 80 dp wide, 56 dp tall, on the left)", u.navRects)
+	if len(u.navRects) != 2 || u.navRects[0].Max.X > 8+232 || u.navRects[0].Dy() < 32 {
+		t.Fatalf("wide: rects %v (sidebar rows on the left, ≥ 32 dp tall)", u.navRects)
 	}
-	frame(u, 400, 700)
-	if len(u.navRects) != 3 || u.navRects[0].Min.Y < 700-64 {
-		t.Fatalf("compact: rects %v (bottom bar)", u.navRects)
-	}
-	u.OpenCamera(a.cams[0].DeviceID)
 	frame(u, 400, 700)
 	if len(u.navRects) != 0 {
-		t.Fatal("the bottom bar must hide on the camera screen")
+		t.Fatalf("compact: rects %v (the sidebar is hidden until asked for)", u.navRects)
 	}
+	u.OpenCamera(a.cams[0].DeviceID)
 	frame(u, 1280, 800)
-	if len(u.navRects) != 3 {
-		t.Fatal("the rail stays on the camera screen in wide windows")
+	if len(u.navRects) != 0 {
+		t.Fatal("the camera view starts with the sidebar hidden")
 	}
 }
 
@@ -73,12 +69,12 @@ func TestShell_TabAfterScreenChange(t *testing.T) {
 	u, _, _ := signedInUI(t, 4)
 	var x routed
 	x.frame(u, 1280, 800)
-	for i := 0; i < 10 && u.ringTag != &u.shell.dest[DestEvents]; i++ {
+	for i := 0; i < 30 && u.ringTag != &u.side.events; i++ {
 		x.r.MoveFocus(key.FocusForward)
 		x.frame(u, 1280, 800)
 	}
-	if u.ringTag != &u.shell.dest[DestEvents] {
-		t.Fatalf("Tab never reached the Events rail item (ring on %v)", u.ringTag)
+	if u.ringTag != &u.side.events {
+		t.Fatalf("Tab never reached the Events sidebar row (ring on %v)", u.ringTag)
 	}
 	x.key(key.NameReturn, 0)
 	x.frame(u, 1280, 800)
@@ -96,7 +92,7 @@ func TestShell_EscChainOrder(t *testing.T) {
 	u, a, _ := signedInUI(t, 4)
 	u.OpenCamera(a.cams[0].DeviceID)
 	u.setFullscreen(true)
-	u.openMenu(&u.shell.account, []MenuItem{{Label: "x"}}, nil, TipBelow)
+	u.openMenu(&u.side.account, []MenuItem{{Label: "x"}}, nil, TipBelow)
 	u.escape()
 	if u.menu.owner != nil || !u.fullscreen || u.Screen() != ScreenCamera {
 		t.Fatalf("1st Esc: menu %v fullscreen %v screen %v", u.menu.owner != nil, u.fullscreen, u.Screen())
@@ -138,10 +134,10 @@ func TestShell_AccountMenuSignsOut(t *testing.T) {
 	u, _, _ := signedInUI(t, 4)
 	frame(u, 1280, 800)
 	u.openAccountMenu()
-	if u.menu.owner != &u.shell.account || len(u.menu.items) != 2 || !u.menu.items[0].Disabled || u.menu.items[1].Label != "Sign out" {
+	if u.menu.owner != &u.side.account || !u.menu.items[0].Disabled || u.menu.items[len(u.menu.items)-1].Label != "Sign out" {
 		t.Fatalf("menu %+v", u.menu.items)
 	}
-	u.chooseMenu(1)
+	u.chooseMenu(len(u.menu.items) - 1)
 	if u.Screen() != ScreenSignIn {
 		t.Fatalf("screen %v", u.Screen())
 	}

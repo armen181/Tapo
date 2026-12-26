@@ -518,25 +518,16 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 
 func (u *UI) eventsHeader(gtx layout.Context, pad unit.Dp) layout.Dimensions {
 	v := &u.evs
-	title := tsTitle
-	if widthClass(u.winW) >= WExpanded && !eventsSplit(u.winW) || widthClass(widthDp(gtx)) >= WExpanded {
-		title = tsLargeTitle
-	}
-	return layout.Inset{Top: pad, Left: pad, Right: pad, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, u.text(title, colText, "Events").Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						d := u.button(gtx, &v.camBtn, u.filterLabel(), BtnOpts{Variant: Secondary, Small: true, Icon: icCamera, Trail: icDropDown})
-						u.menuAnchor(gtx, &v.camBtn, d.Size)
-						return d
-					}),
-				)
-			}),
-			layout.Rigid(layout.Spacer{Height: gap3}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.toolbar(gtx, Toolbar{Title: "Events", Trailing: func(gtx layout.Context) layout.Dimensions {
+				d := u.button(gtx, &v.camBtn, u.filterLabel(), BtnOpts{Variant: Secondary, Small: true, Icon: icCamera, Trail: icDropDown})
+				u.menuAnchor(gtx, &v.camBtn, d.Size)
+				return d
+			}})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: pad, Right: pad, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return u.chip(gtx, &v.kindBtns[0], kindLabels[0], v.kind == kindAll)
@@ -550,9 +541,9 @@ func (u *UI) eventsHeader(gtx layout.Context, pad unit.Dp) layout.Dimensions {
 						return u.chip(gtx, &v.kindBtns[2], kindLabels[2], v.kind == kindMotion)
 					}),
 				)
-			}),
-		)
-	})
+			})
+		}),
+	)
 }
 
 func (u *UI) filterLabel() string {

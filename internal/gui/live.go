@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 	"time"
 
 	"gioui.org/io/key"
@@ -23,6 +24,7 @@ import (
 
 // liveView holds the Live screen's header widgets.
 type liveView struct {
+	search  widget.Editor // filters the tiles and the sidebar's cameras
 	view    Segmented
 	refresh widget.Clickable
 }
@@ -102,27 +104,11 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 	if u.screen == ScreenGrid {
 		sel = 1
 	}
-	title := tsTitle
-	if widthClass(w) >= WExpanded {
-		title = tsLargeTitle
-	}
-	return layout.Inset{Top: pad, Left: pad, Right: pad, Bottom: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if u.notice == "" {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Bottom: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.noticeCard(gtx, u.notice) })
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	u.live.view.IconOnly = w < 800
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.toolbar(gtx, Toolbar{Title: "Live", Subtitle: u.liveSummaryNow(), Trailing: func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(u.text(title, colText, "Live").Layout),
-							layout.Rigid(u.text(tsBody, colTextSecondary, u.liveSummaryNow()).Layout),
-						)
-					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if extra == nil {
 							return layout.Dimensions{}
@@ -141,9 +127,15 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 						return u.iconBtn(gtx, &u.live.refresh, icRefresh, "Refresh cameras", IconOpts{Side: TipLeft})
 					}),
 				)
-			}),
-		)
-	})
+			}})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if u.notice == "" {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: pad, Right: pad, Bottom: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.noticeCard(gtx, u.notice) })
+		}),
+	)
 }
 
 // refreshNow fetches the device list again and restarts the picture
@@ -332,4 +324,11 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 		u.focusRing(gtx, btn, size, rCard)
 		return layout.Dimensions{Size: size}
 	})
+}
+
+// cameraMatches reports whether a camera's name matches the camera search
+// (case-insensitive; an empty search matches all).
+func (u *UI) cameraMatches(name string) bool {
+	q := strings.TrimSpace(u.live.search.Text())
+	return q == "" || strings.Contains(strings.ToLower(name), strings.ToLower(q))
 }

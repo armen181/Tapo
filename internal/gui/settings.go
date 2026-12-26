@@ -23,6 +23,9 @@ type Settings struct {
 	LiveView           string            `json:"liveView,omitempty"`           // "" / "cameras" or "grid"
 	Appearance         string            `json:"appearance,omitempty"`         // "" (follow the system), "light" or "dark"
 	Accent             string            `json:"accent,omitempty"`             // "" (the system's) or an accent ID
+	SidebarW           int               `json:"sidebarWidth,omitempty"`       // dp, 200–320; 0 = 232
+	HideSidebar        bool              `json:"hideSidebar,omitempty"`        // the library screens' sidebar is hidden
+	SidebarInCamera    bool              `json:"sidebarInCamera,omitempty"`    // the camera view shows the sidebar
 	ReduceTransparency bool              `json:"reduceTransparency,omitempty"` // solid surfaces, no blur over video
 
 	path string
@@ -52,6 +55,9 @@ func LoadSettings(path string) *Settings {
 	}
 	if s.LiveView != "cameras" && s.LiveView != "grid" {
 		s.LiveView = ""
+	}
+	if s.SidebarW != 0 && (s.SidebarW < sidebarMinW || s.SidebarW > sidebarMaxW) {
+		s.SidebarW = 0
 	}
 	if s.Appearance != "light" && s.Appearance != "dark" {
 		s.Appearance = ""

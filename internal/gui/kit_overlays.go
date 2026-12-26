@@ -788,9 +788,6 @@ func (u *UI) layoutToast(gtx layout.Context) {
 		return
 	}
 	bottom := gtx.Dp(gap6)
-	if u.bottomBarShown {
-		bottom += gtx.Dp(64)
-	}
 	g := gtx
 	g.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(560))
 	g.Constraints.Min = image.Point{}

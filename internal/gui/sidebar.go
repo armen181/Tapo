@@ -1,0 +1,530 @@
+package gui
+
+import (
+	"image"
+	"strings"
+	"time"
+	"unicode"
+
+	"gioui.org/f32"
+	"gioui.org/gesture"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+
+	"tapo-go/internal/relay"
+	"tapo-go/internal/tapo"
+	"tapo-go/internal/video"
+)
+
+// The sidebar (spec "Stage 7b: Shell"): a floating glass panel with the
+// library (Live, Events), every camera, and the account.
+
+const (
+	sidebarDefaultW = 232
+	sidebarMinW     = 200
+	sidebarMaxW     = 320
+	sidebarInset    = 8    // from the window's edges
+	sidebarDockAt   = 1000 // dp: docked from this window width
+)
+
+type sidebarState struct {
+	live, events, account widget.Clickable
+	toggle                widget.Clickable // the toolbar's sidebar button
+	cams                  map[string]*widget.Clickable
+	list                  widget.List
+	hlY, hlH              spring // the library highlight
+	show                  fade   // the overlay sliding in
+	overlayOpen           bool
+	scrim                 tapArea
+	bg                    bool // the panel swallows clicks on its empty parts
+	drag                  gesture.Drag
+	dragFrom              float32           // the pointer x where a resize drag began
+	dragW                 int               // the width when it began
+	rows                  []image.Rectangle // Live, Events rows (sidebar coordinates), last frame
+}
+
+func (s *sidebarState) camBtn(id string) *widget.Clickable {
+	if s.cams == nil {
+		s.cams = map[string]*widget.Clickable{}
+	}
+	b, ok := s.cams[id]
+	if !ok {
+		b = new(widget.Clickable)
+		s.cams[id] = b
+	}
+	return b
+}
+
+// sidebarW is the sidebar's width in dp.
+func (u *UI) sidebarW() unit.Dp {
+	w := u.d.Settings.SidebarW
+	if w == 0 {
+		w = sidebarDefaultW
+	}
+	return unit.Dp(min(max(w, sidebarMinW), sidebarMaxW))
+}
+
+// sidebarDocked reports whether the sidebar sits beside the content (wide
+// windows, unless hidden; the camera view keeps its own choice, hidden at
+// first, so its video is as large as possible).
+func (u *UI) sidebarDocked() bool {
+	if u.winW < sidebarDockAt || u.fullscreen && u.screen == ScreenCamera {
+		return false
+	}
+	if u.screen == ScreenCamera {
+		return u.d.Settings.SidebarInCamera
+	}
+	return !u.d.Settings.HideSidebar
+}
+
+// sidebarShown reports whether the sidebar is visible (docked or over the
+// content).
+func (u *UI) sidebarShown() bool { return u.sidebarDocked() || u.side.overlayOpen }
+
+// toggleSidebar shows or hides the sidebar (Ctrl+\ and the toolbar's
+// button): on a wide window it docks or undocks (remembered); on a narrow
+// one, or in fullscreen, it slides over the content.
+func (u *UI) toggleSidebar() {
+	switch {
+	case u.winW < sidebarDockAt || u.fullscreen && u.screen == ScreenCamera:
+		u.side.overlayOpen = !u.side.overlayOpen
+	case u.screen == ScreenCamera:
+		u.d.Settings.SidebarInCamera = !u.d.Settings.SidebarInCamera
+		u.side.overlayOpen = false
+		u.saveSettings()
+	default:
+		u.d.Settings.HideSidebar = !u.d.Settings.HideSidebar
+		u.side.overlayOpen = false
+		u.saveSettings()
+	}
+	u.redraw()
+}
+
+// closeSidebarOverlay closes the sliding sidebar (Esc, a pick).
+func (u *UI) closeSidebarOverlay() bool {
+	if !u.side.overlayOpen {
+		return false
+	}
+	u.side.overlayOpen = false
+	u.redraw()
+	return true
+}
+
+// sidebarClicks handles the sidebar's buttons (before anything is laid out).
+func (u *UI) sidebarClicks(gtx layout.Context) {
+	s := &u.side
+	if s.live.Clicked(gtx) {
+		u.closeSidebarOverlay()
+		u.goDest(DestLive)
+	}
+	if s.events.Clicked(gtx) {
+		u.closeSidebarOverlay()
+		u.goDest(DestEvents)
+	}
+	if s.account.Clicked(gtx) {
+		u.openAccountMenu()
+	}
+	if s.toggle.Clicked(gtx) {
+		u.toggleSidebar()
+	}
+	for id, b := range s.cams {
+		if b.Clicked(gtx) {
+			u.closeSidebarOverlay()
+			u.OpenCamera(id)
+		}
+	}
+}
+
+// cameraMenu is the right-click menu of a camera (sidebar rows, tiles).
+func (u *UI) cameraMenu(id string) ([]MenuItem, func(int)) {
+	return []MenuItem{{Label: "Open", Icon: icCamera}, {Label: "Show in grid", Icon: icGrid}, {Label: "Info", Icon: icInfo}},
+		func(i int) {
+			u.closeSidebarOverlay()
+			switch i {
+			case 0:
+				u.OpenCamera(id)
+			case 1:
+				u.showInGrid(id)
+			case 2:
+				u.OpenCamera(id)
+				u.initPanel()
+				u.cam.panelOpen = true
+				u.cam.panelSheet.set(true, u.d.Now())
+				u.setPanelTab(tabInfo)
+			}
+		}
+}
+
+// showInGrid opens the grid with this camera in it (in the last cell when
+// it wasn't there).
+func (u *UI) showInGrid(id string) {
+	cells := gridCells(u.d.Account.Cameras(), u.d.Settings.Grid, u.gridLayout())
+	ids := make([]string, len(cells))
+	in := false
+	for i, d := range cells {
+		ids[i] = d.DeviceID
+		in = in || d.DeviceID == id
+	}
+	if !in && len(ids) > 0 {
+		ids[len(ids)-1] = id
+		u.d.Settings.Grid = ids
+		u.saveSettings()
+		u.grid.cells = nil // rebuilt from the settings on entering
+	}
+	u.ShowGrid()
+}
+
+// layoutSidebar draws the sidebar panel of size (laid out at its origin).
+func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
+	s := &u.side
+	r := gtx.Dp(rPanel)
+	if u.sidebarDocked() {
+		u.shadow(gtx, size, rPanel, u.shadowMd())
+		u.glass(gtx, size, rPanel, colSidebar)
+	} else { // over content: solid, or the content shows through its text
+		u.shadow(gtx, size, rPanel, u.shadowLg())
+		u.glassA(gtx, size, rPanel, colSidebar, 1)
+	}
+	defer clip.UniformRRect(image.Rectangle{Max: size}, r).Push(gtx.Ops).Pop()
+	area := clip.Rect{Max: size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &s.bg)
+	area.Pop()
+	pad := gtx.Dp(10)
+	y := gtx.Dp(14)
+
+	// The app.
+	{
+		off := op.Offset(image.Pt(pad+gtx.Dp(4), y)).Push(gtx.Ops)
+		g := gtx
+		g.Constraints = layout.Constraints{Max: image.Pt(size.X-2*pad, gtx.Dp(28))}
+		layout.Flex{Alignment: layout.Middle}.Layout(g,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 26) }),
+			layout.Rigid(layout.Spacer{Width: gap2}.Layout),
+			layout.Flexed(1, u.text(tsHeadline, colText, "Tapo Viewer").Layout),
+		)
+		off.Pop()
+		y += gtx.Dp(28) + gtx.Dp(14)
+	}
+
+	rowW := size.X - 2*pad
+	rowH := max(gtx.Dp(32), gtx.Sp(tsCallout.Line)+gtx.Dp(12))
+	section := func(title string) {
+		off := op.Offset(image.Pt(pad+gtx.Dp(8), y)).Push(gtx.Ops)
+		g := gtx
+		g.Constraints = layout.Constraints{Max: image.Pt(rowW, gtx.Sp(tsSmall.Line))}
+		u.text(tsSmall, colTextSecondary, title).Layout(g)
+		off.Pop()
+		y += gtx.Sp(tsSmall.Line) + gtx.Dp(6)
+	}
+
+	// The library, with a highlight that slides between its rows.
+	section("Library")
+	cur := destOf(u.screen)
+	sel := -1
+	if u.screen != ScreenCamera {
+		switch cur {
+		case DestLive:
+			sel = 0
+		case DestEvents:
+			sel = 1
+		}
+	}
+	s.rows = s.rows[:0]
+	libY := y
+	rec := op.Record(gtx.Ops)
+	for i, it := range []struct {
+		b     *widget.Clickable
+		ic    *Icon
+		label string
+		count int
+	}{{&s.live, icLive, "Live", 0}, {&s.events, icBell, "Events", u.newEvents}} {
+		off := op.Offset(image.Pt(pad, y)).Push(gtx.Ops)
+		g := gtx
+		g.Constraints = layout.Exact(image.Pt(rowW, rowH))
+		u.sidebarRow(g, it.b, it.ic, nil, it.label, it.count, i == sel)
+		off.Pop()
+		s.rows = append(s.rows, image.Rect(pad, y, pad+rowW, y+rowH))
+		y += rowH + gtx.Dp(2)
+	}
+	rows := rec.Stop()
+	if sel >= 0 {
+		row := s.rows[sel]
+		s.hlY.set(float32(row.Min.Y))
+		s.hlH.set(float32(row.Dy()))
+		reduce := u.reduceMotion()
+		hy, hh := s.hlY.value(gtx, springSmooth, reduce), s.hlH.value(gtx, springSmooth, reduce)
+		hl := image.Rect(pad, int(hy+0.5), pad+rowW, int(hy+hh+0.5))
+		paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(hl, gtx.Dp(8)).Op(gtx.Ops))
+	} else if len(s.rows) > 0 {
+		s.hlY.snap(float32(libY))
+	}
+	rows.Add(gtx.Ops)
+	u.navRects = u.navRects[:0]
+	for _, rr := range s.rows {
+		u.navRects = append(u.navRects, rr.Add(u.sidebarAt))
+	}
+	y += gtx.Dp(14)
+
+	// The cameras (scrolling), then the account at the bottom.
+	section("Cameras")
+	footH := gtx.Dp(56)
+	listH := size.Y - y - footH
+	cams := u.d.Account.Cameras()
+	shown := make([]tapo.Device, 0, len(cams))
+	for _, d := range cams {
+		if u.cameraMatches(d.Name()) {
+			shown = append(shown, d)
+		}
+	}
+	if listH > 0 {
+		off := op.Offset(image.Pt(pad, y)).Push(gtx.Ops)
+		g := gtx
+		g.Constraints = layout.Exact(image.Pt(rowW, listH))
+		s.list.Axis = layout.Vertical
+		s.list.Layout(g, len(shown), func(gtx layout.Context, i int) layout.Dimensions {
+			d := shown[i]
+			b := s.camBtn(d.DeviceID)
+			gtx.Constraints = layout.Exact(image.Pt(rowW, rowH+gtx.Dp(2)))
+			dims := layout.Inset{Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return u.sidebarRow(gtx, b, nil, &d, d.Name(), 0, u.screen == ScreenCamera && u.cameraID == d.DeviceID)
+			})
+			items, pick := u.cameraMenu(d.DeviceID)
+			u.contextMenu(gtx, b, image.Pt(rowW, rowH), func() []MenuItem { return items }, pick)
+			return dims
+		})
+		off.Pop()
+	}
+
+	// The account.
+	{
+		off := op.Offset(image.Pt(pad, size.Y-footH+gtx.Dp(8))).Push(gtx.Ops)
+		paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(6), -gtx.Dp(8), rowW-gtx.Dp(6), -gtx.Dp(8)+max(1, gtx.Dp(1)))).Op())
+		g := gtx
+		g.Constraints = layout.Exact(image.Pt(rowW, footH-gtx.Dp(16)))
+		d := u.accountRow(g)
+		u.menuAnchor(gtx, &s.account, d.Size)
+		off.Pop()
+	}
+
+	// The edge drags to resize (docked only).
+	if u.sidebarDocked() {
+		u.sidebarResize(gtx, size)
+	}
+}
+
+// sidebarRow is one row: an icon (or a camera's status dot), the label and
+// an optional count; selected rows are drawn on the accent.
+func (u *UI) sidebarRow(gtx layout.Context, b *widget.Clickable, ic *Icon, cam *tapo.Device, label string, count int, selected bool) layout.Dimensions {
+	a := u.anim(b)
+	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		a.Hover.set(b.Hovered(), gtx.Now)
+		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
+		semantic.Button.Add(gtx.Ops)
+		semantic.LabelOp(label).Add(gtx.Ops)
+		semantic.SelectedOp(selected).Add(gtx.Ops)
+		size := gtx.Constraints.Max
+		rect := image.Rectangle{Max: size}
+		fg, icc := colText, colAccentText
+		if selected {
+			fg, icc = colOnAccent, colOnAccent
+			if cam != nil { // camera rows highlight on their own (they scroll)
+				paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(rect, gtx.Dp(8)).Op(gtx.Ops))
+			}
+		} else if hv > 0 {
+			paint.FillShape(gtx.Ops, colorAlpha(colControlHover, uint8(200*hv)), clip.UniformRRect(rect, gtx.Dp(8)).Op(gtx.Ops))
+		}
+		g := gtx
+		g.Constraints = layout.Constraints{Min: image.Pt(size.X, size.Y), Max: size}
+		layout.Inset{Left: gap2, Right: gap2}.Layout(g, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if cam != nil {
+						c := colLive
+						if a, _ := u.d.Feeds.Get(*cam, relay.QualitySD).Availability(); a == video.Offline {
+							c = colOffline
+						}
+						if selected {
+							c = colOnAccent
+						}
+						d := gtx.Dp(8)
+						box := gtx.Dp(18)
+						off := op.Offset(image.Pt((box-d)/2, (box-d)/2)).Push(gtx.Ops)
+						paint.FillShape(gtx.Ops, c, clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
+						off.Pop()
+						return layout.Dimensions{Size: image.Pt(box, box)}
+					}
+					return u.icon(gtx, ic, 18, icc, selected)
+				}),
+				layout.Rigid(layout.Spacer{Width: gap2}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return vcenter(gtx, u.text(tsCallout, fg, label).Layout)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if count <= 0 {
+						return layout.Dimensions{}
+					}
+					return u.countPill(gtx, count, selected)
+				}),
+			)
+		})
+		u.focusRing(gtx, b, size, 8)
+		return layout.Dimensions{Size: size}
+	})
+}
+
+// countPill is a small red capsule with a count (unseen events).
+func (u *UI) countPill(gtx layout.Context, n int, onAccent bool) layout.Dimensions {
+	m := op.Record(gtx.Ops)
+	l := u.text(tsSmall, rgb(0xFFFFFF), badgeText(n))
+	d := layout.Inset{Left: 6, Right: 6, Top: 1, Bottom: 1}.Layout(gtx, l.Layout)
+	c := m.Stop()
+	d.Size.X = max(d.Size.X, d.Size.Y)
+	bg := colBadge
+	if onAccent {
+		bg = colorAlpha(rgb(0x000000), 70)
+	}
+	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: d.Size}, d.Size.Y/2).Op(gtx.Ops))
+	c.Add(gtx.Ops)
+	return d
+}
+
+// accountRow is the account at the bottom: an avatar with the initial,
+// the email, and up/down chevrons (it opens the account menu).
+func (u *UI) accountRow(gtx layout.Context) layout.Dimensions {
+	s := &u.side
+	email := u.d.Account.Status().Email
+	a := u.anim(&s.account)
+	return s.account.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		a.Hover.set(s.account.Hovered(), gtx.Now)
+		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
+		semantic.Button.Add(gtx.Ops)
+		semantic.LabelOp("Account").Add(gtx.Ops)
+		size := gtx.Constraints.Max
+		if hv > 0 {
+			paint.FillShape(gtx.Ops, colorAlpha(colControlHover, uint8(200*hv)), clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Op(gtx.Ops))
+		}
+		layout.Inset{Left: 6, Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = gtx.Constraints.Max
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					d := gtx.Dp(28)
+					paint.FillShape(gtx.Ops, colAccent, clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
+					ini := initial(email)
+					m := op.Record(gtx.Ops)
+					lg := gtx.Disabled()
+					lg.Constraints.Min = image.Point{}
+					ld := u.text(tsCallout, colOnAccent, ini).Layout(lg)
+					c := m.Stop()
+					off := op.Offset(image.Pt((d-ld.Size.X)/2, (d-ld.Size.Y)/2)).Push(gtx.Ops)
+					c.Add(gtx.Ops)
+					off.Pop()
+					return layout.Dimensions{Size: image.Pt(d, d)}
+				}),
+				layout.Rigid(layout.Spacer{Width: gap2}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					label := email
+					if label == "" {
+						label = "Account"
+					}
+					return vcenter(gtx, u.text(tsCaption, colText, label).Layout)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return u.icon(gtx, icDropDown, 14, colTextSecondary, false)
+				}),
+			)
+		})
+		u.focusRing(gtx, &s.account, size, 8)
+		return layout.Dimensions{Size: size}
+	})
+}
+
+// initial is an email's first letter, upper-cased ("?" when there is none).
+func initial(email string) string {
+	for _, r := range email {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return strings.ToUpper(string(r))
+		}
+	}
+	return "?"
+}
+
+// sidebarResize lets the sidebar's right edge be dragged (200–320 dp).
+func (u *UI) sidebarResize(gtx layout.Context, size image.Point) {
+	s := &u.side
+	for {
+		e, ok := s.drag.Update(gtx.Metric, gtx.Source, gesture.Horizontal)
+		if !ok {
+			break
+		}
+		switch e.Kind {
+		case pointer.Press:
+			s.dragFrom, s.dragW = e.Position.X, int(u.sidebarW())
+		case pointer.Drag:
+			dx := (e.Position.X - s.dragFrom) / gtx.Metric.PxPerDp
+			w := min(max(s.dragW+int(dx), sidebarMinW), sidebarMaxW)
+			if w != u.d.Settings.SidebarW {
+				u.d.Settings.SidebarW = w
+				u.redraw()
+			}
+		case pointer.Release, pointer.Cancel:
+			u.saveSettings()
+		}
+	}
+	hw := gtx.Dp(6)
+	defer clip.Rect(image.Rect(size.X-hw, gtx.Dp(16), size.X+hw/2, size.Y-gtx.Dp(16))).Push(gtx.Ops).Pop()
+	pointer.CursorColResize.Add(gtx.Ops)
+	s.drag.Add(gtx.Ops)
+}
+
+// sidebarLayer draws the docked sidebar, or the sliding one over the
+// content, and reports how much room it takes at the left.
+func (u *UI) sidebarLayer(gtx layout.Context, docked bool) {
+	s := &u.side
+	sw := gtx.Dp(u.sidebarW())
+	in := gtx.Dp(sidebarInset)
+	size := image.Pt(sw, gtx.Constraints.Max.Y-2*in)
+	if docked {
+		u.sidebarAt = image.Pt(in, in)
+		off := op.Offset(u.sidebarAt).Push(gtx.Ops)
+		u.layoutSidebar(gtx, size)
+		off.Pop()
+		return
+	}
+	s.show.set(s.overlayOpen, gtx.Now)
+	v := s.show.value(gtx, 240*time.Millisecond, u.reduceMotion())
+	if v <= 0 {
+		u.navRects = u.navRects[:0]
+		return
+	}
+	if s.scrim.tapped(gtx) {
+		u.closeSidebarOverlay()
+	}
+	g := gtx
+	if !s.overlayOpen {
+		g = gtx.Disabled()
+	}
+	paint.FillShape(g.Ops, colorAlpha(colScrim, uint8(float32(colScrim.A)*v*0.5)), clip.Rect{Max: g.Constraints.Max}.Op())
+	if s.overlayOpen {
+		s.scrim.layout(g, g.Constraints.Max)
+	}
+	u.sidebarAt = image.Pt(in-int(float32(sw+2*in)*(1-v)), in)
+	off := op.Offset(u.sidebarAt).Push(g.Ops)
+	opa := paint.PushOpacity(g.Ops, max(v, 0.01))
+	if !s.overlayOpen {
+		pp := pointer.PassOp{}.Push(g.Ops)
+		u.layoutSidebar(g, size)
+		pp.Pop()
+	} else {
+		u.layoutSidebar(g, size)
+	}
+	opa.Pop()
+	off.Pop()
+	_ = f32.Point{}
+}

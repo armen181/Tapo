@@ -46,8 +46,9 @@ func TestLive_ViewSwitchRemembered(t *testing.T) {
 
 func TestLive_TileArrowKeys(t *testing.T) {
 	u, a, _ := signedInUI(t, 10)
+	u.d.Settings.HideSidebar = true
 	var x routed
-	x.frame(u, 1280, 800) // content 1200 dp: 4 tiles a row
+	x.frame(u, 1280, 800) // content 1280 dp: 4 tiles a row
 	first := u.cardButton(a.cams[0].DeviceID)
 	for i := 0; i < 20 && u.ringTag != first; i++ {
 		x.r.MoveFocus(key.FocusForward)
