@@ -37,6 +37,7 @@ func Run(d Deps) error {
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
+			u.Stop()
 			return e.Err
 		case app.ConfigEvent:
 			u.setWindowMode(e.Config.Mode == app.Fullscreen)

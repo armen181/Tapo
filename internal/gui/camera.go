@@ -701,7 +701,13 @@ func (u *UI) grayPoster(gtx layout.Context, id string) bool {
 	if thumb == nil {
 		return false
 	}
-	widget.Image{Src: u.tileCache(id).gray(thumb), Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+	src, ok := u.grayFor(id, thumb)
+	if !ok { // colour until the grey copy is made
+		t := u.tileCache(id)
+		t.picture(thumb)
+		src = t.curOp
+	}
+	widget.Image{Src: src, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
 	return true
 }
 

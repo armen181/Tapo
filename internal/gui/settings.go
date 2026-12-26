@@ -28,6 +28,7 @@ type Settings struct {
 	SidebarInCamera    bool              `json:"sidebarInCamera,omitempty"`    // the camera view shows the sidebar
 	ReduceTransparency bool              `json:"reduceTransparency,omitempty"` // solid surfaces, no blur over video
 	EventsSeenAt       time.Time         `json:"eventsSeenAt,omitzero"`        // the last visit to Events: newer rows get a dot
+	LastScheme         string            `json:"lastScheme,omitempty"`         // the system's light/dark last read: the first frames use it
 
 	path string
 }

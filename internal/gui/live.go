@@ -459,7 +459,12 @@ func (u *UI) tileContent(gtx layout.Context, d tapo.Device, feed Feed, size imag
 			})
 		}
 	case offline:
-		widget.Image{Src: ts.gray(img), Fit: widget.Cover, Position: layout.Center}.Layout(pg)
+		src, ok := u.grayFor(d.DeviceID, img)
+		if !ok { // colour until the grey copy is made
+			ts.picture(img)
+			src = ts.curOp
+		}
+		widget.Image{Src: src, Fit: widget.Cover, Position: layout.Center}.Layout(pg)
 		paint.FillShape(gtx.Ops, color.NRGBA{A: 0x50}, clip.Rect{Max: size}.Op())
 	default:
 		ts.picture(img)

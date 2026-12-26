@@ -286,7 +286,6 @@ func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, l
 	s := m.sc.value(gtx, springSnappy, reduce)
 	tr := op.Affine(f32.AffineId().Scale(f32.Pt(float32(anchor.X), float32(anchor.Y)), f32.Pt(s, s))).Push(gtx.Ops)
 	op_ := paint.PushOpacity(gtx.Ops, v)
-	r := gtx.Dp(12)
 	u.shadow(gtx, pd.Size, 12, u.shadowLg())
 	u.panel(gtx, pd.Size, 12)
 	if live {
@@ -299,7 +298,6 @@ func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, l
 		pc.Add(gtx.Ops)
 		pp.Pop()
 	}
-	_ = r
 	op_.Pop()
 	tr.Pop()
 	off.Pop()
@@ -883,5 +881,3 @@ func (t *tapArea) layout(gtx layout.Context, size image.Point) {
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	t.click.Add(gtx.Ops)
 }
-
-var _ unit.Dp

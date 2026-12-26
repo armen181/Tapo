@@ -185,7 +185,9 @@ type UI struct {
 	unfocused bool                          // the window isn't focused: selections go neutral
 	sawFocus  bool                          // the system has reported the window focused
 	switcher  switcherState                 // the quick switcher (Ctrl+K)
-	winSize   image.Point                   // the window, in pixels
+	stopCtx   context.Context               // cancelled by Stop: background reads end with the app
+	stop      context.CancelFunc
+	winSize   image.Point // the window, in pixels
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }
@@ -195,6 +197,7 @@ func NewUI(d Deps) *UI {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	stopCtx, stop := context.WithCancel(context.Background())
 	if d.Settings == nil {
 		d.Settings = LoadSettings("")
 	}
@@ -202,7 +205,7 @@ func NewUI(d Deps) *UI {
 		home, _ := os.UserHomeDir()
 		d.SnapshotDir = picturesDir(runtime.GOOS, home, os.ReadFile, os.Getenv)
 	}
-	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}}
+	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}, stopCtx: stopCtx, stop: stop}
 	u.signin.init()
 	u.live.search.SingleLine = true
 	u.onEnter[ScreenSignIn] = func() { u.signin.focused = false } // focus again each time
@@ -374,6 +377,9 @@ func (u *UI) escape() {
 		u.Back()
 	}
 }
+
+// Stop ends the UI's background reads (the window is closing).
+func (u *UI) Stop() { u.stop() }
 
 func (u *UI) setFullscreen(on bool) {
 	u.fullscreen = on

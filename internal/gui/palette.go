@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"context"
 	"image/color"
 	"math"
 	"time"
@@ -217,6 +216,9 @@ func (u *UI) applyAppearance() {
 	}
 	st := u.d.Settings
 	dark := u.osLook.Scheme != appearance.Light
+	if u.osLook.Scheme == appearance.Unknown && st.LastScheme == "light" {
+		dark = false // until the system answers: what it said last time (no dark flash)
+	}
 	switch st.Appearance {
 	case "light":
 		dark = false
@@ -250,11 +252,17 @@ func (u *UI) checkAppearance() {
 	}
 	u.lookChecking, u.lookCheckedAt = true, u.d.Now()
 	detect := u.d.Appearance
+	ctx := u.stopCtx
 	u.run(func() func() {
-		info := detect(context.Background())
+		info := detect(ctx)
 		return func() {
 			u.lookChecking = false
 			u.osLook = info
+			last := map[appearance.Scheme]string{appearance.Dark: "dark", appearance.Light: "light"}[info.Scheme]
+			if last != "" && last != u.d.Settings.LastScheme {
+				u.d.Settings.LastScheme = last
+				u.saveSettings()
+			}
 		}
 	})
 }

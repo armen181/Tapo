@@ -79,27 +79,40 @@ func TestMatrix_LargeTextSmallWindows(t *testing.T) {
 		for _, look := range []string{"dark", "light"} {
 			t.Run(fmt.Sprintf("%d-%s", w, look), func(t *testing.T) {
 				restoreColours(t)
-				u, _, _ := signedInUI(t, 6)
+				u, a, _ := eventsUI(t, 6)
 				u.d.Settings.TextScale = 1.5
 				u.d.Settings.Appearance = look
-				var x routed
-				x.frame(u, w, 760)
-				x.frame(u, w, 760)
-				var rs []image.Rectangle
-				for _, l := range []string{"Show the sidebar", "Search cameras", "Cameras", "Grid", "Refresh cameras"} {
-					b, ok := boundsOf(&x, l)
-					if !ok {
-						t.Fatalf("no %q in the toolbar", l)
-					}
-					if !b.In(image.Rect(0, 0, w, 760)) {
-						t.Errorf("%q at %v, outside the window", l, b)
-					}
-					for _, o := range rs {
-						if b.Overlaps(o) {
-							t.Errorf("%q at %v overlaps %v", l, b, o)
+				for _, sc := range []struct {
+					show   func()
+					labels []string
+				}{
+					{u.ShowCameras, []string{"Show the sidebar", "Search cameras", "Cameras", "Grid", "Refresh cameras"}},
+					{u.ShowGrid, []string{"Show the sidebar", "Cameras", "Grid"}},
+					{u.ShowEvents, []string{"Show the sidebar", "All cameras", "All", "Person", "Motion"}},
+					{func() { u.OpenCamera(a.cams[0].DeviceID) }, []string{"Back", "HD", "SD", "Snapshot (S)", "Fullscreen (F)"}},
+				} {
+					sc.show()
+					u.Drain()
+					u.pointerMoved()
+					var x routed
+					x.frame(u, w, 760)
+					x.frame(u, w, 760)
+					var rs []image.Rectangle
+					for _, l := range sc.labels {
+						b, ok := boundsOf(&x, l)
+						if !ok {
+							t.Fatalf("%v: no %q", u.Screen(), l)
 						}
+						if !b.In(image.Rect(0, 0, w, 760)) {
+							t.Errorf("%v: %q at %v, outside the window", u.Screen(), l, b)
+						}
+						for _, o := range rs {
+							if b.Overlaps(o) {
+								t.Errorf("%v: %q at %v overlaps %v", u.Screen(), l, b, o)
+							}
+						}
+						rs = append(rs, b)
 					}
-					rs = append(rs, b)
 				}
 			})
 		}

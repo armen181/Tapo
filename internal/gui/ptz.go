@@ -189,8 +189,8 @@ func (u *UI) savePreset() {
 	})
 }
 
-// layoutPTZ draws the arrows at the video's edges and the saved positions
-// above the control bar (only with the other controls).
+// layoutPTZ draws the round pan & tilt pad (four arrows) at corner, above
+// the bottom capsule (only with the other controls).
 func (u *UI) layoutPTZ(gtx layout.Context, video image.Rectangle, corner image.Point) {
 	p := &u.cam.ptz
 	s := gtx.Dp(120)

@@ -3,7 +3,6 @@ package gui
 import (
 	"image"
 	"image/color"
-	"math"
 	"strconv"
 	"testing"
 
@@ -53,7 +52,6 @@ type Status struct {
 	Label string
 	Icon  *Icon
 	Color color.NRGBA
-	Pulse bool // the icon breathes (Live); still with Reduce motion
 }
 
 // statusChip shows a status on a dark glass pill (it sits on pictures and
@@ -63,11 +61,6 @@ func (u *UI) statusChip(gtx layout.Context, s Status) layout.Dimensions {
 		panic("status without an icon: " + s.Label)
 	}
 	ic := onVideo(s.Color) // the chip is dark glass in both appearances
-	if s.Pulse && !u.reduceMotion() {
-		ph := float64(gtx.Now.UnixMilli()%2000) / 2000
-		ic.A = uint8(float64(ic.A) * (0.55 + 0.45*(0.5+0.5*math.Cos(ph*2*math.Pi))))
-		u.loop(gtx)
-	}
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Left: gap2, Right: 10, Top: 3, Bottom: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -337,62 +330,6 @@ func (u *UI) drawSwitch(gtx layout.Context, a *widgetAnim, on, enabled bool) lay
 	st.Pop()
 	paint.FillShape(gtx.Ops, knob, clip.Ellipse(kr).Op(gtx.Ops))
 	return layout.Dimensions{Size: rect.Max}
-}
-
-// Tabs is a row of tabs.
-type Tabs struct{ btns []widget.Clickable }
-
-// tabs draws labelled tabs with sel selected; it returns the picked index or -1.
-func (u *UI) tabs(gtx layout.Context, t *Tabs, labels []string, icons []*Icon, sel int) (layout.Dimensions, int) {
-	if len(t.btns) != len(labels) {
-		t.btns = make([]widget.Clickable, len(labels))
-	}
-	picked := u.choiceKeys(gtx, t.btns, sel)
-	for i := range t.btns {
-		if t.btns[i].Clicked(gtx) {
-			picked = i
-		}
-	}
-	children := make([]layout.FlexChild, len(labels))
-	for i := range labels {
-		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			b := &t.btns[i]
-			return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				semantic.LabelOp(labels[i]).Add(gtx.Ops)
-				semantic.SelectedOp(i == sel).Add(gtx.Ops)
-				fg := colTextSecondary
-				if i == sel {
-					fg = colAccentText
-				} else if b.Hovered() {
-					fg = colText
-				}
-				gtx.Constraints.Min.Y = gtx.Dp(44)
-				d := layout.Inset{Left: gap3, Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								if i >= len(icons) || icons[i] == nil {
-									return layout.Dimensions{}
-								}
-								return layout.Inset{Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(16), gtx.Dp(16)))
-									return icons[i].Layout(gtx, fg)
-								})
-							}),
-							layout.Rigid(u.text(tsCallout, fg, labels[i]).Layout),
-						)
-					})
-				})
-				if i == sel {
-					bar := image.Rect(gtx.Dp(8), d.Size.Y-gtx.Dp(2), d.Size.X-gtx.Dp(8), d.Size.Y)
-					paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(bar, gtx.Dp(1)).Op(gtx.Ops))
-				}
-				u.focusRing(gtx, b, d.Size, rControl)
-				return d
-			})
-		})
-	}
-	return layout.Flex{}.Layout(gtx, children...), picked
 }
 
 // slider is a horizontal slider: a 4 dp track (the filled part in the

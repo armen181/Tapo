@@ -229,5 +229,4 @@ func (u *UI) ambient(gtx layout.Context) {
 	paint.LinearGradientOp{Stop1: c, Color1: colorAlpha(accents[1].Base, pick[uint8](curPalette.Dark, 45, 30)), Stop2: d, Color2: colorAlpha(accents[1].Base, 0)}.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 	st.Pop()
-	_ = clear
 }

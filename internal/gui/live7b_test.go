@@ -166,6 +166,8 @@ func TestTile_OfflineGrayscale(t *testing.T) {
 	f := feeds.feed(a.cams[1].DeviceID)
 	f.thumb, f.avail = src, video.Offline
 	frame(u, 1280, 800)
+	u.Drain() // stage 7c: the grey copy is made in the background
+	frame(u, 1280, 800)
 	if tc := u.tileCache(a.cams[1].DeviceID); tc.graySrc != image.Image(src) {
 		t.Fatal("the offline tile didn't draw the greyscale picture")
 	}

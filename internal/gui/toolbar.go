@@ -7,7 +7,6 @@ import (
 	"gioui.org/unit"
 
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
@@ -94,7 +93,6 @@ func (u *UI) scrollEdge(gtx layout.Context, y int, scrolled bool) {
 	c2.A = 0
 	paint.LinearGradientOp{Stop1: pt32(0, y), Color1: c1, Stop2: pt32(0, y+h), Color2: c2}.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
-	_ = op.Ops{}
 }
 
 func pt32(x, y int) f32.Point { return f32.Pt(float32(x), float32(y)) }

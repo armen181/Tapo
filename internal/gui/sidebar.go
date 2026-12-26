@@ -6,7 +6,6 @@ import (
 	"time"
 	"unicode"
 
-	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/gesture"
 	"gioui.org/io/event"
@@ -624,7 +623,6 @@ func (u *UI) sidebarLayer(gtx layout.Context, docked bool) {
 	}
 	opa.Pop()
 	off.Pop()
-	_ = f32.Point{}
 }
 
 // setWindowFocused records whether the window has the focus: while it

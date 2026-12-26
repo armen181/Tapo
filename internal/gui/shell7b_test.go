@@ -234,20 +234,36 @@ func TestSidebar_LongNamesEllipsize(t *testing.T) {
 	u, a, _ := signedInUI(t, 3)
 	long := strings.TrimSpace(strings.Repeat("Front yard camera ", 4)[:60])
 	a.cams[1].Alias = long
-	var x routed
-	x.frame(u, 1280, 800)
-	x.frame(u, 1280, 800)
-	b := sidebarBounds(t, &x, u, long)
-	if b.Max.X > 8+232 {
-		t.Fatalf("row %v reaches past the sidebar (right edge 240)", b)
+	// The row's box can't overflow (it is laid out at the row's width); the
+	// text inside it must stop short of the row's padding, with an ellipsis.
+	p := newPix(t, 1280, 800)
+	x := &routed{}
+	p.frame(t, u, x)
+	img := p.frame(t, u, x)
+	b := sidebarBounds(t, x, u, long)
+	maxX := -1
+	for y := b.Min.Y + 4; y < b.Max.Y-4; y++ {
+		for xx := b.Min.X; xx < b.Max.X; xx++ {
+			if nearColour(img.RGBAAt(xx, y), colText, 60) {
+				maxX = max(maxX, xx)
+			}
+		}
+	}
+	if maxX < 0 {
+		t.Fatal("no text in the long name's row")
+	}
+	if maxX > b.Max.X-gtx8() {
+		t.Fatalf("the long name's text reaches x %d in a row ending at %d: it should be cut with an ellipsis", maxX, b.Max.X)
 	}
 }
+
+func gtx8() int { return 8 }
 
 func TestShell_NoBottomBar(t *testing.T) {
 	u, _, _ := signedInUI(t, 4)
 	var x routed
 	x.frame(u, 400, 700)
-	if u.contentOrigin != (u.contentOrigin) || u.contentOrigin.X != 0 || len(u.navRects) != 0 {
+	if u.contentOrigin.X != 0 || len(u.navRects) != 0 {
 		t.Fatalf("400 dp: content at %v, nav %v — want the whole window for content", u.contentOrigin, u.navRects)
 	}
 	if _, ok := boundsOf(&x, "Show the sidebar"); !ok {

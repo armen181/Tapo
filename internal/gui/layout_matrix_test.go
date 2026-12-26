@@ -33,8 +33,14 @@ func TestLayout_EverySizeAndScale(t *testing.T) { // TestMatrix_BothAppearances
 							u.closePrefs()
 							continue
 						}
-						if u.Screen() == ScreenCamera {
-							continue // a detail screen: Back and its own controls
+						if u.Screen() == ScreenCamera { // a detail screen: Back and its own controls
+							win := image.Rect(0, 0, sz.X, sz.Y)
+							for _, l := range []string{"Back", "Snapshot (S)", "Fullscreen (F)"} {
+								if b, ok := boundsOf(&x, l); !ok || b.Dx() < 32 || b.Dy() < 32 || !b.In(win) {
+									t.Errorf("camera view: %q at %v (want ≥ 32 dp, inside the window)", l, b)
+								}
+							}
+							continue
 						}
 						if u.sidebarDocked() {
 							if len(u.navRects) != 2 {
