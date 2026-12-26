@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
 )
 
@@ -39,5 +40,27 @@ func TestScreens_Stage7c(t *testing.T) {
 		u.showSnapCard(h.frame, "/home/me/Pictures/Tapo/avto-20261226-101500.png")
 		frame(u, 1280, 800)
 		shoot(t, u, 1280, 800, "7c-snapshot-card-"+look)
+	}
+}
+
+func TestScreens_Stage7cEvents(t *testing.T) {
+	for _, look := range []string{"dark", "light"} {
+		restoreColours(t)
+		u, _, _ := eventsUI(t, 12)
+		u.d.Settings.Appearance = look
+		clip := &fakeClip{dur: 16 * time.Second, pos: 16 * time.Second, frame: testPicture(1280, 720, color.RGBA{60, 160, 220, 255}), state: video.ClipEnded}
+		u.d.NewClip = func(tapo.Event) Clip { return clip }
+		u.ShowEvents()
+		u.Drain()
+		frame(u, 1280, 800)
+		u.Drain()
+		u.OpenEvent(u.evs.shown[2]) // has a clip
+		clip.mu.Lock()
+		clip.state = video.ClipEnded // opening plays it
+		clip.mu.Unlock()
+		frame(u, 1280, 800)
+		u.Drain()
+		frame(u, 1280, 800)
+		shoot(t, u, 1280, 800, "7c-clip-end-"+look)
 	}
 }

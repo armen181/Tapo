@@ -87,8 +87,14 @@ func (u *UI) initEvents() {
 		}
 	}
 	u.onEnter[ScreenEvent] = u.enterEvent
-	u.onLeave[ScreenEvent] = u.leaveEvent
-	u.onLeave[ScreenEvents] = u.leaveEvent // the split view's clip
+	leave := func() {
+		u.leaveEvent()
+		if u.fullscreen { // a fullscreen clip ends with its screen
+			u.setFullscreen(false)
+		}
+	}
+	u.onLeave[ScreenEvent] = leave
+	u.onLeave[ScreenEvents] = leave // the split view's clip
 }
 
 // ShowEvents shows the Events screen.

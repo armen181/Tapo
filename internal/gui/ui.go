@@ -253,6 +253,9 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	case u.screen == ScreenEvent, u.screen == ScreenEvents && u.ev.clip != nil:
 		u.playerKeys(gtx)
 	}
+	if !u.modal() && (u.screen == ScreenEvent || u.screen == ScreenEvents) {
+		u.eventStepKeys(gtx)
+	}
 	u.layoutToast(gtx)
 	u.endInput(gtx)
 	return layout.Dimensions{Size: gtx.Constraints.Max}
@@ -394,6 +397,13 @@ func (u *UI) layoutStarting(gtx layout.Context) {
 func (u *UI) layoutMain(gtx layout.Context) {
 	if u.screen == ScreenCamera && u.fullscreen {
 		u.layoutCamera(gtx)
+		return
+	}
+	if (u.screen == ScreenEvent || u.screen == ScreenEvents) && u.fullscreen && u.ev.clip != nil {
+		// A fullscreen clip: the player alone.
+		u.navRects = u.navRects[:0]
+		u.ev.paneOrigin, u.ev.videoWin = image.Point{}, image.Rectangle{Max: gtx.Constraints.Max}
+		u.layoutEvent(gtx)
 		return
 	}
 	u.layoutShell(gtx, func(gtx layout.Context) layout.Dimensions {
