@@ -296,13 +296,14 @@ func (u *UI) switchRow(gtx layout.Context, b *widget.Clickable, title, desc stri
 		if desc != "" {
 			minH = 56
 		}
-		gtx.Constraints.Min.Y = gtx.Dp(minH)
+		gtx.Constraints.Min.Y = 0
 		tc, dc := colText, colTextSecondary
 		if !gtx.Enabled() {
 			tc, dc = colTextTertiary, colTextTertiary
 		}
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Left: gap3, Right: gap3, Top: gap2, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = gtx.Dp(minH) - 2*gtx.Dp(gap2) // minH with the padding
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return vcenter(gtx, func(gtx layout.Context) layout.Dimensions { return u.switchText(gtx, title, desc, tc, dc) })

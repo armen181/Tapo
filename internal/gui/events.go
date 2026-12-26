@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -58,9 +59,11 @@ type eventsView struct {
 	inflight int
 
 	camBtn, loadMore, retry widget.Clickable
-	kindBtns                [3]widget.Clickable
+	kindSeg                 Segmented // All / Person / Motion
 	rows                    map[string]*widget.Clickable
 	list                    widget.List
+	hlY                     spring // the selection highlight (list content coordinates)
+	sticky                  string // the date header pinned at the top, last frame
 }
 
 func (u *UI) events() Events {
@@ -385,11 +388,6 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	if v.camBtn.Clicked(gtx) {
 		u.openEventCameraMenu()
 	}
-	for k := range v.kindBtns {
-		if v.kindBtns[k].Clicked(gtx) {
-			u.setEventKind(k)
-		}
-	}
 	if v.loadMore.Clicked(gtx) {
 		u.loadMoreEvents()
 	}
@@ -429,6 +427,7 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 		return list(gtx)
 	}
 	listW := min(gtx.Dp(420), size.X/2)
+	u.ev.paneOrigin = u.contentOrigin.Add(image.Pt(listW+gtx.Dp(1), 0))
 	lg := gtx
 	lg.Constraints = layout.Exact(image.Pt(listW, size.Y))
 	list(lg)
@@ -496,31 +495,116 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 	if v.more {
 		n++
 	}
+	// Every header and row has a fixed height, so where each one is (for
+	// the sliding selection and the pinned date) is known without asking.
+	hh := gtx.Sp(tsCallout.Line) + gtx.Dp(gap4) + gtx.Dp(gap1)
+	rh := max(gtx.Dp(54), gtx.Sp(tsCallout.Line+tsBody.Line+tsCaption.Line)) + gtx.Dp(16) + gtx.Dp(4)
+	itemH := func(i int) int {
+		if i < len(rows) && rows[i].header != "" {
+			return hh
+		}
+		return rh
+	}
+	itemY := func(i int) int {
+		y := 0
+		for k := 0; k < i && k < len(rows); k++ {
+			y += itemH(k)
+		}
+		return y
+	}
+	pd := gtx.Dp(pad)
+	w := gtx.Constraints.Max.X
 	v.list.Axis = layout.Vertical
-	return material.List(u.th, &v.list).Layout(gtx, n, func(gtx layout.Context, i int) layout.Dimensions {
-		return layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			if i == len(rows) {
-				return layout.Inset{Top: gap3, Bottom: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return u.button(gtx, &v.loadMore, "Load more", BtnOpts{Variant: Secondary, Busy: v.loading})
-					})
+	rec := op.Record(gtx.Ops)
+	dims := material.List(u.th, &v.list).Layout(gtx, n, func(gtx layout.Context, i int) layout.Dimensions {
+		if i == len(rows) {
+			return layout.Inset{Left: pad, Right: pad, Top: gap3, Bottom: gap6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return u.button(gtx, &v.loadMore, "Load more", BtnOpts{Variant: Secondary, Busy: v.loading})
 				})
-			}
-			if r := rows[i]; r.header != "" {
-				return layout.Inset{Top: gap4, Bottom: gap2}.Layout(gtx, u.text(tsCallout, colTextSecondary, r.header).Layout)
-			}
-			e := *rows[i].event
-			return u.eventRowView(gtx, e, split && e.ID == v.sel)
+			})
+		}
+		gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, itemH(i)))
+		if r := rows[i]; r.header != "" {
+			return u.dateHeader(gtx, pd, r.header)
+		}
+		e := *rows[i].event
+		return layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return u.eventRowView(gtx, e, split && e.ID == v.sel, rh-gtx.Dp(4))
 		})
 	})
+	list := rec.Stop()
+	scroll := itemY(v.list.Position.First) + v.list.Position.Offset
+	// The selection: an accent highlight sliding between rows.
+	if sel := eventRowIndex(rows, v.sel); split && sel >= 0 {
+		v.hlY.set(float32(itemY(sel)))
+		hy := int(v.hlY.value(gtx, springSmooth, u.reduceMotion())+0.5) - scroll
+		st := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+		paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(image.Rect(pd, hy, w-pd, hy+rh-gtx.Dp(4)), gtx.Dp(10)).Op(gtx.Ops))
+		st.Pop()
+	}
+	list.Add(gtx.Ops)
+	// The date of the rows at the top stays pinned there, pushed up by the
+	// next date.
+	v.sticky = ""
+	h := -1
+	for i, r := range rows {
+		if r.header != "" && itemY(i) < scroll {
+			h = i
+		}
+	}
+	if h >= 0 {
+		top := 0
+		for k := h + 1; k < len(rows); k++ {
+			if rows[k].header != "" {
+				top = min(0, itemY(k)-scroll-hh)
+				break
+			}
+		}
+		v.sticky = rows[h].header
+		g := gtx
+		g.Constraints = layout.Exact(image.Pt(w-gtx.Dp(12), hh))
+		st := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+		off := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
+		paint.FillShape(gtx.Ops, colorAlpha(colBg, 245), clip.Rect{Max: image.Pt(w-gtx.Dp(12), hh)}.Op())
+		u.dateHeader(g, pd, rows[h].header)
+		off.Pop()
+		st.Pop()
+	}
+	return dims
+}
+
+// dateHeader is a day's title in the list.
+func (u *UI) dateHeader(gtx layout.Context, pad int, title string) layout.Dimensions {
+	size := gtx.Constraints.Max
+	m := op.Record(gtx.Ops)
+	g := gtx
+	g.Constraints = layout.Constraints{Max: size}
+	d := u.text(tsCallout, colTextSecondary, title).Layout(g)
+	c := m.Stop()
+	off := op.Offset(image.Pt(pad+gtx.Dp(gap1), size.Y-d.Size.Y-gtx.Dp(gap1))).Push(gtx.Ops)
+	c.Add(gtx.Ops)
+	off.Pop()
+	return layout.Dimensions{Size: size}
 }
 
 func (u *UI) eventsHeader(gtx layout.Context, pad unit.Dp) layout.Dimensions {
 	v := &u.evs
+	sub := ""
+	if n := len(v.shown); n > 0 {
+		sub = itoa(n) + " events"
+		if n == 1 {
+			sub = "1 event"
+		}
+		if v.more {
+			sub += "+"
+		}
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.toolbar(gtx, Toolbar{Title: "Events", Trailing: func(gtx layout.Context) layout.Dimensions {
+			return u.toolbar(gtx, Toolbar{Title: "Events", Subtitle: sub, Trailing: func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(200))
 				d := u.button(gtx, &v.camBtn, u.filterLabel(), BtnOpts{Variant: Secondary, Small: true, Icon: icCamera, Trail: icDropDown})
 				u.menuAnchor(gtx, &v.camBtn, d.Size)
 				return d
@@ -528,19 +612,11 @@ func (u *UI) eventsHeader(gtx layout.Context, pad unit.Dp) layout.Dimensions {
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: pad, Right: pad, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.chip(gtx, &v.kindBtns[0], kindLabels[0], v.kind == kindAll)
-					}),
-					layout.Rigid(layout.Spacer{Width: gap2}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.chip(gtx, &v.kindBtns[1], kindLabels[1], v.kind == kindPerson)
-					}),
-					layout.Rigid(layout.Spacer{Width: gap2}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.chip(gtx, &v.kindBtns[2], kindLabels[2], v.kind == kindMotion)
-					}),
-				)
+				d, p := u.segmented(gtx, &v.kindSeg, kindLabels[:], []*Icon{nil, icPerson, icMotion}, v.kind)
+				if p >= 0 && p != v.kind {
+					u.setEventKind(p)
+				}
+				return d
 			})
 		}),
 	)
@@ -557,61 +633,88 @@ func (u *UI) filterLabel() string {
 
 // eventRowView: the picture, the kind (icon, colour bar, label), the
 // camera, the time and the clip's length.
-func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool) layout.Dimensions {
+func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool, h int) layout.Dimensions {
 	btn := u.rowButton(e.ID)
-	pw, ph := unit.Dp(160), unit.Dp(90)
-	if widthClass(u.winW) == WCompact {
-		pw, ph = 120, 68
-	}
 	k := eventKind(e)
-	return layout.Inset{Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return u.listRow(gtx, btn, selected, func(gtx layout.Context) layout.Dimensions {
-			semanticButton(gtx, k.Label+" at "+e.Camera+", "+eventWhen(e.Time, u.d.Now()))
-			m := op.Record(gtx.Ops)
-			d := layout.UniformInset(gap2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.snapBox(gtx, e, pw, ph) }),
-					layout.Rigid(layout.Spacer{Width: gap3}.Layout),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-											gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(16), gtx.Dp(16)))
-											return k.Icon.Layout(gtx, k.Color)
-										}),
-										layout.Rigid(layout.Spacer{Width: gap1}.Layout),
-										layout.Rigid(u.text(tsCallout, colText, k.Label).Layout),
-									)
-								}),
-								layout.Rigid(layout.Spacer{Height: 2}.Layout),
-								layout.Rigid(u.text(tsBody, colText, e.Camera).Layout),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									dur := "No video"
-									if e.Clip != nil {
-										dur = fmtDur(e.Clip.Duration)
-									}
-									return u.text(tsCaption, colTextSecondary, e.Time.Format("15:04")+" · "+dur).Layout(gtx)
-								}),
-							)
-						})
-					}),
-				)
-			})
-			m.Stop().Add(gtx.Ops)
-			return d
+	a := u.anim(btn)
+	w := gtx.Constraints.Max.X
+	dims := btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		a.Hover.set(btn.Hovered(), gtx.Now)
+		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
+		semantic.Button.Add(gtx.Ops)
+		semantic.SelectedOp(selected).Add(gtx.Ops)
+		semanticButton(gtx, k.Label+" at "+e.Camera+", "+eventWhen(e.Time, u.d.Now()))
+		size := image.Pt(w, h)
+		if !selected && hv > 0 {
+			paint.FillShape(gtx.Ops, colorAlpha(colControlHover, uint8(200*hv)), clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(10)).Op(gtx.Ops))
+		}
+		tc, sc, kc := colText, colTextSecondary, k.Color
+		if selected {
+			tc, sc, kc = colOnAccent, colorAlpha(colOnAccent, 210), colOnAccent
+		}
+		g := gtx
+		g.Constraints = layout.Exact(size)
+		layout.UniformInset(gap2).Layout(g, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.snapBox(gtx, e, 96, 54) }),
+				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min.X = gtx.Constraints.Max.X
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.icon(gtx, k.Icon, 15, kc, true) }),
+									layout.Rigid(layout.Spacer{Width: 5}.Layout),
+									layout.Flexed(1, u.text(tsCallout, tc, k.Label).Layout),
+									layout.Rigid(u.text(tsCaption, sc, e.Time.Format("15:04")).Layout),
+								)
+							}),
+							layout.Rigid(u.text(tsBody, tc, e.Camera).Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								dur := "No video"
+								if e.Clip != nil {
+									dur = fmtDur(e.Clip.Duration)
+								}
+								return u.text(tsCaption, sc, dur).Layout(gtx)
+							}),
+						)
+					})
+				}),
+			)
 		})
+		u.focusRing(gtx, btn, size, rButton)
+		return layout.Dimensions{Size: size}
 	})
+	// Right-click: Play, Open live view.
+	u.contextMenu(gtx, btn, dims.Size, func() []MenuItem {
+		return []MenuItem{{Label: "Play", Icon: icPlay}, {Label: "Open live view", Icon: icCamera}}
+	}, func(i int) {
+		switch i {
+		case 0:
+			if eventsSplit(u.winW) {
+				u.selectEvent(e)
+			} else {
+				u.OpenEvent(e)
+			}
+		case 1:
+			u.OpenCamera(e.DeviceID)
+		}
+	})
+	return dims
 }
 
 // snapBox draws an event's picture (or a placeholder) in w×h dp.
 func (u *UI) snapBox(gtx layout.Context, e tapo.Event, w, h unit.Dp) layout.Dimensions {
 	size := image.Pt(gtx.Dp(w), gtx.Dp(h))
 	gtx.Constraints = layout.Exact(size)
-	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(rControl)).Push(gtx.Ops).Pop()
+	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops).Pop()
 	img := u.eventSnap(e)
 	if img == nil {
+		if s := u.evs.snaps[e.ID]; s != nil && s.loading {
+			u.shimmer(gtx, size, 8)
+			return layout.Dimensions{Size: size}
+		}
 		paint.FillShape(gtx.Ops, colControl, clip.Rect{Max: size}.Op())
 		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(22), gtx.Dp(22)))

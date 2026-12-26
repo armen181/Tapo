@@ -208,8 +208,9 @@ func (u *UI) groupFill(gtx layout.Context, fill color.NRGBA, rows ...layout.Widg
 // formRow is one row of a group: title (and description) at the left, a
 // control at the right, at least 44 dp tall.
 func (u *UI) formRow(gtx layout.Context, title, desc string, control layout.Widget) layout.Dimensions {
-	gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
+	gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, 0)
 	return layout.Inset{Left: gap3, Right: gap3, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.Y = gtx.Dp(44 - 12) // 44 dp with the padding
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -220,7 +221,9 @@ func (u *UI) formRow(gtx layout.Context, title, desc string, control layout.Widg
 				if control == nil {
 					return layout.Dimensions{}
 				}
-				return layout.Inset{Left: gap3}.Layout(gtx, control)
+				return layout.Inset{Left: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return vcenter(gtx, control)
+				})
 			}),
 		)
 	})

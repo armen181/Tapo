@@ -20,6 +20,7 @@ type Toolbar struct {
 	Title, Subtitle string
 	Back            *widget.Clickable
 	Trailing        layout.Widget
+	NoSidebarBtn    bool // a pane beside another toolbar that already has it
 }
 
 const toolbarH = 52
@@ -36,7 +37,7 @@ func (u *UI) toolbar(gtx layout.Context, t Toolbar) layout.Dimensions {
 	return layout.Inset{Top: unitPx(gtx, top), Left: unitPx(gtx, pad), Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if u.sidebarDocked() {
+				if u.sidebarDocked() || t.NoSidebarBtn {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
