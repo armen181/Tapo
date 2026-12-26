@@ -24,9 +24,15 @@ type shadowSpec struct {
 	Alpha   float32
 }
 
-func (u *UI) shadowSm() shadowSpec { return shadowSpec{1, 3, pick[float32](curPalette.Dark, 0.18, 0.08)} }
-func (u *UI) shadowMd() shadowSpec { return shadowSpec{4, 12, pick[float32](curPalette.Dark, 0.28, 0.12)} }
-func (u *UI) shadowLg() shadowSpec { return shadowSpec{12, 32, pick[float32](curPalette.Dark, 0.36, 0.18)} }
+func (u *UI) shadowSm() shadowSpec {
+	return shadowSpec{1, 3, pick[float32](curPalette.Dark, 0.18, 0.08)}
+}
+func (u *UI) shadowMd() shadowSpec {
+	return shadowSpec{4, 12, pick[float32](curPalette.Dark, 0.28, 0.12)}
+}
+func (u *UI) shadowLg() shadowSpec {
+	return shadowSpec{12, 32, pick[float32](curPalette.Dark, 0.36, 0.18)}
+}
 
 func pick[T any](c bool, a, b T) T {
 	if c {

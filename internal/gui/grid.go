@@ -499,7 +499,7 @@ func (u *UI) layoutDragGhost(gtx layout.Context) {
 					return icCamera.Layout(gtx, colAccentText)
 				}),
 				layout.Rigid(layout.Spacer{Width: 8}.Layout),
-				layout.Rigid(u.text(tsLabel, colText, g.cells[g.drag].Name()).Layout),
+				layout.Rigid(u.text(tsCallout, colText, g.cells[g.drag].Name()).Layout),
 			)
 		})
 	})
@@ -600,7 +600,7 @@ func (u *UI) cellName(gtx layout.Context, i int) layout.Dimensions {
 		d := layout.Inset{Left: gap2, Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(u.text(tsLabel, colText, g.cells[i].Name()).Layout),
+					layout.Rigid(u.text(tsCallout, colText, g.cells[i].Name()).Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
 						return icDropDown.Layout(gtx, colTextSecondary)

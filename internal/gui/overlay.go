@@ -197,7 +197,7 @@ func (u *UI) layoutControls(gtx layout.Context) {
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(u.text(tsSubtitle, colText, d.Name()).Layout),
+						layout.Rigid(u.text(tsHeadline, colText, d.Name()).Layout),
 						layout.Rigid(layout.Spacer{Width: gap2}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if st, ok := u.viewStatus(); ok {

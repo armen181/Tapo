@@ -265,7 +265,7 @@ func (u *UI) layoutSettings(gtx layout.Context) layout.Dimensions {
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Dp(140)
 						gtx.Constraints.Max.X = gtx.Dp(140)
-						return u.text(tsLabel, colAccentText, k.Keys).Layout(gtx)
+						return u.text(tsCallout, colAccentText, k.Keys).Layout(gtx)
 					}),
 					layout.Flexed(1, u.text(tsBody, colText, k.What).Layout),
 					layout.Rigid(u.text(tsCaption, colTextSecondary, k.Where).Layout),
@@ -307,7 +307,7 @@ func (u *UI) layoutSettings(gtx layout.Context) layout.Dimensions {
 	}
 	title := tsTitle
 	if widthClass(widthDp(gtx)) >= WExpanded {
-		title = tsDisplay
+		title = tsLargeTitle
 	}
 	s.list.Axis = layout.Vertical
 	return material.List(u.th, &s.list).Layout(gtx, len(items)+1, func(gtx layout.Context, i int) layout.Dimensions {

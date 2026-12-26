@@ -165,8 +165,10 @@ type UI struct {
 	lookCheckedAt time.Time       // when it was last started
 	osLook        appearance.Info // what the system reported last
 
-	anims   map[any]*widgetAnim      // the controls' motion state (motion.go)
-	shadows map[shadowKey]*shadowTex // cached shadow slices (materials.go)
+	anims     map[any]*widgetAnim      // the controls' motion state (motion.go)
+	shadows   map[shadowKey]*shadowTex // cached shadow slices (materials.go)
+	badgeKey  int                      // the Events badge's motion key
+	badgeLast int                      // the count it showed last
 
 	testLayout func(gtx layout.Context) layout.Dimensions // tests only: drawn instead of the screen
 }

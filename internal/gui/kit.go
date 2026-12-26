@@ -3,6 +3,7 @@ package gui
 import (
 	"image"
 	"image/color"
+	"math"
 	"testing"
 	"time"
 
@@ -28,37 +29,81 @@ const (
 	Primary Variant = iota
 	Secondary
 	Ghost
-	Danger // never the default action
+	Danger      // red text on a neutral fill; never the default action
+	Destructive // white on red: the default button of a destructive alert
 )
 
 // BtnOpts configures a button.
 type BtnOpts struct {
 	Variant        Variant
 	Icon           *Icon
-	Trail          *Icon // after the label (a dropdown's chevron)
+	Trail          *Icon // after the label (a pop-up's chevron)
 	Busy, Disabled bool
-	Small          bool // 32 dp instead of 40 dp
+	Small          bool // 28 dp (32 dp to click)
+	Large          bool // 40 dp (sign-in, alerts)
 	Wide           bool // as wide as the space it gets
 }
 
-// button is a text button with an optional leading icon.
+// hoverDur is how long hover fills take to fade in or out.
+const hoverDur = 120 * time.Millisecond
+
+// pressScale animates a control's press: it shrinks to s while pressed.
+func (u *UI) pressScale(gtx layout.Context, a *widgetAnim, pressed bool, s float32) float32 {
+	if !a.Press.init {
+		a.Press.snap(1)
+	}
+	if pressed {
+		a.Press.set(s)
+	} else {
+		a.Press.set(1)
+	}
+	return a.Press.value(gtx, springSnappy, u.reduceMotion())
+}
+
+// scaled draws c (recorded at size) scaled by s around its centre.
+func scaledCall(gtx layout.Context, c op.CallOp, size image.Point, s float32) {
+	if s == 1 {
+		c.Add(gtx.Ops)
+		return
+	}
+	ctr := f32.Pt(float32(size.X)/2, float32(size.Y)/2)
+	defer op.Affine(f32.AffineId().Scale(ctr, f32.Pt(s, s))).Push(gtx.Ops).Pop()
+	c.Add(gtx.Ops)
+}
+
+// button is a capsule text button with an optional leading icon. Hover
+// fades its fill in; a press shrinks it a little.
 func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o BtnOpts) layout.Dimensions {
 	if o.Disabled || o.Busy {
 		gtx = gtx.Disabled()
 	}
-	h, pad := unit.Dp(40), unit.Dp(16)
+	h, pad, ts := unit.Dp(32), unit.Dp(14), tsCallout
 	if o.Small {
-		h, pad = 32, 12
+		h, pad = 28, 12
 	}
+	if o.Large {
+		h, pad, ts = 40, 20, tsHeadline
+	}
+	a := u.anim(b)
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		// Inside Layout the clickable has read this frame's pointer events.
+		a.Hover.set(b.Hovered() && gtx.Enabled(), gtx.Now)
+		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
+		scale := u.pressScale(gtx, a, b.Pressed() && gtx.Enabled(), 0.97)
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(label).Add(gtx.Ops)
-		bg, fg, border := u.buttonColors(o, b, gtx.Enabled())
-		minW := gtx.Dp(h)
+		rest, hover, pressed, fg := u.buttonColors(o, gtx.Enabled())
+		bg := lerpColor(rest, hover, hv)
+		if b.Pressed() && gtx.Enabled() {
+			bg = pressed
+		}
+		hp := gtx.Dp(h)
+		minW := hp
 		if o.Wide {
 			minW = gtx.Constraints.Max.X
 		}
-		gtx.Constraints.Min = image.Pt(minW, gtx.Dp(h))
+		gtx.Constraints.Min = image.Pt(minW, hp)
+		gtx.Constraints.Max.Y = hp
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if !o.Wide {
@@ -71,74 +116,68 @@ func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o Btn
 						case o.Busy:
 							return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 16, fg) })
 						case o.Icon != nil:
-							return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
-								return o.Icon.Layout(gtx, fg)
+							return layout.Inset{Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return u.icon(gtx, o.Icon, 16, fg, false)
 							})
 						}
 						return layout.Dimensions{}
 					}),
-					layout.Rigid(u.text(tsLabel, fg, label).Layout),
+					layout.Rigid(u.text(ts, fg, label).Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if o.Trail == nil {
 							return layout.Dimensions{}
 						}
-						return layout.Inset{Left: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
-							return o.Trail.Layout(gtx, fg)
+						return layout.Inset{Left: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return u.icon(gtx, o.Trail, 14, fg, false)
 						})
 					}),
 				)
 			})
 		})
 		content := m.Stop()
-		r := gtx.Dp(rButton)
-		rect := image.Rectangle{Max: dims.Size}
-		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, r).Op(gtx.Ops))
-		if border.A != 0 {
-			paint.FillShape(gtx.Ops, border, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+		look := image.Pt(dims.Size.X, hp)
+		hit := max(hp, gtx.Dp(32))
+		off := op.Offset(image.Pt(0, (hit-hp)/2)).Push(gtx.Ops)
+		mm := op.Record(gtx.Ops)
+		rect := image.Rectangle{Max: look}
+		if bg.A != 0 {
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, hp/2).Op(gtx.Ops))
 		}
 		content.Add(gtx.Ops)
-		u.focusRing(gtx, b, dims.Size, rButton)
-		return dims
+		scaledCall(gtx, mm.Stop(), look, scale)
+		u.focusRing(gtx, b, look, unit.Dp(float32(hp)/2/gtx.Metric.PxPerDp))
+		off.Pop()
+		return layout.Dimensions{Size: image.Pt(look.X, hit), Baseline: dims.Baseline}
 	})
 }
 
-func (u *UI) buttonColors(o BtnOpts, b *widget.Clickable, enabled bool) (bg, fg, border color.NRGBA) {
-	hover, press := b.Hovered() && enabled, b.Pressed() && enabled
+// buttonColors gives a button's fill at rest, hovered and pressed, and
+// its text colour.
+func (u *UI) buttonColors(o BtnOpts, enabled bool) (rest, hover, pressed, fg color.NRGBA) {
 	switch o.Variant {
 	case Primary:
-		bg, fg = colAccent, colOnAccent
-		if hover {
-			bg = rgb(0x45D3C4)
-		}
-		if press {
-			bg = rgb(0x23A99B)
-		}
-	case Secondary, Danger:
-		bg, fg, border = colControl, colText, colSeparator
-		if o.Variant == Danger {
-			fg = colError
-		}
-		if hover {
-			bg = colControlPressed
-		}
+		rest, fg = colAccent, colOnAccent
+		hover = lerpColor(colAccent, pick(curPalette.Dark, rgb(0xFFFFFF), rgb(0x000000)), 0.12)
+		pressed = lerpColor(colAccent, rgb(0x000000), 0.14)
+	case Secondary:
+		rest, hover, pressed, fg = colControl, colControlHover, colControlPressed, colText
 	case Ghost:
-		fg = colText
-		if hover {
-			bg = colControl
-		}
-		if press {
-			bg = colControlPressed
-		}
+		rest, hover, pressed, fg = colorAlpha(colControlHover, 0), colControlHover, colControlPressed, colText
+	case Danger:
+		rest, hover, pressed, fg = colControl, colControlHover, colControlPressed, colError
+	case Destructive:
+		rest, fg = colDangerFill, rgb(0xFFFFFF)
+		hover = lerpColor(colDangerFill, rgb(0xFFFFFF), 0.1)
+		pressed = lerpColor(colDangerFill, rgb(0x000000), 0.14)
 	}
 	if !enabled && !o.Busy {
 		fg = colTextTertiary
-		if o.Variant == Primary {
-			bg = colControl
+		if o.Variant == Primary || o.Variant == Destructive {
+			rest = colControl
 		}
+		hover, pressed = rest, rest
 	}
-	return bg, fg, border
+	return rest, hover, pressed, fg
 }
 
 // TipSide is where a tooltip shows relative to its button.
@@ -154,10 +193,12 @@ const (
 // IconOpts configures an icon button.
 type IconOpts struct {
 	Toggled, Disabled bool
-	OnVideo           bool    // a dark disc behind the icon, for use over video
-	Size              unit.Dp // 0 → 40 dp
+	OnVideo           bool    // white on a dark glass disc, for use over video
+	Plain             bool    // no disc over video (inside a glass capsule)
+	Size              unit.Dp // 0 → 32 dp
 	Side              TipSide // where the tooltip goes
 	Color             color.NRGBA
+	Filled            bool // the icon's filled variant
 }
 
 // iconBtn is a round icon button. Every icon button has a tooltip.
@@ -170,46 +211,53 @@ func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *Icon, tip stri
 	}
 	size := o.Size
 	if size == 0 {
-		size = 40
+		size = 32
 	}
+	a := u.anim(b)
 	dims := b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		a.Hover.set(b.Hovered() && gtx.Enabled(), gtx.Now)
+		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
+		scale := u.pressScale(gtx, a, b.Pressed() && gtx.Enabled(), 0.9)
 		semantic.Button.Add(gtx.Ops)
 		semantic.LabelOp(tip).Add(gtx.Ops)
 		semantic.SelectedOp(o.Toggled).Add(gtx.Ops)
 		s := gtx.Dp(size)
 		sz := image.Pt(s, s)
-		var bg color.NRGBA
 		fg := colText
-		if o.Color.A != 0 {
-			fg = o.Color
-		}
+		rest, hover := colorAlpha(colControlHover, 0), colControlHover
 		switch {
-		case o.Toggled:
-			bg, fg = colControlPressed, colAccentText
+		case o.OnVideo && o.Plain:
+			fg = rgb(0xFFFFFF)
+			rest, hover = color.NRGBA{255, 255, 255, 0}, color.NRGBA{255, 255, 255, 38}
 		case o.OnVideo:
-			bg = color.NRGBA{A: 0x73}
+			fg = rgb(0xFFFFFF)
+			rest, hover = colorAlpha(videoTint, 150), colorAlpha(videoTint, 200)
 		}
-		if b.Hovered() && gtx.Enabled() {
-			if o.OnVideo && !o.Toggled {
-				bg = color.NRGBA{A: 0xA6}
+		if o.Toggled {
+			fg = colAccentText
+			if o.OnVideo {
+				fg = rgb(0xFFFFFF)
+				rest, hover = colorAlpha(colAccent, 230), colAccent
 			} else {
-				bg = colControl
-				if o.Toggled {
-					bg = colControlPressed
-				}
+				rest, hover = colControlPressed, colControlPressed
 			}
 		}
-		if !gtx.Enabled() {
-			fg = colTextTertiary
+		if o.Color.A != 0 && !o.Toggled {
+			fg = o.Color
 		}
+		if !gtx.Enabled() {
+			fg = colorAlpha(fg, 90)
+		}
+		bg := lerpColor(rest, hover, hv)
+		m := op.Record(gtx.Ops)
 		if bg.A != 0 {
 			paint.FillShape(gtx.Ops, bg, clip.Ellipse{Max: sz}.Op(gtx.Ops))
 		}
-		is := s * 11 / 20
+		is := s * 9 / 16
 		off := op.Offset(image.Pt((s-is)/2, (s-is)/2)).Push(gtx.Ops)
-		gtx.Constraints = layout.Exact(image.Pt(is, is))
-		ic.Layout(gtx, fg)
+		drawIcon(gtx, ic, is, fg, o.Filled || o.Toggled)
 		off.Pop()
+		scaledCall(gtx, m.Stop(), sz, scale)
 		u.focusRing(gtx, b, sz, size/2)
 		return layout.Dimensions{Size: sz}
 	})
@@ -286,20 +334,27 @@ func (u *UI) focusable(gtx layout.Context, tag event.Tag) bool {
 	return u.kbd
 }
 
-// focusRing draws the 2 dp focus ring 2 dp outside a shape of size with
-// corner radius r, when tag is keyboard-focused.
+// focusRing draws the keyboard focus ring around a shape of size with
+// corner radius r when tag is keyboard-focused: 3 dp wide, settling from
+// 6 dp out to 1 dp out over 180 ms as the control takes the focus.
 func (u *UI) focusRing(gtx layout.Context, tag event.Tag, size image.Point, r unit.Dp) {
-	if !u.focusable(gtx, tag) {
+	a := u.anim(tag)
+	on := u.focusable(gtx, tag)
+	a.Focus.set(on, gtx.Now)
+	if !on {
 		return
 	}
 	u.ringTag = tag
-	w, off := gtx.Dp(2), gtx.Dp(3) // the stroke is centred 3 dp out: it covers 2–4 dp
+	t := a.Focus.value(gtx, 180*time.Millisecond, u.reduceMotion())
+	w := float32(gtx.Dp(3))
+	gap := lerp(float32(gtx.Dp(6)), float32(gtx.Dp(1)), t)
+	off := int(gap + w/2 + 0.5)
 	rect := image.Rectangle{Min: image.Pt(-off, -off), Max: size.Add(image.Pt(off, off))}
 	// Deferred: a clickable clips its content to its own size, which would
 	// cut the ring off; deferred ops keep the position but not the clip,
 	// and draw on top (the focused control is never hidden, WCAG 2.4.11).
 	m := op.Record(gtx.Ops)
-	paint.FillShape(gtx.Ops, colFocus, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(r)+off).Path(gtx.Ops), Width: float32(w)}.Op())
+	paint.FillShape(gtx.Ops, colFocus, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(r)+off).Path(gtx.Ops), Width: w}.Op())
 	op.Defer(gtx.Ops, m.Stop())
 }
 
@@ -335,21 +390,41 @@ func (u *UI) endInput(gtx layout.Context) {
 	event.Op(gtx.Ops, &u.ptrTag)
 }
 
-// fade animates between hidden (0) and shown (1).
+// fade animates between hidden (0) and shown (1). Reversing mid-way
+// continues from where it is.
 type fade struct {
 	on bool
-	at time.Time // when it last changed; zero: no animation
+	at time.Time     // when the current run started; zero: no animation
+	d  time.Duration // the duration it was last drawn with
 }
 
 func (f *fade) set(on bool, now time.Time) {
-	if f.on != on {
-		f.on, f.at = on, now
+	if f.on == on {
+		return
 	}
+	if f.at.IsZero() || f.d <= 0 {
+		f.on, f.at = on, now
+		return
+	}
+	// Where the old run is now, as an amount shown…
+	t := min(max(float32(now.Sub(f.at))/float32(f.d), 0), 1)
+	v := easeOutCubic(t)
+	if !f.on {
+		v = 1 - v
+	}
+	// …and the point of the new run that shows the same amount.
+	target := v
+	if !on {
+		target = 1 - v
+	}
+	tt := 1 - float32(math.Cbrt(float64(1-min(max(target, 0), 1))))
+	f.on, f.at = on, now.Add(-time.Duration(tt*float32(f.d)))
 }
 
 // value is the current amount shown, easing out over d; instant when
 // reduce (Reduce motion) is set.
 func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
+	f.d = d
 	target := float32(0)
 	if f.on {
 		target = 1
@@ -362,7 +437,7 @@ func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
 		return target
 	}
 	t = max(t, 0)
-	e := 1 - (1-t)*(1-t)*(1-t)
+	e := easeOutCubic(t)
 	gtx.Execute(op.InvalidateCmd{})
 	if f.on {
 		return e
@@ -371,4 +446,3 @@ func (f *fade) value(gtx layout.Context, d time.Duration, reduce bool) float32 {
 }
 
 func (u *UI) reduceMotion() bool { return u.d.Settings.ReduceMotion }
-

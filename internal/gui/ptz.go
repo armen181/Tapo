@@ -293,7 +293,7 @@ func (u *UI) layoutPTZTab(gtx layout.Context) layout.Dimensions {
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: gap4, Right: gap4, Top: gap2, Bottom: gap2}.Layout(gtx, u.text(tsLabel, colTextSecondary, "Saved positions").Layout)
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap2, Bottom: gap2}.Layout(gtx, u.text(tsCallout, colTextSecondary, "Saved positions").Layout)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if len(presets) == 0 {

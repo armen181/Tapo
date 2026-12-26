@@ -23,6 +23,8 @@ var (
 	colLive, colWarn, colError, colOffline          color.NRGBA
 	colPerson, colMotion                            color.NRGBA
 	colBlack                                        = rgb(0x000000) // behind video
+	colBadge                                        = rgb(0xD70015) // count badges (white text ≥ 4.5:1)
+	colDangerFill                                   = rgb(0xD70015) // a destructive alert\'s default button
 	colScrim                                        = color.NRGBA{A: 0x99}
 )
 
@@ -38,12 +40,13 @@ type TypeStyle struct {
 
 // The type scale (size/line, weight).
 var (
-	tsDisplay  = TypeStyle{28, 34, font.Bold}
-	tsTitle    = TypeStyle{20, 26, font.SemiBold}
-	tsSubtitle = TypeStyle{16, 22, font.Medium}
-	tsBody     = TypeStyle{14, 20, font.Normal}
-	tsLabel    = TypeStyle{13, 18, font.Medium}
-	tsCaption  = TypeStyle{12, 16, font.Normal}
+	tsLargeTitle = TypeStyle{26, 32, font.Bold}
+	tsTitle      = TypeStyle{17, 22, font.SemiBold}
+	tsHeadline   = TypeStyle{15, 20, font.SemiBold}
+	tsBody       = TypeStyle{14, 20, font.Normal}
+	tsCallout    = TypeStyle{13, 18, font.Medium}
+	tsCaption    = TypeStyle{12, 16, font.Normal}
+	tsSmall      = TypeStyle{11, 14, font.SemiBold}
 )
 
 // Spacing (4 dp grid) and corner radii.
@@ -52,13 +55,17 @@ const (
 	gap2  unit.Dp = 8
 	gap3  unit.Dp = 12
 	gap4  unit.Dp = 16
+	gap5  unit.Dp = 20
 	gap6  unit.Dp = 24
 	gap8  unit.Dp = 32
 	gap12 unit.Dp = 48
 
 	rControl unit.Dp = 8
-	rButton  unit.Dp = 12
-	rCard    unit.Dp = 16
+	rButton  unit.Dp = 10 // rows, hover fills
+	rField   unit.Dp = 10 // text fields
+	rCard    unit.Dp = 12 // cards
+	rGroup   unit.Dp = 12 // grouped rows, tiles
+	rPanel   unit.Dp = 16 // floating panels: sidebar, inspector, menus, dialogs
 )
 
 // uiTypeface is each system's own UI font, with the bundled Go font last

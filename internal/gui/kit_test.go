@@ -170,7 +170,7 @@ func TestKit_TargetSizes(t *testing.T) {
 	if d := u.button(gtx, &a, "OK", BtnOpts{Small: true}); d.Size.X < 32 || d.Size.Y < 32 {
 		t.Fatalf("small button %v", d.Size)
 	}
-	if d := u.iconBtn(gtx, &b, icSnapshot, "Snapshot", IconOpts{}); d.Size != image.Pt(40, 40) {
+	if d := u.iconBtn(gtx, &b, icSnapshot, "Snapshot", IconOpts{}); d.Size != image.Pt(32, 32) { // mac-size, ≥ 24 dp (WCAG 2.5.8)
 		t.Fatalf("icon button %v", d.Size)
 	}
 }

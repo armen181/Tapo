@@ -97,7 +97,7 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, u.text(tsSubtitle, colText, "Recent events").Layout),
+				layout.Flexed(1, u.text(tsHeadline, colText, "Recent events").Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return u.button(gtx, &r.all, "See all", BtnOpts{Variant: Ghost, Small: true})
 				}),
@@ -143,7 +143,7 @@ func (u *UI) recentCardView(gtx layout.Context, e tapo.Event) layout.Dimensions 
 		semantic.LabelOp(eventKind(e).Label + " at " + e.Camera).Add(gtx.Ops)
 		w := gtx.Dp(176)
 		ph := w * 9 / 16
-		gtx.Constraints = layout.Exact(image.Pt(w, ph+gtx.Dp(10)+gtx.Sp(tsLabel.Line+tsCaption.Line)))
+		gtx.Constraints = layout.Exact(image.Pt(w, ph+gtx.Dp(10)+gtx.Sp(tsCallout.Line+tsCaption.Line)))
 		pic := gtx
 		pic.Constraints = layout.Exact(image.Pt(w, ph))
 		u.snapBox(pic, e, unit.Dp(float32(w)/gtx.Metric.PxPerDp), unit.Dp(float32(ph)/gtx.Metric.PxPerDp))
@@ -152,9 +152,9 @@ func (u *UI) recentCardView(gtx layout.Context, e tapo.Event) layout.Dimensions 
 			return u.statusChip(gtx, eventKind(e))
 		})
 		layoutAt(gtx, image.Pt(0, ph+gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Sp(tsLabel.Line+tsCaption.Line))}
+			gtx.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Sp(tsCallout.Line+tsCaption.Line))}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(u.text(tsLabel, colText, e.Camera).Layout),
+				layout.Rigid(u.text(tsCallout, colText, e.Camera).Layout),
 				layout.Rigid(u.text(tsCaption, colTextSecondary, eventWhen(e.Time, u.d.Now())).Layout),
 			)
 		})

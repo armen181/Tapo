@@ -87,7 +87,7 @@ func (u *UI) infoBody(gtx layout.Context) layout.Dimensions {
 	return list.Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 		it := items[i]
 		if it.header != "" {
-			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsLabel, colTextSecondary, it.header).Layout)
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsCallout, colTextSecondary, it.header).Layout)
 		}
 		return layout.Inset{Left: gap4, Right: gap4, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,

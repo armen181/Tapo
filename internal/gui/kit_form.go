@@ -1,0 +1,227 @@
+package gui
+
+import (
+	"image"
+	"time"
+
+	"gioui.org/f32"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+)
+
+// checkbox is a 16 dp box with a label, both centred on the row; the whole
+// row is clickable and the tick draws itself in.
+func (u *UI) checkbox(gtx layout.Context, b *widget.Clickable, label string, on bool) layout.Dimensions {
+	a := u.anim(b)
+	a.Focus.set(false, gtx.Now) // not a fade here; Pos carries the tick
+	target := float32(0)
+	if on {
+		target = 1
+	}
+	if !a.Pos.init {
+		a.Pos.snap(target)
+	}
+	a.Pos.set(target)
+	t := min(max(a.Pos.value(gtx, springSnappy, u.reduceMotion()), 0), 1)
+	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		semantic.CheckBox.Add(gtx.Ops)
+		semantic.LabelOp(label).Add(gtx.Ops)
+		semantic.SelectedOp(on).Add(gtx.Ops)
+		gtx.Constraints.Min = image.Point{}
+		box, gap := gtx.Dp(16), gtx.Dp(8)
+		m := op.Record(gtx.Ops)
+		ld := u.text(tsBody, colText, label).Layout(gtx.Disabled())
+		lc := m.Stop()
+		h := max(gtx.Dp(32), ld.Size.Y)
+		w := box + gap + ld.Size.X + gtx.Dp(4)
+		by := (h - box) / 2
+		r := gtx.Dp(4)
+		rect := image.Rect(0, by, box, by+box)
+		if t > 0 {
+			paint.FillShape(gtx.Ops, colorAlpha(colAccent, uint8(255*t)), clip.UniformRRect(rect, r).Op(gtx.Ops))
+		}
+		if t < 1 {
+			fill := pick(curPalette.Dark, colControl, rgb(0xFFFFFF))
+			paint.FillShape(gtx.Ops, colorAlpha(fill, uint8(255*(1-t))), clip.UniformRRect(rect.Inset(1), r).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, colorAlpha(colControlEdge, uint8(255*(1-t))), clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+		}
+		if t > 0 {
+			// The tick, drawn up to t of its length.
+			pts := []f32.Point{{X: 4.6, Y: 12.6}, {X: 9.6, Y: 17.4}, {X: 19.4, Y: 6.6}}
+			s := float32(box) / 24
+			var p clip.Path
+			p.Begin(gtx.Ops)
+			p.MoveTo(pts[0].Mul(s).Add(f32.Pt(0, float32(by))))
+			l1 := pts[1].Sub(pts[0])
+			l2 := pts[2].Sub(pts[1])
+			d1 := float32(len32(l1))
+			d2 := float32(len32(l2))
+			rem := t * (d1 + d2)
+			if rem <= d1 {
+				p.LineTo(pts[0].Add(l1.Mul(rem / d1)).Mul(s).Add(f32.Pt(0, float32(by))))
+			} else {
+				p.LineTo(pts[1].Mul(s).Add(f32.Pt(0, float32(by))))
+				p.LineTo(pts[1].Add(l2.Mul((rem - d1) / d2)).Mul(s).Add(f32.Pt(0, float32(by))))
+			}
+			paint.FillShape(gtx.Ops, colOnAccent, clip.Stroke{Path: p.End(), Width: max(1.5, 2.2*s)}.Op())
+		}
+		off := op.Offset(image.Pt(box+gap, (h-ld.Size.Y)/2)).Push(gtx.Ops)
+		lc.Add(gtx.Ops)
+		off.Pop()
+		u.focusRing(gtx, b, image.Pt(w, h), rControl)
+		return layout.Dimensions{Size: image.Pt(w, h)}
+	})
+}
+
+func len32(p f32.Point) float64 {
+	return float64(p.X*p.X + p.Y*p.Y)
+}
+
+// FieldOpts configures a text field.
+type FieldOpts struct {
+	Large    bool          // 40 dp (sign-in)
+	Trailing layout.Widget // e.g. a reveal button
+}
+
+// textField is a single-line editor: rounded, with an edge that turns into
+// a soft accent glow when focused.
+func (u *UI) textField(gtx layout.Context, ed *widget.Editor, hint string, o FieldOpts) layout.Dimensions {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	focused := gtx.Focused(ed)
+	if focused {
+		u.typingNext = true
+	}
+	h, ts := gtx.Dp(32), tsBody
+	if o.Large {
+		h, ts = gtx.Dp(40), TypeStyle{15, 20, tsBody.Weight}
+	}
+	a := u.anim(ed)
+	a.Focus.set(focused, gtx.Now)
+	ft := a.Focus.value(gtx, 180*time.Millisecond, u.reduceMotion())
+	m := op.Record(gtx.Ops)
+	d := layout.Inset{Left: gap3, Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.Y = h
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
+					e := material.Editor(u.th, ed, hint)
+					e.Color, e.HintColor, e.SelectionColor = colText, colTextSecondary, colorAlpha(colAccent, 0x60)
+					e.TextSize = ts.Size
+					return e.Layout(gtx)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if o.Trailing == nil {
+					return layout.Dimensions{Size: image.Pt(gtx.Dp(gap2), 0)}
+				}
+				return o.Trailing(gtx)
+			}),
+		)
+	})
+	cl := m.Stop()
+	rect := image.Rectangle{Max: d.Size}
+	r := gtx.Dp(rField)
+	if ft > 0 {
+		g := gtx.Dp(3)
+		glow := image.Rectangle{Min: image.Pt(-g, -g), Max: d.Size.Add(image.Pt(g, g))}
+		paint.FillShape(gtx.Ops, colorAlpha(colFocus, uint8(120*ft)), clip.UniformRRect(glow, r+g).Op(gtx.Ops))
+	}
+	fill := pick(curPalette.Dark, colControl, rgb(0xFFFFFF))
+	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(rect, r).Op(gtx.Ops))
+	edge := lerpColor(colControlEdge, colAccent, ft)
+	paint.FillShape(gtx.Ops, edge, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+	cl.Add(gtx.Ops)
+	return d
+}
+
+// popupButton is a capsule that opens a menu: label, then up/down chevrons.
+func (u *UI) popupButton(gtx layout.Context, b *widget.Clickable, label string, ic *Icon) layout.Dimensions {
+	return u.button(gtx, b, label, BtnOpts{Variant: Secondary, Icon: ic, Trail: icDropDown})
+}
+
+// group is an inset-grouped list: rows on a rounded surface with hairlines
+// between them (Preferences, the inspector).
+func (u *UI) group(gtx layout.Context, rows ...layout.Widget) layout.Dimensions {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	type placed struct {
+		c op.CallOp
+		h int
+	}
+	ps := make([]placed, 0, len(rows))
+	total := 0
+	for _, row := range rows {
+		m := op.Record(gtx.Ops)
+		g := gtx
+		g.Constraints.Min.Y = 0
+		d := row(g)
+		ps = append(ps, placed{m.Stop(), d.Size.Y})
+		total += d.Size.Y
+	}
+	w := gtx.Constraints.Max.X
+	paint.FillShape(gtx.Ops, colSurface, clip.UniformRRect(image.Rect(0, 0, w, total), gtx.Dp(rGroup)).Op(gtx.Ops))
+	y := 0
+	line := max(1, gtx.Dp(1))
+	for i, p := range ps {
+		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		p.c.Add(gtx.Ops)
+		off.Pop()
+		y += p.h
+		if i < len(ps)-1 {
+			paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(gap3), y-line/2, w, y-line/2+line)).Op())
+		}
+	}
+	return layout.Dimensions{Size: image.Pt(w, total)}
+}
+
+// formRow is one row of a group: title (and description) at the left, a
+// control at the right, at least 44 dp tall.
+func (u *UI) formRow(gtx layout.Context, title, desc string, control layout.Widget) layout.Dimensions {
+	gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
+	return layout.Inset{Left: gap3, Right: gap3, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
+					return u.switchText(gtx, title, desc, colText, colTextSecondary)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if control == nil {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Left: gap3}.Layout(gtx, control)
+			}),
+		)
+	})
+}
+
+// toolbarGroup is a capsule holding toolbar items. In the app it is glass
+// with a soft shadow; over video (onVideo) it shows the blurred picture
+// under it — video is the video's rectangle relative to the group's
+// top-left.
+func (u *UI) toolbarGroup(gtx layout.Context, onVideo bool, b *backdrop, video image.Rectangle, items ...layout.Widget) layout.Dimensions {
+	gtx.Constraints.Min = image.Point{}
+	children := make([]layout.FlexChild, len(items))
+	for i, it := range items {
+		children[i] = layout.Rigid(it)
+	}
+	m := op.Record(gtx.Ops)
+	d := layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+	})
+	cl := m.Stop()
+	r := unit.Dp(float32(d.Size.Y) / 2 / gtx.Metric.PxPerDp)
+	if onVideo {
+		u.videoGlass(gtx, b, video, image.Rectangle{Max: d.Size}, r)
+	} else {
+		u.shadow(gtx, d.Size, r, u.shadowSm())
+		u.glass(gtx, d.Size, r, colElevated)
+	}
+	cl.Add(gtx.Ops)
+	return d
+}

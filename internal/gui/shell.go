@@ -206,7 +206,7 @@ func (u *UI) navItem(gtx layout.Context, d Dest, selected, bar bool) layout.Dime
 		l := u.text(tsCaption, lc, destLabels[d])
 		l.Alignment = text.Middle
 		if selected {
-			l.Font.Weight = tsLabel.Weight
+			l.Font.Weight = tsCallout.Weight
 		}
 		l.Layout(lg)
 		lo.Pop()
@@ -268,7 +268,7 @@ func (u *UI) shortcutList(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Dp(132)
 					gtx.Constraints.Max.X = gtx.Dp(132)
-					return u.text(tsLabel, colAccentText, s.Keys).Layout(gtx)
+					return u.text(tsCallout, colAccentText, s.Keys).Layout(gtx)
 				}),
 				layout.Flexed(1, u.text(tsBody, colText, s.What).Layout),
 				layout.Rigid(u.text(tsCaption, colTextSecondary, s.Where).Layout),

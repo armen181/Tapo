@@ -104,6 +104,7 @@ type widgetAnim struct {
 	Hover fade   // the hover fill
 	Press spring // the press scale
 	Focus fade   // the focus ring settling in
+	Pos   spring // a position (switch knob, tick)
 	seen  int    // the frame it was last used
 }
 

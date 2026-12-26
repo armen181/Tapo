@@ -508,7 +508,7 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 				})
 			}
 			if r := rows[i]; r.header != "" {
-				return layout.Inset{Top: gap4, Bottom: gap2}.Layout(gtx, u.text(tsLabel, colTextSecondary, r.header).Layout)
+				return layout.Inset{Top: gap4, Bottom: gap2}.Layout(gtx, u.text(tsCallout, colTextSecondary, r.header).Layout)
 			}
 			e := *rows[i].event
 			return u.eventRowView(gtx, e, split && e.ID == v.sel)
@@ -520,7 +520,7 @@ func (u *UI) eventsHeader(gtx layout.Context, pad unit.Dp) layout.Dimensions {
 	v := &u.evs
 	title := tsTitle
 	if widthClass(u.winW) >= WExpanded && !eventsSplit(u.winW) || widthClass(widthDp(gtx)) >= WExpanded {
-		title = tsDisplay
+		title = tsLargeTitle
 	}
 	return layout.Inset{Top: pad, Left: pad, Right: pad, Bottom: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -591,7 +591,7 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool) layou
 											return k.Icon.Layout(gtx, k.Color)
 										}),
 										layout.Rigid(layout.Spacer{Width: gap1}.Layout),
-										layout.Rigid(u.text(tsLabel, colText, k.Label).Layout),
+										layout.Rigid(u.text(tsCallout, colText, k.Label).Layout),
 									)
 								}),
 								layout.Rigid(layout.Spacer{Height: 2}.Layout),

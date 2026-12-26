@@ -265,7 +265,7 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 	section := func(title string) {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: gap4, Right: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsLabel, colTextSecondary, title).Layout)
+				return layout.Inset{Top: gap4, Bottom: gap1}.Layout(gtx, u.text(tsCallout, colTextSecondary, title).Layout)
 			})
 		})
 	}

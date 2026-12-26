@@ -5,14 +5,9 @@ import (
 	"image/color"
 	"strings"
 
-	"gioui.org/io/semantic"
 	"gioui.org/layout"
-	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 )
 
 type signinForm struct {
@@ -154,71 +149,12 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 	})
 }
 
-// field is an outlined single-line editor with an optional trailing widget.
+// field is a large text field with an optional trailing widget.
 func (u *UI) field(gtx layout.Context, ed *widget.Editor, hint string, trailing layout.Widget) layout.Dimensions {
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	border, width := colControlEdge, gtx.Dp(1)
-	if gtx.Focused(ed) {
-		border, width = colAccent, gtx.Dp(2)
-		u.typingNext = true
-	}
-	m := op.Record(gtx.Ops)
-	d := layout.Inset{Left: gap3, Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.Y = gtx.Dp(48)
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
-					e := material.Editor(u.th, ed, hint)
-					e.Color, e.HintColor, e.SelectionColor = colText, colTextSecondary, colorAlpha(colAccent, 0x60)
-					e.TextSize = tsSubtitle.Size
-					return e.Layout(gtx)
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if trailing == nil {
-					return layout.Dimensions{Size: image.Pt(gtx.Dp(gap2), 0)}
-				}
-				return trailing(gtx)
-			}),
-		)
-	})
-	c := m.Stop()
-	rect := image.Rectangle{Max: d.Size}
-	r := gtx.Dp(rButton)
-	paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(rect, r).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, border, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(width)}.Op())
-	c.Add(gtx.Ops)
-	return d
+	return u.textField(gtx, ed, hint, FieldOpts{Large: true, Trailing: trailing})
 }
 
-// checkRow is a check box with a label; the whole row is clickable.
+// checkRow is a check box with a label.
 func (u *UI) checkRow(gtx layout.Context, b *widget.Clickable, label string, on bool) layout.Dimensions {
-	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.CheckBox.Add(gtx.Ops)
-		semantic.LabelOp(label).Add(gtx.Ops)
-		semantic.SelectedOp(on).Add(gtx.Ops)
-		gtx.Constraints.Min = image.Pt(0, gtx.Dp(32))
-		d := layout.Inset{Top: 6, Bottom: 6, Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					sz, r := gtx.Dp(20), gtx.Dp(5)
-					if on {
-						paint.FillShape(gtx.Ops, colAccent, clip.UniformRRect(image.Rect(0, 0, sz, sz), r).Op(gtx.Ops))
-						off := op.Offset(image.Pt(gtx.Dp(2), gtx.Dp(2))).Push(gtx.Ops)
-						c := gtx
-						c.Constraints = layout.Exact(image.Pt(sz-gtx.Dp(4), sz-gtx.Dp(4)))
-						icCheck.Layout(c, colOnAccent)
-						off.Pop()
-					} else {
-						paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: clip.UniformRRect(image.Rect(1, 1, sz-1, sz-1), r).Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
-					}
-					return layout.Dimensions{Size: image.Pt(sz, sz)}
-				}),
-				layout.Rigid(layout.Spacer{Width: gap3}.Layout),
-				layout.Rigid(u.text(tsBody, colText, label).Layout),
-			)
-		})
-		u.focusRing(gtx, b, d.Size, rControl)
-		return d
-	})
+	return u.checkbox(gtx, b, label, on)
 }

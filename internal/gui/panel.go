@@ -175,7 +175,7 @@ func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 											return k.Icon.Layout(gtx, k.Color)
 										}),
 										layout.Rigid(layout.Spacer{Width: gap1}.Layout),
-										layout.Rigid(u.text(tsLabel, colText, k.Label).Layout),
+										layout.Rigid(u.text(tsCallout, colText, k.Label).Layout),
 									)
 								}),
 								layout.Rigid(u.text(tsCaption, colTextSecondary, eventWhen(e.Time, u.d.Now())).Layout),

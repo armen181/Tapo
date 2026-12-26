@@ -104,7 +104,7 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 	}
 	title := tsTitle
 	if widthClass(w) >= WExpanded {
-		title = tsDisplay
+		title = tsLargeTitle
 	}
 	return layout.Inset{Top: pad, Left: pad, Right: pad, Bottom: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -297,7 +297,7 @@ func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 		tg.Constraints = layout.Constraints{Max: image.Pt(size.X-2*gtx.Dp(gap3), size.Y)}
 		m := op.Record(gtx.Ops)
 		td := layout.Flex{Axis: layout.Vertical}.Layout(tg,
-			layout.Rigid(u.text(tsSubtitle, colText, d.Name()).Layout),
+			layout.Rigid(u.text(tsHeadline, colText, d.Name()).Layout),
 			layout.Rigid(layout.Spacer{Height: gap1}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,

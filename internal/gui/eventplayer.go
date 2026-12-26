@@ -180,7 +180,7 @@ func (u *UI) layoutEventDetail(gtx layout.Context, back bool) layout.Dimensions 
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(u.text(tsSubtitle, colText, k.Label+" at "+e.Camera).Layout),
+							layout.Rigid(u.text(tsHeadline, colText, k.Label+" at "+e.Camera).Layout),
 							layout.Rigid(u.text(tsCaption, colTextSecondary, e.Time.Format("Mon 2 Jan, 15:04")).Layout),
 						)
 					}),
@@ -288,7 +288,7 @@ func (u *UI) layoutClipBar(gtx layout.Context, c Clip, state video.ClipState) {
 				return u.iconBtn(gtx, &u.ev.play, ic, tip, IconOpts{OnVideo: true, Side: TipAbove})
 			}),
 			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(u.text(tsLabel, colText, fmtDur(c.Position())+" / "+fmtDur(c.Duration())).Layout),
+			layout.Rigid(u.text(tsCallout, colText, fmtDur(c.Position())+" / "+fmtDur(c.Duration())).Layout),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				w, h := gtx.Constraints.Max.X, gtx.Dp(32)

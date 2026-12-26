@@ -76,7 +76,7 @@ func (u *UI) layoutCamList(gtx layout.Context) layout.Dimensions {
 	gtx.Constraints.Min = image.Point{}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap2}.Layout(gtx, u.text(tsSubtitle, colText, "Cameras").Layout)
+			return layout.Inset{Left: gap4, Right: gap4, Top: gap4, Bottom: gap2}.Layout(gtx, u.text(tsHeadline, colText, "Cameras").Layout)
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X -= gtx.Dp(1) // keep the border
@@ -117,7 +117,7 @@ func (u *UI) camListRow(gtx layout.Context, d tapo.Device) layout.Dimensions {
 					layout.Rigid(layout.Spacer{Width: gap3}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(u.text(tsLabel, colText, d.Name()).Layout),
+							layout.Rigid(u.text(tsCallout, colText, d.Name()).Layout),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								st, ok := camStatus(status, u.d.Now())
 								if !ok {
