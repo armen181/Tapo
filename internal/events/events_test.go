@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 var t0 = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)

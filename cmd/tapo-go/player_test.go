@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"tapo-go/internal/hub"
-	"tapo-go/internal/relay"
+	"github.com/armen181/Tapo/internal/hub"
+	"github.com/armen181/Tapo/internal/relay"
 )
 
 func TestFindPlayer(t *testing.T) {

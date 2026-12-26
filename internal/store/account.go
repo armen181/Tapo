@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Cloud is the part of tapo.Client that sign-in and restore use.

@@ -6,8 +6,8 @@ import (
 
 	"gioui.org/io/key"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func TestFilterKind(t *testing.T) {

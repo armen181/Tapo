@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 var rejected = &tapo.APIError{Where: "relay request", Code: -20651, Msg: "token expired"}

@@ -16,8 +16,8 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // Clip plays an event's recorded clip (internal/video.Clip).

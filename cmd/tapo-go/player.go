@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"tapo-go/internal/hub"
+	"github.com/armen181/Tapo/internal/hub"
 )
 
 // findPlayer locates mpv (preferred) or VLC. The lookups are injected so

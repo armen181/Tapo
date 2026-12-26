@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/appearance"
+	"github.com/armen181/Tapo/internal/appearance"
 )
 
 func surfacesOf(p Palette) map[string]color.NRGBA {

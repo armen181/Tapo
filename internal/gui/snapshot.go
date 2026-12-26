@@ -20,7 +20,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // saveSnapshot writes img as <dir>/<slug>-YYYYMMDD-HHMMSS.png, adding -2,

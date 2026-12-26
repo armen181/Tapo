@@ -17,9 +17,9 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // liveView holds the Live screen's header widgets.

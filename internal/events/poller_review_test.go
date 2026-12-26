@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Two events share the newest timestamp before start: neither is new.

@@ -7,8 +7,8 @@ import (
 
 	"gioui.org/f32"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // TestScreens_Stage7c renders the stage 7c screens in both appearances

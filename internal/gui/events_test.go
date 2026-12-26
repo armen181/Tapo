@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 var evNow = time.Date(2026, 12, 25, 21, 40, 0, 0, time.Local)

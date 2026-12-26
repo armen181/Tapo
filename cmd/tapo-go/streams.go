@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"tapo-go/internal/account"
-	"tapo-go/internal/store"
+	"github.com/armen181/Tapo/internal/account"
+	"github.com/armen181/Tapo/internal/store"
 )
 
 // logf prints a timestamped line to stderr.

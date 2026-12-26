@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"tapo-go/internal/media"
-	"tapo-go/internal/relay"
+	"github.com/armen181/Tapo/internal/media"
+	"github.com/armen181/Tapo/internal/relay"
 )
 
 // pipeline feeds a raw relay response through the parser and the media

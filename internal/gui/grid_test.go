@@ -9,9 +9,9 @@ import (
 
 	"gioui.org/io/key"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func cams(ids ...string) []tapo.Device {

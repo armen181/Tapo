@@ -12,8 +12,8 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 const overlayHide = 3 * time.Second // controls hide after this without movement

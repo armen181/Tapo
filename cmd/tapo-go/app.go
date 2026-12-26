@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/term"
 
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // app holds what every command needs.

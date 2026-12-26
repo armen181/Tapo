@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"tapo-go/internal/media"
-	"tapo-go/internal/relay"
+	"github.com/armen181/Tapo/internal/media"
+	"github.com/armen181/Tapo/internal/relay"
 )
 
 // Upstream is one relay pull session (*relay.Session satisfies it).

@@ -7,7 +7,7 @@ import (
 
 	"gioui.org/io/key"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 func labels(items []switchItem) []string {

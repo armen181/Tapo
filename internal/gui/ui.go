@@ -7,8 +7,9 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
-	"tapo-go/internal/appearance"
 	"time"
+
+	"github.com/armen181/Tapo/internal/appearance"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -17,10 +18,10 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"tapo-go/internal/account"
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/account"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // Account is what the GUI needs from internal/account.

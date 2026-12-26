@@ -3,7 +3,7 @@ package hub
 import (
 	"testing"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 func TestManager_OneHubPerDevice(t *testing.T) {

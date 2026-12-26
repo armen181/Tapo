@@ -9,8 +9,8 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func TestScreens_Stage7(t *testing.T) {

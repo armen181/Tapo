@@ -11,20 +11,21 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
-	"tapo-go/internal/appearance"
 	"time"
+
+	"github.com/armen181/Tapo/internal/appearance"
 
 	"gioui.org/app"
 
-	"tapo-go/internal/account"
-	"tapo-go/internal/audio"
-	"tapo-go/internal/events"
-	"tapo-go/internal/gui"
-	"tapo-go/internal/notify"
-	"tapo-go/internal/relay"
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/account"
+	"github.com/armen181/Tapo/internal/audio"
+	"github.com/armen181/Tapo/internal/events"
+	"github.com/armen181/Tapo/internal/gui"
+	"github.com/armen181/Tapo/internal/notify"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func main() {

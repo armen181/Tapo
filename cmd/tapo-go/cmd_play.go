@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"tapo-go/internal/hub"
-	"tapo-go/internal/server"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/hub"
+	"github.com/armen181/Tapo/internal/server"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 const firstDataTimeout = 30 * time.Second

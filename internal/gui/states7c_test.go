@@ -13,7 +13,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // cameraWith opens the first camera with its feed set up by set.

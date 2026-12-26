@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"tapo-go/internal/store"
+	"github.com/armen181/Tapo/internal/store"
 )
 
 func (a *app) login(args []string) error {

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"tapo-go/internal/media"
+	"github.com/armen181/Tapo/internal/media"
 )
 
 // Rate is the playback rate: 16 kHz mono, 16-bit little endian.

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	mt "tapo-go/internal/media/mediatest"
+	mt "github.com/armen181/Tapo/internal/media/mediatest"
 )
 
 const audioPID = 0x45

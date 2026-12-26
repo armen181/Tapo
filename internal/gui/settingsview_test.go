@@ -7,7 +7,7 @@ import (
 
 	"gioui.org/unit"
 
-	"tapo-go/internal/relay"
+	"github.com/armen181/Tapo/internal/relay"
 )
 
 func settingsUI(t *testing.T) (*UI, *fakeAccount, *[]string) {

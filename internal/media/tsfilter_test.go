@@ -5,7 +5,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	mt "tapo-go/internal/media/mediatest"
+	mt "github.com/armen181/Tapo/internal/media/mediatest"
 )
 
 const (

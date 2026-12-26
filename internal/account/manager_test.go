@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // expiringCloud rejects the token "tok" and hands out "fresh" on login.

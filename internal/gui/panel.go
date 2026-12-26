@@ -8,7 +8,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // panelTabs are the panel's tabs for this camera (Pan & tilt only when it

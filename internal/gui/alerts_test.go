@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 type fakeAlerts struct {

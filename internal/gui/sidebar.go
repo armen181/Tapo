@@ -18,9 +18,9 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // The sidebar (spec "Stage 7b: Shell"): a floating glass panel with the

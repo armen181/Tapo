@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Keeper holds the session of a long-running command (serve, play) and

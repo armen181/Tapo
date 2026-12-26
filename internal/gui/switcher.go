@@ -16,9 +16,9 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // The quick switcher (spec "Stage 7c: Quick paths"): Ctrl+K anywhere, type

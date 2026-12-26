@@ -9,7 +9,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // liveWithThumbs is Live with every camera showing a picture, motion as

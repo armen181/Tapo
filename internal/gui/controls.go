@@ -8,8 +8,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 
-	"tapo-go/internal/camctl"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/camctl"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Controls is the camera control client (internal/camctl).

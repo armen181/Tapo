@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Keeper hands out the session and renews it (*store.Keeper).

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 func TestEvents_UnseenDots(t *testing.T) {

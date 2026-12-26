@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 type fakeListen struct {

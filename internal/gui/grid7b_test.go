@@ -13,7 +13,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // gridShown is the grid at 1280×800 with the sidebar hidden and every

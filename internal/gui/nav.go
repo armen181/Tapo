@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"tapo-go/internal/account"
-	"tapo-go/internal/relay"
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/account"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Screen is what the window shows.

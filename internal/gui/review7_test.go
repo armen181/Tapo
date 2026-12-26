@@ -12,7 +12,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // I1: the save-position dialog's name field gets its arrow keys.

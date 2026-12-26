@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"tapo-go/internal/server"
+	"github.com/armen181/Tapo/internal/server"
 )
 
 func (a *app) serve(args []string) error {

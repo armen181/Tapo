@@ -1,7 +1,7 @@
 // Package audio decodes a camera's G.711 audio and plays it.
 package audio
 
-import "tapo-go/internal/media"
+import "github.com/armen181/Tapo/internal/media"
 
 // DecodeG711 turns G.711 bytes (one per sample) into 16-bit PCM (ITU G.711).
 func DecodeG711(c media.Codec, in []byte) []int16 {
