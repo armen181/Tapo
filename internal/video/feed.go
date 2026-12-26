@@ -382,7 +382,6 @@ func (f *Feed) session(ctx context.Context, run chan struct{}) (time.Duration, e
 			return played(), errors.New("the camera stream ended")
 		case fr, ok := <-frames:
 			if !ok {
-				frames = nil
 				if err := dec.Err(); err != nil {
 					return played(), fmt.Errorf("video decoder stopped: %w", err)
 				}

@@ -45,7 +45,7 @@ func (u *UI) scrollOf(l *widget.List) *scrollState { return lazy(&u.scrolls, l) 
 func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.ListElement) layout.Dimensions {
 	s := u.scrollOf(l)
 	l.Axis = layout.Vertical
-	dims := l.List.Layout(gtx, n, el)
+	dims := l.Layout(gtx, n, el)
 	size := dims.Size
 	// A scroll (wheel, keys, or the program moving the list) shows the thumb.
 	if s.seen && (l.Position.First != s.first || l.Position.Offset != s.offset) {
@@ -104,7 +104,7 @@ func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.Lis
 		}
 		if e, ok := ev.(pointer.Event); ok && e.Scroll.Y != 0 && n > 0 && l.Position.Length > 0 {
 			per := float32(l.Position.Length) / float32(n)
-			l.List.ScrollBy(e.Scroll.Y / per)
+			l.ScrollBy(e.Scroll.Y / per)
 			s.lastAct = gtx.Now
 		}
 	}
@@ -113,17 +113,17 @@ func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.Lis
 	tg := gtx
 	tg.Constraints = layout.Exact(image.Pt(track, size.Y-2*edge))
 	off := op.Offset(image.Pt(size.X-track, edge)).Push(gtx.Ops)
-	l.Scrollbar.Update(tg, layout.Vertical, start, end)
+	l.Update(tg, layout.Vertical, start, end)
 	area := clip.Rect{Max: tg.Constraints.Max}.Push(gtx.Ops)
-	l.Scrollbar.AddDrag(gtx.Ops)
+	l.AddDrag(gtx.Ops)
 	event.Op(gtx.Ops, &s.wheel)
 	pp = pointer.PassOp{}.Push(gtx.Ops)
-	l.Scrollbar.AddTrack(gtx.Ops)
+	l.AddTrack(gtx.Ops)
 	pp.Pop()
 	area.Pop()
 	off.Pop()
-	if delta := l.Scrollbar.ScrollDistance(); delta != 0 {
-		l.List.ScrollBy(delta * float32(n))
+	if delta := l.ScrollDistance(); delta != 0 {
+		l.ScrollBy(delta * float32(n))
 	}
 
 	w := gtx.Dp(6)
