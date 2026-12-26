@@ -17,6 +17,9 @@ concurrency:
 
 env:
   VERSION: ${{ github.ref_name }}
+  # Releases are built with the newest Go 1.27 patch (security fixes);
+  # go.mod's "go 1.27.1" is only the floor. Keep the minor in step with go.mod.
+  GO_VERSION: "1.27.x"
   # Gio's system libraries for the desktop app on Linux (cgo).
   GIO_DEPS: >-
     gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev
@@ -27,15 +30,25 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    env:
+      # The GUI tests render offscreen; a runner has no GPU or display, so
+      # use Mesa's software renderer without one (else they skip themselves).
+      EGL_PLATFORM: surfaceless
+      LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
-      - name: Install system libraries and FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y $GIO_DEPS ffmpeg
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Install system libraries, software OpenGL and FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y $GIO_DEPS libegl-mesa0 libgl1-mesa-dri ffmpeg
+      - name: Check that the GUI tests can render
+        run: |
+          go test -count=1 -tags novulkan -run '^TestTheme_TextIsDrawn$' -v ./internal/gui/ | tee render.log
+          grep -q -- "--- PASS: TestTheme_TextIsDrawn" render.log
       - name: Vet
         run: go vet -tags novulkan ./...
       - name: Test
@@ -51,7 +64,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
       - name: Build
         run: sh scripts/release.sh cli "$VERSION"
       - uses: actions/upload-artifact@v7
@@ -79,7 +93,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y $GIO_DEPS
       - name: Build
@@ -100,7 +115,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
       - name: Build
         run: sh scripts/release.sh gui-macos "$VERSION"
       - uses: actions/upload-artifact@v7
