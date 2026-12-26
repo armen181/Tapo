@@ -9,8 +9,8 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/unit"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func TestCameraLayout(t *testing.T) {

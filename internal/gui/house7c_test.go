@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/appearance"
+	"github.com/armen181/Tapo/internal/appearance"
 )
 
 func TestStartup_UsesLastScheme(t *testing.T) {

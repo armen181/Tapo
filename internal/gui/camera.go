@@ -18,8 +18,8 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 type cameraView struct {

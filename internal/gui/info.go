@@ -13,9 +13,9 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/text"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 type infoRow struct{ Label, Value string }

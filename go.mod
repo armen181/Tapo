@@ -1,4 +1,4 @@
-module tapo-go
+module github.com/armen181/Tapo
 
 go 1.27.1
 

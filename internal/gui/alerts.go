@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Alerts reports new events while signed in (internal/events.Poller).

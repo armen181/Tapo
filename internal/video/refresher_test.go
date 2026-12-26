@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // fakeRefreshFeed: reaches Playing shortly after Acquire when playable.

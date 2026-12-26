@@ -8,8 +8,8 @@ import (
 
 	"gioui.org/f32"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // settledWakeup lays out a screen until its animations settle, then

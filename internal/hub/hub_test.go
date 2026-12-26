@@ -7,13 +7,14 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"tapo-go/internal/tapo"
 	"testing"
 	"time"
 
-	"tapo-go/internal/media"
-	mt "tapo-go/internal/media/mediatest"
-	"tapo-go/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+
+	"github.com/armen181/Tapo/internal/media"
+	mt "github.com/armen181/Tapo/internal/media/mediatest"
+	"github.com/armen181/Tapo/internal/relay"
 )
 
 // fakeUp is a relay session the test controls.

@@ -3,8 +3,8 @@ package gui
 import (
 	"time"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Listen plays a camera's audio (internal/audio.Listener).

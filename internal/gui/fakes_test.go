@@ -6,14 +6,15 @@ import (
 	"image"
 	"image/color"
 	"sync"
-	"tapo-go/internal/camctl"
 	"time"
 
-	"tapo-go/internal/account"
-	"tapo-go/internal/relay"
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/camctl"
+
+	"github.com/armen181/Tapo/internal/account"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // fakeAccount is a programmable Account; the password is "pw".

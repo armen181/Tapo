@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"tapo-go/internal/hub"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/hub"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // Source provides the cameras and their hubs.

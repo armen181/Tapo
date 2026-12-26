@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func signedInUI(t *testing.T, cams int) (*UI, *fakeAccount, *fakeFeeds) {

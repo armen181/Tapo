@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // A notification for a new event clicked while another event's clip plays.

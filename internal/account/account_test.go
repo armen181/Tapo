@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 type memKeyring struct {

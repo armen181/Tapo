@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/http"
 
-	"tapo-go/internal/hub"
-	"tapo-go/internal/relay"
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/hub"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // ManagerOptions wires hubs to the relay.

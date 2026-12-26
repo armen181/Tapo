@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // memKeyring is an in-memory Keyring. failSet makes every Set fail, like a

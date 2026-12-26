@@ -50,6 +50,12 @@ section is the builder's design, from the builder's screenshot audit plus a
 fresh-eyes review of every screen; it also takes up all of 7b's deferred
 minors. Marked *(rev 7)*.
 
+**Revision 8 (2026-12-26):** the user asked to clean the code, merge to
+main and make the project ready to publish on GitHub, with a tag starting
+the job that publishes the artifacts. Asked and answered: MIT licence, a
+public repository github.com/armen181/Tapo, first tag v0.1.0. The "Stage 8"
+section is the builder's design. Marked *(rev 8)*.
+
 Source of truth for protocol behaviour: the Flutter app in `~/tapo_cam_viewer`
 (`lib/src/api/*`, `lib/src/players/relay_stream_proxy.dart`,
 `lib/src/crypto/tapo_crypto.dart`). This doc records what to carry over, what
@@ -1445,6 +1451,65 @@ Spring choice within the presets; the exact glyph geometry of the grid-layout
 icons; sub-dp positions; anything this section leaves open, ledgered as a
 ruling.
 
+## Stage 8: release *(rev 8)*
+
+**Intent.** The user asked to "clean the code, merge to main, make ready for
+publishing to GitHub, we need to create tag and only after creating tag we
+need to start job and publish artifact". Decisions (asked): **MIT** licence,
+a **public** repository **github.com/armen181/Tapo**, first tag **v0.1.0**.
+Success: from a clean checkout of `main`, pushing a `vX.Y.Z` tag — and only a
+tag — runs one GitHub Actions workflow that tests the code, builds every
+artifact, and publishes a GitHub Release with them; nothing runs on ordinary
+pushes.
+
+**Goals.**
+- Module path `github.com/armen181/Tapo`, so `go install
+  github.com/armen181/Tapo/cmd/tapo-go@latest` works.
+- Builds stamped with their version (`-X main.buildVersion=<tag>`): the
+  desktop app's About and a new `tapo-go version` show it.
+- One release workflow, triggered only by tags `v*.*.*`:
+  1. **test** (Linux): vet + the race test suite (FFmpeg and Gio's system
+     libraries installed; GPU-less tests skip themselves as today);
+  2. **build** (after test): CLI for linux/windows/darwin × amd64/arm64;
+     desktop app for Linux amd64 + arm64 (native runners, cgo), Windows
+     amd64 + arm64 (no cgo), macOS arm64 + amd64 (macOS runner, cgo);
+  3. **release** (after build): `SHA256SUMS`, then a GitHub Release named
+     after the tag with generated notes and every artifact.
+  The build steps are Makefile targets (`make release VERSION=…`), so the
+  same commands run locally.
+- `LICENSE` (MIT), `CHANGELOG.md` (v0.1.0), README install section pointing
+  at the Releases page and a "Releasing" section.
+- `git tag -a v0.1.0` on `main` after the merge (local; pushing it publishes).
+
+**Non-goals.** Installers, app icon, code signing and notarisation (stage
+6c). CI on pull requests or branch pushes (the user wants jobs only after a
+tag). Creating the GitHub repository or pushing anything: the user does
+that (pushing `main` is blocked for the assistant by policy; the first push
+and the tag push publish to the world).
+
+**Anti-goals.** A release built from untested code; artifacts without
+checksums; a workflow that publishes on a branch push; secrets or personal
+data in the repository (checked: tests use `me@example.com`; the only key is
+the Tapo app's public signing key, which other open-source Tapo projects
+also publish).
+
+**Build machines.** The desktop app needs cgo on Linux (Gio's system
+libraries: `libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev
+libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev`) and on macOS
+(Xcode); the audio library loads ALSA/PulseAudio at run time (no headers).
+Windows builds without cgo. Tests need FFmpeg. Artifacts: Linux and macOS
+`.tar.gz`, Windows `.zip`, each holding one binary, named
+`<tapo-go|tapo-viewer>-<version>-<os>-<arch>`.
+
+**Approaches.**
+1. *Makefile + one tag-triggered workflow using `gh release`* (preinstalled
+   on runners, no third-party release action). **Picked:** the commands are
+   testable locally, few moving parts, no extra dependencies.
+2. GoReleaser: one config builds and releases, but it is a new tool, and
+   the desktop app's per-OS cgo builds need its split/merge mode.
+3. Third-party release actions (softprops/action-gh-release): another
+   dependency to trust with a write token, for what `gh` already does.
+
 ## Security & platform
 
 - Server listens on `127.0.0.1:8080` by default. `--listen 0.0.0.0:8080` is
@@ -1494,7 +1559,7 @@ ruling.
    exit and layout motion, overlay scrollbars, a quick switcher, digital
    zoom, event stepping, unseen-event dots, a snapshot card, and 7b's
    deferred minors. Built on 7b's branch, still before stage 6.
-8. **Release** *(rev 4, queued)*: production readiness, publishing on GitHub,
+8. **Release** *(rev 4; designed in rev 8)*: production readiness, publishing on GitHub,
    CI builds and tests, versioning and tags, release artifacts.
 
 Order *(rev 4)*: 7 before 6 (stage 6's new screens are built once, on the

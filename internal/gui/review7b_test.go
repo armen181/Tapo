@@ -15,7 +15,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // Final review fixes (stage 7b).

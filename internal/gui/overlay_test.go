@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func TestOverlay_AutoHide(t *testing.T) {

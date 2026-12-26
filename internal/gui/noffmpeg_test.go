@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func TestUI_NoFFmpegScreen(t *testing.T) {

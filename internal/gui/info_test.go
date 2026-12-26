@@ -4,9 +4,9 @@ import (
 	"image/color"
 	"testing"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func TestInfoRows(t *testing.T) {

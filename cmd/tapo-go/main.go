@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 )
 
 const usageText = `tapo-go — watch your TP-Link Tapo cameras
@@ -22,6 +23,7 @@ Commands:
   play      watch a camera in mpv or VLC:      tapo-go play "Front Door"
   serve     serve camera streams over local HTTP for any player
   capture   record a camera's raw relay stream to a file (for debugging)
+  version   print the version
 
 Run "tapo-go <command> -h" for a command's options.
 `
@@ -36,6 +38,10 @@ var errUsage = errors.New("usage error")
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprint(stdout, usageText)
+		return 0
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		fmt.Fprintln(stdout, "tapo-go", version())
 		return 0
 	}
 	a := newApp(stdin, stdout, stderr)
@@ -81,4 +87,20 @@ func parse(fs *flag.FlagSet, args []string) error {
 		return errUsage
 	}
 	return nil
+}
+
+// buildVersion is the release's version, set when building a release:
+// go build -ldflags "-X main.buildVersion=v0.1.0".
+var buildVersion string
+
+// version is the release's version, else the module's (go install
+// …@v0.1.0), else "development build".
+func version() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version
+	}
+	return "development build"
 }

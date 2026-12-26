@@ -10,9 +10,9 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func arrowAt(t *testing.T) (*UI, *fakeControls, *routed, f32.Point, *clock) {

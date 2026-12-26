@@ -9,8 +9,8 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 
-	"tapo-go/internal/camctl"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/camctl"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func ptzUI(t *testing.T) (*UI, *fakeAccount, *fakeFeeds, *fakeControls, *clock) {

@@ -10,7 +10,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func TestCamera_NextCameraWraps(t *testing.T) {

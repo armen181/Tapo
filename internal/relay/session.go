@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 // DialOptions configures one relay pull. Zero values take the defaults.

@@ -11,8 +11,8 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/widget"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // Final review, stage 7c: one test per fixed finding.

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"tapo-go/internal/camctl"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/camctl"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func controlsUI(t *testing.T) (*UI, *fakeAccount, *fakeFeeds, *fakeControls) {

@@ -13,7 +13,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // cameraWith opens the first camera with its feed set up by set.
@@ -97,6 +97,7 @@ func TestFailed_ChipAndOverlayAgree(t *testing.T) {
 }
 
 func TestVideoGlass_DarkColoursInLight(t *testing.T) {
+	restoreColours(t) // the light appearance below changes the shared colours
 	u, _ := kitUI(t, func(u *UI, gtx layout.Context) {
 		paint0(gtx, videoTint, image.Pt(200, 60))
 		at(gtx, 10, 20, func(gtx layout.Context) layout.Dimensions {

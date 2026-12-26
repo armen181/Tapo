@@ -9,7 +9,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // semanticOf finds a semantic node by its label.

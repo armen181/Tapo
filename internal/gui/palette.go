@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"tapo-go/internal/appearance"
+	"github.com/armen181/Tapo/internal/appearance"
 )
 
 // Palette is one appearance's colours (spec "Stage 7b: Palettes").

@@ -11,20 +11,21 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
-	"tapo-go/internal/appearance"
 	"time"
+
+	"github.com/armen181/Tapo/internal/appearance"
 
 	"gioui.org/app"
 
-	"tapo-go/internal/account"
-	"tapo-go/internal/audio"
-	"tapo-go/internal/events"
-	"tapo-go/internal/gui"
-	"tapo-go/internal/notify"
-	"tapo-go/internal/relay"
-	"tapo-go/internal/store"
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/account"
+	"github.com/armen181/Tapo/internal/audio"
+	"github.com/armen181/Tapo/internal/events"
+	"github.com/armen181/Tapo/internal/gui"
+	"github.com/armen181/Tapo/internal/notify"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func main() {
@@ -176,9 +177,16 @@ func (a *alerts) Stop() {
 	}
 }
 
-// version is the module version the app was built from ("" for a
-// development build).
+// buildVersion is the release's version, set when building a release:
+// go build -ldflags "-X main.buildVersion=v0.1.0".
+var buildVersion string
+
+// version is the app's version: the release's, else the module's (go
+// install …@v0.1.0), else "" (a development build).
 func version() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
 	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "(devel)" {
 		return bi.Main.Version
 	}

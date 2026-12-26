@@ -1,0 +1,152 @@
+name: Release
+
+# Only a version tag starts this workflow: push v1.2.3 (or v1.2.3-rc.1 for a
+# pre-release) and it tests the code, builds every artifact, and publishes
+# them as a GitHub Release named after the tag. Ordinary pushes run nothing.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.ref_name }}
+  # Releases are built with the newest Go 1.27 patch (security fixes);
+  # go.mod's "go 1.27.1" is only the floor. Keep the minor in step with go.mod.
+  GO_VERSION: "1.27.x"
+  # Gio's system libraries for the desktop app on Linux (cgo).
+  GIO_DEPS: >-
+    gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev
+    libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev
+    libxcursor-dev
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    env:
+      # The GUI tests render offscreen; a runner has no GPU or display, so
+      # use Mesa's software renderer without one (else they skip themselves).
+      EGL_PLATFORM: surfaceless
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Install system libraries, software OpenGL and FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y $GIO_DEPS libegl-mesa0 libgl1-mesa-dri ffmpeg
+      - name: Check that the GUI tests can render
+        run: |
+          go test -count=1 -tags novulkan -run '^TestTheme_TextIsDrawn$' -v ./internal/gui/ | tee render.log
+          grep -q -- "--- PASS: TestTheme_TextIsDrawn" render.log
+      - name: Vet
+        run: go vet -tags novulkan ./...
+      - name: Test
+        run: go test -race -count=1 -timeout 20m -tags novulkan ./...
+
+  build-cli:
+    name: Build CLI and Windows app
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Build
+        run: sh scripts/release.sh cli "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-and-windows-app
+          path: |
+            dist/release/*.tar.gz
+            dist/release/*.zip
+          if-no-files-found: error
+
+  build-linux-app:
+    name: Build Linux app (${{ matrix.arch }})
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y $GIO_DEPS
+      - name: Build
+        run: sh scripts/release.sh gui-linux "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-app-${{ matrix.arch }}
+          path: dist/release/*.tar.gz
+          if-no-files-found: error
+
+  build-macos-app:
+    name: Build macOS app
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Build
+        run: sh scripts/release.sh gui-macos "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-app
+          path: dist/release/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: [build-cli, build-linux-app, build-macos-app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist/release
+          merge-multiple: true
+      - name: Checksums
+        run: sh scripts/release.sh checksums
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$VERSION" \
+            dist/release/*.tar.gz dist/release/*.zip dist/release/SHA256SUMS \
+            --title "Tapo $VERSION" --generate-notes --verify-tag $prerelease

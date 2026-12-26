@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"tapo-go/internal/relay"
-	"tapo-go/internal/tapo"
+	"github.com/armen181/Tapo/internal/relay"
+	"github.com/armen181/Tapo/internal/tapo"
 )
 
 func (a *app) capture(args []string) error {

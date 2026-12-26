@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/media"
+	"github.com/armen181/Tapo/internal/media"
 )
 
 func TestDecodeG711(t *testing.T) {

@@ -12,9 +12,9 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	"tapo-go/internal/account"
-	"tapo-go/internal/store"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/account"
+	"github.com/armen181/Tapo/internal/store"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 func newTestUI(t *testing.T, a *fakeAccount) (*UI, *fakeFeeds) {

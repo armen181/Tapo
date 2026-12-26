@@ -15,7 +15,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	"tapo-go/internal/account"
+	"github.com/armen181/Tapo/internal/account"
 )
 
 // shoot renders the UI off-screen and writes testdata/screens/<name>.png,

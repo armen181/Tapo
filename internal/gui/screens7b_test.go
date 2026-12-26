@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"tapo-go/internal/tapo"
-	"tapo-go/internal/video"
+	"github.com/armen181/Tapo/internal/tapo"
+	"github.com/armen181/Tapo/internal/video"
 )
 
 // TestScreens_Stage7b renders the mac-style screens in both appearances

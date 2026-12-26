@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"tapo-go/internal/hub"
+	"github.com/armen181/Tapo/internal/hub"
 )
 
 // State is what a feed is doing.
