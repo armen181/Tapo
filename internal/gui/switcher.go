@@ -46,6 +46,7 @@ type switcherState struct {
 	sc    spring
 	focus bool            // move the focus to the field at the next frame
 	rect  image.Rectangle // the popover, last frame (tests)
+	list  widget.List     // the results (they scroll when the window is short)
 }
 
 // switchMatches is the items matching q, best first: names that start
@@ -170,8 +171,10 @@ func (u *UI) layoutSwitcher(gtx layout.Context) {
 		switch e.Name {
 		case key.NameUpArrow:
 			s.sel = max(s.sel-1, 0)
+			ensureVisible(&s.list, s.sel)
 		case key.NameDownArrow:
 			s.sel = min(s.sel+1, max(len(s.items)-1, 0))
+			ensureVisible(&s.list, s.sel)
 		default:
 			if s.sel < len(s.items) {
 				u.pickSwitch(s.items[s.sel], e.Modifiers.Contain(key.ModAlt))
@@ -204,8 +207,17 @@ func (u *UI) layoutSwitcher(gtx layout.Context) {
 	paint.FillShape(gtx.Ops, color.NRGBA{A: uint8(255 * pick[float32](curPalette.Dark, 0.25, 0.12) * v)}, clip.Rect{Max: win}.Op())
 	s.scrim.layout(gtx, win)
 	w := min(gtx.Dp(560), win.X-gtx.Dp(32))
+	// As tall as its results, within the window (they scroll below that).
+	top := max(win.Y*15/100, gtx.Dp(16))
+	fieldH := max(gtx.Dp(40), gtx.Sp(tsBody.Line)+gtx.Dp(20))
+	rowH := max(gtx.Dp(40), gtx.Sp(tsBody.Line)+gtx.Dp(16))
+	body := len(s.items) * rowH
+	if len(s.items) == 0 {
+		body = gtx.Sp(tsBody.Line) + 2*gtx.Dp(gap3)
+	}
+	h := min(2*gtx.Dp(gap2)+fieldH+gtx.Dp(gap2)+body, win.Y-top-gtx.Dp(16))
 	g := gtx
-	g.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, win.Y)}
+	g.Constraints = layout.Exact(image.Pt(w, max(h, fieldH+2*gtx.Dp(gap2))))
 	m := op.Record(gtx.Ops)
 	dims := layout.UniformInset(gap2).Layout(g, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -213,21 +225,16 @@ func (u *UI) layoutSwitcher(gtx layout.Context) {
 				return u.textField(gtx, &s.q, "Go to a camera or a place", FieldOpts{Large: true, Leading: icSearch})
 			}),
 			layout.Rigid(layout.Spacer{Height: gap2}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				if len(s.items) == 0 {
 					return layout.UniformInset(gap3).Layout(gtx, u.text(tsBody, colTextSecondary, "No results").Layout)
 				}
-				children := make([]layout.FlexChild, len(s.items))
-				for i := range s.items {
-					i := i
-					children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.switcherRow(gtx, i) })
-				}
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+				return u.scrollList(gtx, &s.list, len(s.items), func(gtx layout.Context, i int) layout.Dimensions { return u.switcherRow(gtx, i) })
 			}),
 		)
 	})
 	call := m.Stop()
-	at := image.Pt((win.X-dims.Size.X)/2, win.Y*15/100)
+	at := image.Pt((win.X-dims.Size.X)/2, top)
 	s.rect = image.Rectangle{Min: at, Max: at.Add(dims.Size)}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	defer op.Affine(f32.AffineId().Scale(f32.Pt(float32(dims.Size.X)/2, 0), f32.Pt(scale, scale))).Push(gtx.Ops).Pop()

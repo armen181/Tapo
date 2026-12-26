@@ -33,31 +33,55 @@ number of new events), every camera with a status dot (click to watch it,
 right-click for Open / Show in grid / Info), and your account at the bottom
 (Preferences, Keyboard shortcuts, Sign out). It sits beside the content on
 windows at least 1000 wide and slides in from the toolbar's sidebar button on
-narrower ones; `Ctrl+\` shows or hides it, and drag its edge to resize it.
+narrower ones; `Ctrl+\` shows or hides it (it slides, and the content with
+it), and drag its edge to resize it. While the window isn't focused, the
+selection turns grey, as on macOS.
+
+**Quick switcher** (`Ctrl+K`, `Cmd+K` on macOS, on every screen): type a few
+letters of a camera's name, or Live, Grid, Events or Preferences, then
+`Enter` to go there (`Alt+Enter` shows a camera in the grid). `↑` / `↓` pick a
+result; `Esc` closes it.
 
 - **Live → Cameras**: every camera as a tile with its latest picture (it
   cross-fades when a new one arrives, shimmers while loading, and turns grey
   while the camera is offline), its name and **Online** or **Offline · since
   14:32** on a glass pill, plus a strip of the newest events (windows at least
   600 × 600). **Search cameras** (`Ctrl+F`) filters the tiles and the sidebar.
-  Right-click a tile for its menu. While this screen is open the app refreshes
+  Right-click a tile for its menu. Clicking a tile opens the camera by zooming
+  its picture out of the tile; its last picture shows, dimmed, until the live
+  video arrives. **Refresh** turns while the list reloads. The events strip's
+  cards lift under the pointer; its arrows appear while you're over it. While
+  this screen is open the app refreshes
   pictures older than 10 minutes in the background, one camera at a time, and
   re-reads the camera list every 5 minutes.
 - **Live → Grid**: 1, 4 or 9 cameras live at once (always in SD), each filling
   its cell. A cell's name pill (status, name and camera picker, menu, Open)
   shows while the pointer is over it and fades 3 s after. Swap cells by
   dragging one onto another, with the cell menu or right-click ("Swap with
-  …"), or with `Ctrl`+arrow; cells glide to their new places. Layout and cells
-  are remembered; narrow windows show one column.
+  …"), or with `Ctrl`+arrow; while you drag, the cell under the pointer slides
+  into the dragged cell's place to preview the swap. Double-click a cell to
+  open its camera. Layout and cells are remembered; narrow windows show one
+  column. A cell that is still starting shows its camera's last picture, and
+  an offline camera says **Offline · since …** (with **Try now**).
 - **Camera view**: the video fills the view. Its controls are glass capsules
   showing the blurred picture behind them (hiding after 3 seconds without
   movement, but never while you're using them, and never with *Keep video
   controls visible* on): Back, name and status at the top left; Cameras (the
   sidebar) and the **inspector** at the top right; **HD / SD**, **Listen**
   (with volume), **Snapshot**, **Pan & tilt** and **Fullscreen** at the bottom.
+  The capsules sit in the black bars above and below the picture when they
+  fit there, otherwise inside the picture.
   Pan & tilt (`P`, motorised cameras) is a round pad: press for a step, hold
-  to keep turning. Snapshots go to your Pictures folder under `Tapo` and never
-  overwrite. `[` / `]` switch cameras with a cross-fade and show the name.
+  to keep turning. **Snapshot** (enabled once the live picture is there)
+  flashes the picture and shows a card with the picture, its file name and
+  **Show in folder**; snapshots go to your Pictures folder under `Tapo` and
+  never overwrite. **Zoom**: scroll over the picture to zoom toward the
+  pointer (up to 4×), drag to look around, `+` / `-` / `0` from the keyboard;
+  a small map shows which part you see. Switching camera or quality shows the
+  whole picture again, and snapshots always save the whole frame. `[` / `]`
+  switch cameras with a cross-fade and show the name. An offline camera says
+  **Offline · since …** over its last picture in grey, and a failed stream
+  says why; both have **Try now**, which retries at once instead of waiting.
   The **inspector** (beside the video from 1100 wide, floating over it from
   600, a bottom sheet below) remembers whether it was open and on which tab:
   - **Controls**: Status LED, Privacy mode, Motion detection with
@@ -68,14 +92,21 @@ narrower ones; `Ctrl+\` shows or hides it, and drag its edge to resize it.
     (numbered 1–9, as the keys) and **Save position**.
   - **Events**: this camera's newest events; click one to play it.
   - **Info**: model, firmware, MAC, device id, Wi-Fi, SD card, and the
-    stream's size, frame rate and quality.
+    stream's size, frame rate and quality. Click the MAC, IP or device id to
+    copy it.
 - **Events**: motion and person events of the last 7 days, Mail-style:
   grouped by day (the day stays pinned at the top), filtered by camera and by
-  kind (All · Person · Motion), with "Load more". On windows at least 1000
-  wide the list and the player sit side by side; on narrower ones an event
-  opens on its own. The player has a glass transport (play/pause, time, a
-  scrubber), the event's details and **Open live view**; events without video
-  show their picture. Right-click an event for Play / Open live view.
+  kind (All · Person · Motion), with "Load more". Events that arrived since
+  your last visit have a blue dot; new ones slide in at the top. A filter
+  with nothing to show offers **Show all**. On windows at least 1000 wide the
+  list and the player sit side by side; on narrower ones an event opens on
+  its own. The player has newer / older arrows (`↑` / `↓` or `K` / `J`), a
+  glass transport (play/pause, time, a scrubber that shows the time under the
+  pointer) that hides 3 s after you stop moving the mouse, the event's details
+  and **Open live view**; when a clip ends you get **Replay** and **Next
+  event**, and `F` or a double-click plays it fullscreen. Events without video
+  show their picture. Right-click an event for Play / Open live view; the
+  camera inspector's Events tab has **Show all in Events**.
 - **Desktop alerts**: while the app runs it checks for new events every 30 s
   and shows a system notification ("Person at Padest", or "3 new events");
   clicking it (on Linux) opens the event. Needs `notify-send` on Linux
@@ -87,9 +118,9 @@ narrower ones; `Ctrl+\` shows or hides it, and drag its edge to resize it.
   for cameras opened the first time, listening volume, FFmpeg), **Notifications**
   (alerts per camera, a test notification), **Account** (Sign out) and
   **About** (version and where the app keeps its files).
-- Offline cameras show "The camera is offline" and retry on their own. A
-  stream that stalls shows "Connecting…" over its last picture until it picks
-  up again.
+- Offline cameras show "Offline · since …" and retry on their own (or **Try
+  now**). A stream that stalls shows "Connecting…" over its last picture until
+  it picks up again.
 - Your sign-in is kept in the system keychain (see below), shared with the CLI.
   Signing out also deletes the saved camera pictures.
 - The app only talks to Tapo cloud servers over https.
@@ -102,6 +133,7 @@ narrower ones; `Ctrl+\` shows or hides it, and drag its edge to resize it.
 | `Ctrl+,` or `Ctrl+3` | Preferences | everywhere |
 | `Ctrl+\` | show or hide the sidebar | everywhere |
 | `Ctrl+F` | search cameras | Live |
+| `Ctrl+K` | quick switcher: go to a camera or a place | everywhere |
 | right-click, `Shift+F10` | the menu of a camera, cell or event | everywhere |
 | `Esc` | close the top thing, then go back | everywhere |
 | `?` or `F1` | the list of shortcuts | everywhere |
@@ -112,8 +144,10 @@ narrower ones; `Ctrl+\` shows or hides it, and drag its edge to resize it.
 | `1` … `9` | go to a saved position | camera view |
 | `F` / `M` / `S` / `Q` / `I` / `P` | fullscreen / listen / snapshot / HD-SD / inspector / pan & tilt pad | camera view |
 | `[` / `]` | previous / next camera | camera view |
-| `Up` / `Down` | previous / next event | Events |
+| scroll, `+` / `-` / `0` | zoom in / out / whole picture (drag to look around) | camera view |
+| `Up` / `Down`, `K` / `J` | newer / older event | Events |
 | `Space`, `←` / `→` | play-pause, back / forward 5 s | event clip |
+| `F`, double-click | clip fullscreen | event clip |
 
 Single-key shortcuts can be turned off in Preferences, and never fire while
 you type in a field.

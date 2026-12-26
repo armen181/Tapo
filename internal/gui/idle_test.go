@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
+
+	"tapo-go/internal/tapo"
 	"tapo-go/internal/video"
 )
 
@@ -116,5 +119,81 @@ func TestMatrix_LargeTextSmallWindows(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Stage 7c: every new animation settles, and then nothing asks for a frame
+// sooner than its own long timers.
+func TestIdle_NewAnimationsSettle(t *testing.T) {
+	type tc struct {
+		name string
+		run  func(t *testing.T, u *UI, a *fakeAccount, feeds *fakeFeeds, x *routed)
+		min  time.Duration // the soonest a settled screen may still ask (a timer, not an animation)
+	}
+	cases := []tc{
+		{"scrollbar", func(t *testing.T, u *UI, a *fakeAccount, feeds *fakeFeeds, x *routed) {
+			u.ShowEvents()
+			u.Drain()
+			x.frame(u, 1280, 800)
+			wheel(x, f32.Pt(400, 400), 120)
+			x.frame(u, 1280, 800)
+		}, time.Second},
+		{"snapshot card", func(t *testing.T, u *UI, a *fakeAccount, feeds *fakeFeeds, x *routed) {
+			f := feeds.feed(a.cams[0].DeviceID)
+			f.frame, f.status = solidPicture(1280, 720, colorRGBA(40, 140, 200)), video.Status{State: video.Playing}
+			u.OpenCamera(a.cams[0].DeviceID)
+			x.frame(u, 1280, 800)
+			u.snapshot()
+			u.Drain()
+			x.frame(u, 1280, 800)
+		}, time.Second},
+		{"zoom locator", func(t *testing.T, u *UI, a *fakeAccount, feeds *fakeFeeds, x *routed) {
+			f := feeds.feed(a.cams[0].DeviceID)
+			f.frame, f.status = solidPicture(1280, 720, colorRGBA(40, 140, 200)), video.Status{State: video.Playing}
+			u.OpenCamera(a.cams[0].DeviceID)
+			x.frame(u, 1280, 800)
+			u.zoomBy(2, u.zoomCentre())
+			x.frame(u, 1280, 800)
+		}, time.Second},
+		{"clip transport", func(t *testing.T, u *UI, a *fakeAccount, feeds *fakeFeeds, x *routed) {
+			u.d.NewClip = func(tapo.Event) Clip { return &fakeClip{dur: 16 * time.Second} }
+			u.d.Events = func() Events { return &fakeEvents{events: someEvents(4)} }
+			u.ShowEvents()
+			u.Drain()
+			x.frame(u, 800, 700)
+			u.OpenEvent(u.evs.shown[0])
+		}, 200 * time.Millisecond}, // a playing clip's time ticks every 250 ms
+		{"badge pop", func(t *testing.T, u *UI, a *fakeAccount, feeds *fakeFeeds, x *routed) {
+			u.newEvents = 2
+			x.frame(u, 1280, 800)
+			u.newEvents = 5
+			x.frame(u, 1280, 800)
+		}, time.Second},
+		{"refresh spin", func(t *testing.T, u *UI, a *fakeAccount, feeds *fakeFeeds, x *routed) {
+			for _, d := range a.cams {
+				f := feeds.feed(d.DeviceID)
+				f.thumb, f.thumbAt = solidPicture(320, 180, colorRGBA(90, 120, 160)), time.Now()
+			}
+			u.refreshNow()
+			u.Drain()
+			x.frame(u, 1280, 800)
+		}, time.Second},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			u, a, feeds := signedInUI(t, 4)
+			u.d.Settings.ReduceMotion = false
+			x := &routed{}
+			liveClock(u, x)
+			x.frame(u, 1280, 800)
+			c.run(t, u, a, feeds, x)
+			w, h := 1280, 800
+			if c.name == "clip transport" {
+				w, h = 800, 700
+			}
+			if d, ok := settledWakeup(u, x, w, h); ok && d < c.min {
+				t.Fatalf("settled after the %s, a frame is still due in %v", c.name, d)
+			}
+		})
 	}
 }

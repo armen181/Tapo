@@ -19,13 +19,25 @@ func TestLayout_EverySizeAndScale(t *testing.T) { // TestMatrix_BothAppearances
 					u, a, _ := eventsUI(t, 20)
 					u.d.Settings.TextScale = scale
 					u.d.Settings.Appearance = look
-					shows := []func(){u.ShowCameras, u.ShowGrid, u.ShowEvents, u.ShowSettings, func() { u.OpenCamera(a.cams[0].DeviceID) }}
+					shows := []func(){u.ShowCameras, u.ShowGrid, u.ShowEvents, u.ShowSettings, func() { u.OpenCamera(a.cams[0].DeviceID) },
+						// Stage 7c: the switcher, a filtered empty list, a zoomed camera.
+						func() { u.ShowCameras(); u.openSwitcher() },
+						func() { u.ShowEvents(); u.setEventKind(1); u.setEventFilter("varot_durs-id") },
+						func() { u.OpenCamera(a.cams[0].DeviceID); u.zoomBy(3, u.zoomCentre()) },
+					}
 					for _, show := range shows {
 						show()
 						u.Drain()
 						var x routed
 						x.frame(u, sz.X, sz.Y) // must not panic
 						x.frame(u, sz.X, sz.Y)
+						if u.switcher.open { // the switcher fits the window
+							if !u.switcher.rect.In(image.Rect(0, 0, sz.X, sz.Y)) {
+								t.Errorf("switcher %v outside the window", u.switcher.rect)
+							}
+							u.closeSwitcher()
+							continue
+						}
 						if u.prefs.open { // Preferences: the panel fits the window
 							if !u.prefs.rect.In(image.Rect(0, 0, sz.X, sz.Y)) {
 								t.Errorf("Preferences %v outside the window", u.prefs.rect)
