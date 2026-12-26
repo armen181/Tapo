@@ -97,6 +97,7 @@ func TestFailed_ChipAndOverlayAgree(t *testing.T) {
 }
 
 func TestVideoGlass_DarkColoursInLight(t *testing.T) {
+	restoreColours(t) // the light appearance below changes the shared colours
 	u, _ := kitUI(t, func(u *UI, gtx layout.Context) {
 		paint0(gtx, videoTint, image.Pt(200, 60))
 		at(gtx, 10, 20, func(gtx layout.Context) layout.Dimensions {

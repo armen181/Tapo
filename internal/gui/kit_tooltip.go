@@ -66,6 +66,7 @@ func (u *UI) tooltip(gtx layout.Context, b *widget.Clickable, tip string, side T
 	t.fade.set(true, gtx.Now)
 	alpha := t.fade.value(gtx, 150*time.Millisecond, u.reduceMotion())
 	m := op.Record(gtx.Ops)
+	gtx.Constraints.Min = image.Point{} // sized to its text, whatever the button was given
 	lbl := u.text(tsCaption, colText, tip)
 	lm := op.Record(gtx.Ops)
 	ld := layout.Inset{Top: 5, Bottom: 5, Left: 9, Right: 9}.Layout(gtx, lbl.Layout)

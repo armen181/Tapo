@@ -16,20 +16,34 @@ import (
 
 // extent is the bounding box of the pixels near colour c.
 func extent(img *image.RGBA, c color.NRGBA, tol int) (image.Rectangle, int) {
+	// Only pixels whose 3x3 neighbourhood all match count: a filled shape's
+	// inside, not the antialiased edges of other shapes that happen to
+	// pass through c (they vary between GPUs and software renderers).
+	match := func(x, y int) bool { return nearColour(img.RGBAAt(x, y), c, tol) }
 	r, n := image.Rectangle{}, 0
 	b := img.Bounds()
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			if nearColour(img.RGBAAt(x, y), c, tol) {
-				p := image.Rect(x, y, x+1, y+1)
-				if n == 0 {
-					r = p
-				} else {
-					r = r.Union(p)
+	for y := b.Min.Y + 1; y < b.Max.Y-1; y++ {
+		for x := b.Min.X + 1; x < b.Max.X-1; x++ {
+			inside := true
+			for dy := -1; dy <= 1 && inside; dy++ {
+				for dx := -1; dx <= 1 && inside; dx++ {
+					inside = match(x+dx, y+dy)
 				}
-				n++
 			}
+			if !inside {
+				continue
+			}
+			p := image.Rect(x, y, x+1, y+1)
+			if n == 0 {
+				r = p
+			} else {
+				r = r.Union(p)
+			}
+			n++
 		}
+	}
+	if n > 0 {
+		r = r.Inset(-1).Intersect(b) // the edge pixels around the inside
 	}
 	return r, n
 }
@@ -372,6 +386,29 @@ func TestTooltip_ClampedToWindow(t *testing.T) {
 	tip, n := extent(img, colElevated, 2)
 	if n < 300 || tip.Max.X > 300-6 || tip.Min.X < 0 {
 		t.Fatalf("tooltip at %v (%d px) in a 300 px window", tip, n)
+	}
+}
+
+// TestTooltip_SizedToItsText: a tooltip fits its text even when the
+// button's caller passes a minimum size (as a Stack's expanded child gets).
+func TestTooltip_SizedToItsText(t *testing.T) {
+	var b widget.Clickable
+	u, c := kitUI(t, func(u *UI, gtx layout.Context) {
+		gtx.Constraints.Min = gtx.Constraints.Max
+		at(gtx, 20, 0, func(gtx layout.Context) layout.Dimensions {
+			return u.iconBtn(gtx, &b, icFullscreen, "Fullscreen (F)", IconOpts{})
+		})
+	})
+	p := newPix(t, 300, 160)
+	var x routed
+	p.frame(t, u, &x)
+	x.send(pointer.Move, f32.Pt(36, 16), 0)
+	p.frame(t, u, &x)
+	c.t = c.t.Add(time.Second)
+	x.advance(time.Second)
+	tip, n := extent(p.frame(t, u, &x), colElevated, 2)
+	if n == 0 || tip.Dy() > 40 || tip.Dx() > 160 {
+		t.Fatalf("tooltip %v (%d px): want a box sized to \"Fullscreen (F)\"", tip, n)
 	}
 }
 
