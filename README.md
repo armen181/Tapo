@@ -4,17 +4,41 @@ Watch your TP-Link **Tapo** cameras on **Linux, Windows and macOS**, no Tapo
 app needed:
 
 - **Tapo Viewer** (`tapo-viewer`): a native desktop app. Sign in, see your
-  cameras, watch one full size or four at once in a 2x2 grid. Dark, modern,
-  adapts to any window size.
+  cameras, watch one full size or 1, 4 or 9 at once, review motion and person
+  events with their clips, and get desktop alerts. Light or dark, follows
+  your system, adapts to any window size.
 - **`tapo-go`**: the command-line tool (list cameras, play one in mpv/VLC,
   serve streams to other players).
 
-A Go rewrite of the Flutter "Tapo Cam Viewer".
+A Go rewrite of the Flutter "Tapo Cam Viewer". MIT licence.
+
+## Download
+
+Get the latest release from
+**[github.com/armen181/Tapo/releases](https://github.com/armen181/Tapo/releases)**
+and unpack the archive for your system (each holds one program, the licence
+and this README; `SHA256SUMS` lists their checksums):
+
+| System | Desktop app | Command-line tool |
+|---|---|---|
+| Windows (Intel/AMD) | `tapo-viewer-<version>-windows-amd64.zip` | `tapo-go-<version>-windows-amd64.zip` |
+| Windows (ARM) | `tapo-viewer-<version>-windows-arm64.zip` | `tapo-go-<version>-windows-arm64.zip` |
+| macOS (Apple silicon) | `tapo-viewer-<version>-darwin-arm64.tar.gz` | `tapo-go-<version>-darwin-arm64.tar.gz` |
+| macOS (Intel) | `tapo-viewer-<version>-darwin-amd64.tar.gz` | `tapo-go-<version>-darwin-amd64.tar.gz` |
+| Linux (Intel/AMD) | `tapo-viewer-<version>-linux-amd64.tar.gz` | `tapo-go-<version>-linux-amd64.tar.gz` |
+| Linux (ARM, e.g. Raspberry Pi 4/5) | `tapo-viewer-<version>-linux-arm64.tar.gz` | `tapo-go-<version>-linux-arm64.tar.gz` |
+
+The programs aren't signed yet. On macOS, the first time, right-click the
+program and choose **Open** (or run `xattr -dr com.apple.quarantine
+tapo-viewer`); on Windows, SmartScreen may ask you to confirm ("More info" →
+"Run anyway"). With Go installed you can also run
+`go install github.com/armen181/Tapo/cmd/tapo-go@latest` for the command-line
+tool.
 
 ## Desktop app
 
-Download `tapo-viewer` for your system (`dist/`, or build it, below) and run
-it. It needs **FFmpeg** to decode the video:
+Download `tapo-viewer` for your system (see [Download](#download), or build
+it, below), unpack it and run it. It needs **FFmpeg** to decode the video:
 
 - Linux: your package manager (`apt install ffmpeg`, `pacman -S ffmpeg`, `dnf install ffmpeg`)
 - macOS: `brew install ffmpeg`
@@ -179,23 +203,17 @@ your cache folder. `TAPO_DEBUG=1` logs relay activity to the terminal.
   libgles2-mesa-dev libegl1-mesa-dev libx11-xcb-dev libxcursor-dev libxfixes-dev`).
 - Windows (from any OS, no C compiler): `make gui-windows` →
   `dist/tapo-viewer-windows-{amd64,arm64}.exe`.
-- macOS: on a Mac with the Xcode command-line tools,
-  `go build -o tapo-viewer ./cmd/tapo-viewer`.
+- macOS: on a Mac with the Xcode command-line tools, `make release-gui-macos`
+  (archives for Apple silicon and Intel) or `go build -o tapo-viewer
+  ./cmd/tapo-viewer`.
 - Raspberry Pi / Linux ARM: build on the device with `make gui` (cgo can't
   cross-compile it from here).
 
 ## Command-line tool: install
 
-Download the binary for your system from `dist/` (or build it, below):
-
-| System | File |
-|---|---|
-| Linux (Intel/AMD) | `tapo-go-linux-amd64` |
-| Linux (ARM, e.g. Raspberry Pi 4/5) | `tapo-go-linux-arm64` |
-| Windows (Intel/AMD) | `tapo-go-windows-amd64.exe` |
-| Windows (ARM) | `tapo-go-windows-arm64.exe` |
-| macOS (Apple silicon) | `tapo-go-darwin-arm64` |
-| macOS (Intel) | `tapo-go-darwin-amd64` |
+Download the `tapo-go` archive for your system (see [Download](#download)),
+or `go install github.com/armen181/Tapo/cmd/tapo-go@latest`, or build it
+(below). `tapo-go version` prints its version.
 
 To watch video you also need **mpv** (recommended) or **VLC**:
 
@@ -263,8 +281,35 @@ make cross        # CLI for linux/windows/darwin × amd64/arm64
 make dist         # CLI binaries and desktop apps into dist/
 make gui          # desktop app for Linux
 make gui-windows  # desktop app for Windows
+make release      # release archives + SHA256SUMS into dist/release/ (not macOS)
 ```
+
+Builds are stamped with `VERSION` (default: `git describe`), e.g.
+`make release VERSION=v0.1.0`.
+
+## Releasing
+
+Releases are built and published by GitHub Actions
+(`.github/workflows/release.yml`), and only a version tag starts it:
+
+1. Update `CHANGELOG.md` and merge to `main`.
+2. Tag the commit and push the tag:
+
+   ```sh
+   git tag -a v0.2.0 -m "Tapo v0.2.0"
+   git push origin v0.2.0
+   ```
+
+3. The workflow runs the tests, builds every archive (CLI and Windows app on
+   Linux, the Linux app on amd64 and arm64, the macOS app on a Mac), and
+   publishes a GitHub Release named after the tag with the archives and
+   `SHA256SUMS`. A tag with a `-` (e.g. `v0.2.0-rc.1`) makes a pre-release.
+
+Pushing branches runs nothing.
 
 Design and plans: `docs/superpowers/`.
 
-Not affiliated with TP-Link. For your own cameras and account.
+## Licence
+
+MIT — see [LICENSE](LICENSE). Not affiliated with TP-Link. For your own
+cameras and account.
