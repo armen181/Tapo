@@ -5,7 +5,7 @@ LDFLAGS := -s -w -X main.buildVersion=$(VERSION)
 # Everything except the Gio desktop app, which needs cgo on Linux/macOS.
 CLI_PKGS = $(shell go list ./... | grep -v -e /internal/gui -e /cmd/tapo-viewer)
 
-.PHONY: test vet cross dist gui gui-windows release release-cli release-gui-linux release-gui-macos checksums
+.PHONY: test vet cross dist gui gui-windows release release-cli release-gui-linux release-gui-macos checksums screenshots
 
 test:
 	go test -tags novulkan ./...
@@ -66,3 +66,8 @@ release-gui-macos:
 
 checksums:
 	sh scripts/release.sh checksums
+
+# The README's screenshots: the real app drawn off-screen with made-up
+# cameras and scenes (internal/gui/readme_shots_test.go). Needs a GPU.
+screenshots:
+	TAPO_README_SHOTS=1 go test -count=1 -tags novulkan -run '^TestReadmeScreenshots$$' ./internal/gui/
