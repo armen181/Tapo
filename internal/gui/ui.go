@@ -135,6 +135,7 @@ type UI struct {
 	camList       widget.List
 	cards         map[string]*widget.Clickable
 	thumbs        map[string]*imgCache
+	tiles         map[string]*tileState // camera tiles\' pictures (imgcache.go)
 	fullscreen    bool
 	saveGen       uint64        // settings changes (UI goroutine)
 	saveMu        sync.Mutex    // serialises background saves
@@ -218,6 +219,7 @@ func (u *UI) Layout(gtx layout.Context) layout.Dimensions {
 	u.applyAppearance()
 	u.beginInput(gtx)
 	u.shellKeys(gtx)
+	u.searchKeys(gtx)
 	u.handleKeys(gtx)
 	fill(gtx, colBg)
 	screen := gtx

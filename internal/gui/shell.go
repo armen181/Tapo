@@ -280,6 +280,7 @@ func (u *UI) shellKeys(gtx layout.Context) {
 			key.Filter{Name: "2", Required: key.ModShortcut},
 			key.Filter{Name: "3", Required: key.ModShortcut},
 			key.Filter{Name: ",", Required: key.ModShortcut},
+			key.Filter{Name: "F", Required: key.ModShortcut},
 			key.Filter{Name: `\`, Required: key.ModShortcut},
 			key.Filter{Name: "?", Optional: key.ModShift},
 			key.Filter{Name: "/", Required: key.ModShift},
@@ -299,6 +300,11 @@ func (u *UI) shellKeys(gtx layout.Context) {
 			}
 			u.closeMenu()
 			u.goDest(Dest(e.Name[0] - '1'))
+		case "F":
+			if !u.modal() {
+				u.closeMenu()
+				u.findCamera()
+			}
 		case ",":
 			if !u.modal() {
 				u.closeMenu()

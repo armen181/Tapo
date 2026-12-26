@@ -87,6 +87,7 @@ func len32(p f32.Point) float64 {
 type FieldOpts struct {
 	Large    bool          // 40 dp (sign-in)
 	Trailing layout.Widget // e.g. a reveal button
+	Leading  *Icon         // e.g. a magnifying glass (a search field: capsule-shaped)
 }
 
 // textField is a single-line editor: rounded, with an edge that turns into
@@ -108,6 +109,14 @@ func (u *UI) textField(gtx layout.Context, ed *widget.Editor, hint string, o Fie
 	d := layout.Inset{Left: gap3, Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.Y = h
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if o.Leading == nil {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return u.icon(gtx, o.Leading, 15, colTextSecondary, false)
+				})
+			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 					e := material.Editor(u.th, ed, hint)
@@ -127,6 +136,9 @@ func (u *UI) textField(gtx layout.Context, ed *widget.Editor, hint string, o Fie
 	cl := m.Stop()
 	rect := image.Rectangle{Max: d.Size}
 	r := gtx.Dp(rField)
+	if o.Leading != nil {
+		r = d.Size.Y / 2
+	}
 	if ft > 0 {
 		g := gtx.Dp(3)
 		glow := image.Rectangle{Min: image.Pt(-g, -g), Max: d.Size.Add(image.Pt(g, g))}

@@ -24,9 +24,13 @@ import (
 
 // liveView holds the Live screen's header widgets.
 type liveView struct {
-	search  widget.Editor // filters the tiles and the sidebar's cameras
-	view    Segmented
-	refresh widget.Clickable
+	search      widget.Editor // filters the tiles and the sidebar's cameras
+	searchBtn   widget.Clickable
+	clearSearch widget.Clickable
+	searchOpen  bool // the narrow layout's search row is shown
+	focusSearch bool // move the focus to the search at the next frame
+	view        Segmented
+	refresh     widget.Clickable
 }
 
 // camStatus is a camera's status for tiles and lists: Live while playing,
@@ -105,10 +109,41 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 		sel = 1
 	}
 	u.live.view.IconOnly = w < 800
+	tiles := u.screen == ScreenCameras
+	wideSearch := tiles && w >= 700
+	if u.live.searchBtn.Clicked(gtx) {
+		u.live.searchOpen = !u.live.searchOpen
+		if u.live.searchOpen {
+			u.live.focusSearch = true
+		} else {
+			u.live.search.SetText("")
+		}
+	}
+	searchRow := tiles && !wideSearch && (u.live.searchOpen || u.live.search.Text() != "")
+	field := func(gtx layout.Context) layout.Dimensions {
+		if u.live.focusSearch {
+			u.live.focusSearch = false
+			u.focusTo(gtx, &u.live.search)
+		}
+		return u.textField(gtx, &u.live.search, "Search cameras", FieldOpts{Leading: icSearch})
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.toolbar(gtx, Toolbar{Title: "Live", Subtitle: u.liveSummaryNow(), Trailing: func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						switch {
+						case wideSearch:
+							gtx.Constraints.Max.X = gtx.Dp(200)
+							gtx.Constraints.Min.X = gtx.Constraints.Max.X
+							return layout.Inset{Right: gap2}.Layout(gtx, field)
+						case tiles:
+							return layout.Inset{Right: gap1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return u.iconBtn(gtx, &u.live.searchBtn, icSearch, "Search cameras", IconOpts{Toggled: searchRow})
+							})
+						}
+						return layout.Dimensions{}
+					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if extra == nil {
 							return layout.Dimensions{}
@@ -130,12 +165,47 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 			}})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !searchRow {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: pad, Right: pad, Bottom: gap3}.Layout(gtx, field)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if u.notice == "" {
 				return layout.Dimensions{}
 			}
 			return layout.Inset{Left: pad, Right: pad, Bottom: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.noticeCard(gtx, u.notice) })
 		}),
 	)
+}
+
+// searchKeys gives the camera search its Esc before the window does: the
+// first clears it, the second leaves it. Ctrl+F (shellKeys) comes here.
+func (u *UI) searchKeys(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(key.Filter{Focus: &u.live.search, Name: key.NameEscape})
+		if !ok {
+			return
+		}
+		if e, ok := ev.(key.Event); !ok || e.State != key.Press {
+			continue
+		}
+		if u.live.search.Text() != "" {
+			u.live.search.SetText("")
+		} else {
+			u.live.searchOpen = false
+			gtx.Execute(key.FocusCmd{})
+		}
+	}
+}
+
+// findCamera opens the camera search (Ctrl+F).
+func (u *UI) findCamera() {
+	if u.screen != ScreenCameras {
+		u.ShowCameras()
+	}
+	u.live.searchOpen, u.live.focusSearch = true, true
+	u.redraw()
 }
 
 // refreshNow fetches the device list again and restarts the picture
@@ -191,6 +261,16 @@ func (u *UI) layoutCameras(gtx layout.Context) layout.Dimensions {
 	if widthClass(w) == WCompact {
 		gap = gap3
 	}
+	if u.live.clearSearch.Clicked(gtx) {
+		u.live.search.SetText("")
+	}
+	all := cams
+	cams = make([]tapo.Device, 0, len(all))
+	for _, d := range all {
+		if u.cameraMatches(d.Name()) {
+			cams = append(cams, d)
+		}
+	}
 	cols := tileColumns(w - 2*pad)
 	u.tileKeys(gtx, cams, cols)
 	strip := u.recentVisible(gtx)
@@ -205,6 +285,10 @@ func (u *UI) layoutCameras(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.liveHeader(gtx, nil) }),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if len(all) > 0 {
+					q := strings.TrimSpace(u.live.search.Text())
+					return u.emptyState(gtx, icSearch, "No cameras match “"+q+"”", "Check the spelling, or clear the search.", &u.live.clearSearch, "Clear search")
+				}
 				return u.emptyState(gtx, icCamera, "No cameras on this account", "Cameras you add in the Tapo app appear here.", nil, "")
 			}),
 		)
@@ -266,64 +350,119 @@ func (u *UI) tileKeys(gtx layout.Context, cams []tapo.Device, cols int) {
 	}
 }
 
-// cameraTile is a 16:9 picture edge to edge with the name, the status and
-// the picture's age on a scrim.
+// cameraTile is a camera's latest picture (cross-fading to a new one,
+// greyscale while offline, shimmering while it loads) with its name and
+// status on a glass pill. Hover lifts it; right-click gives its menu.
 func (u *UI) cameraTile(gtx layout.Context, d tapo.Device) layout.Dimensions {
 	btn := u.cardButton(d.DeviceID)
 	feed := u.d.Feeds.Get(d, relay.QualitySD)
 	st, hasStatus := camStatus(feed, u.d.Now())
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	offline := hasStatus && st.Color == colOffline
+	a := u.anim(btn)
+	w := gtx.Constraints.Max.X
+	size := image.Pt(w, w*9/16)
+	reduce := u.reduceMotion()
+	dims := btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		semanticButton(gtx, d.Name())
-		w := gtx.Constraints.Max.X
-		size := image.Pt(w, w*9/16)
-		r := gtx.Dp(rCard)
-		cl := clip.UniformRRect(image.Rectangle{Max: size}, r).Push(gtx.Ops)
-		paint.FillShape(gtx.Ops, colSurface, clip.Rect{Max: size}.Op())
-		pg := gtx
-		pg.Constraints = layout.Exact(size)
-		u.thumbnail(pg, d, feed)
-		if hasStatus && st.Color == colOffline {
-			paint.FillShape(gtx.Ops, color.NRGBA{A: 0x80}, clip.Rect{Max: size}.Op())
+		if !a.Pos.init {
+			a.Pos.snap(0)
 		}
-		tg := gtx
-		tg.Constraints = layout.Constraints{Max: image.Pt(size.X-2*gtx.Dp(gap3), size.Y)}
+		if btn.Hovered() {
+			a.Pos.set(1)
+		} else {
+			a.Pos.set(0)
+		}
+		lift := a.Pos.value(gtx, springSmooth, reduce)
+		scale := (1 + 0.015*lift) * u.pressScale(gtx, a, btn.Pressed(), 0.985)
 		m := op.Record(gtx.Ops)
-		td := layout.Flex{Axis: layout.Vertical}.Layout(tg,
-			layout.Rigid(u.text(tsHeadline, colText, d.Name()).Layout),
-			layout.Rigid(layout.Spacer{Height: gap1}.Layout),
+		u.tileContent(gtx, d, feed, size, offline, st)
+		c := m.Stop()
+		if lift > 0.01 {
+			opa := paint.PushOpacity(gtx.Ops, lift)
+			u.shadow(gtx, size, rGroup, u.shadowMd())
+			opa.Pop()
+		}
+		scaledCall(gtx, c, size, scale)
+		u.focusRing(gtx, btn, size, rGroup)
+		return layout.Dimensions{Size: size}
+	})
+	items, pick := u.cameraMenu(d.DeviceID)
+	u.contextMenu(gtx, btn, size, func() []MenuItem { return items }, pick)
+	return dims
+}
+
+// tileContent is a tile's picture and pill.
+func (u *UI) tileContent(gtx layout.Context, d tapo.Device, feed Feed, size image.Point, offline bool, st Status) {
+	r := gtx.Dp(rGroup)
+	defer clip.UniformRRect(image.Rectangle{Max: size}, r).Push(gtx.Ops).Pop()
+	ts := u.tileCache(d.DeviceID)
+	img := feed.Thumbnail()
+	pg := gtx
+	pg.Constraints = layout.Exact(size)
+	switch {
+	case img == nil && offline:
+		paint.FillShape(gtx.Ops, colSurface, clip.Rect{Max: size}.Op())
+		layout.Center.Layout(pg, func(gtx layout.Context) layout.Dimensions {
+			return u.icon(gtx, icOffline, 36, colTextTertiary, false)
+		})
+	case img == nil:
+		u.shimmer(gtx, size, rGroup)
+	case offline:
+		widget.Image{Src: ts.gray(img), Fit: widget.Cover, Position: layout.Center}.Layout(pg)
+		paint.FillShape(gtx.Ops, color.NRGBA{A: 0x50}, clip.Rect{Max: size}.Op())
+	default:
+		ts.picture(img)
+		if ts.pending {
+			ts.pending = false
+			ts.f = fade{}
+			ts.f.set(true, gtx.Now)
+		}
+		v := float32(1)
+		if ts.hasPrev {
+			v = ts.f.value(gtx, 300*time.Millisecond, u.reduceMotion())
+			if v >= 1 {
+				ts.hasPrev = false
+			}
+		}
+		if ts.hasPrev {
+			widget.Image{Src: ts.prev, Fit: widget.Cover, Position: layout.Center}.Layout(pg)
+		}
+		opa := paint.PushOpacity(gtx.Ops, v)
+		widget.Image{Src: ts.curOp, Fit: widget.Cover, Position: layout.Center}.Layout(pg)
+		opa.Pop()
+	}
+	// The pill: name, then status (and the picture's age when over a minute).
+	status, dot, dc := "Online", icOnline, darkPalette.Live // the pill is dark in both appearances
+	if offline {
+		status, dot, dc = st.Label, icOffline, rgb(0xD1D1D6)
+	} else if at := feed.ThumbTime(); !at.IsZero() && u.d.Now().Sub(at) >= time.Minute {
+		status += " · " + humanAgo(u.d.Now().Sub(at))
+	}
+	mg := gtx.Dp(gap2)
+	g := gtx
+	g.Constraints = layout.Constraints{Max: image.Pt(size.X-2*mg-gtx.Dp(20), size.Y)}
+	m := op.Record(gtx.Ops)
+	pd := layout.Inset{Left: 10, Right: 10, Top: 6, Bottom: 6}.Layout(g, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(u.text(tsHeadline, rgb(0xFFFFFF), d.Name()).Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !hasStatus {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Right: gap2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.statusChip(gtx, st) })
+						return layout.Inset{Right: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return u.icon(gtx, dot, 10, dc, true)
+						})
 					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						at := feed.ThumbTime()
-						if at.IsZero() {
-							return layout.Dimensions{}
-						}
-						return u.text(tsCaption, colTextSecondary, "Updated "+humanAgo(u.d.Now().Sub(at))).Layout(gtx)
-					}),
+					layout.Rigid(u.text(tsCaption, rgb(0xE5E5EA), status).Layout),
 				)
 			}),
 		)
-		c := m.Stop()
-		// The scrim: full strength behind the text (≥ 4.5:1 even on a white
-		// picture), fading out above it.
-		textTop := size.Y - td.Size.Y - gtx.Dp(gap3)
-		scrimBehind(gtx, size.X, textTop-gtx.Dp(gap2), size.Y, 40, true)
-		to := op.Offset(image.Pt(gtx.Dp(gap3), textTop)).Push(gtx.Ops)
-		c.Add(gtx.Ops)
-		to.Pop()
-		cl.Pop()
-		if btn.Hovered() {
-			paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
-		}
-		u.focusRing(gtx, btn, size, rCard)
-		return layout.Dimensions{Size: size}
 	})
+	pc := m.Stop()
+	at := image.Pt(mg, size.Y-mg-pd.Size.Y)
+	off := op.Offset(at).Push(gtx.Ops)
+	paint.FillShape(gtx.Ops, colorAlpha(videoTint, 185), clip.UniformRRect(image.Rectangle{Max: pd.Size}, gtx.Dp(10)).Op(gtx.Ops))
+	pc.Add(gtx.Ops)
+	off.Pop()
 }
 
 // cameraMatches reports whether a camera's name matches the camera search

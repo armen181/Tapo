@@ -30,6 +30,10 @@ type recentView struct {
 	list    widget.List
 	cards   map[string]*widget.Clickable
 	all     widget.Clickable
+	left    widget.Clickable // the carousel's arrows
+	right   widget.Clickable
+	fadeL   bool // more cards to the left (an edge fade and an arrow), last frame
+	fadeR   bool
 }
 
 // reloadRecent fetches the newest events for the strip.
@@ -106,11 +110,47 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(layout.Spacer{Height: gap2}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			r.list.Axis = layout.Horizontal
-			return r.list.Layout(gtx, len(r.items), func(gtx layout.Context, i int) layout.Dimensions {
+			cardW := gtx.Dp(176) + gtx.Dp(gap3)
+			page := max(1, gtx.Constraints.Max.X/cardW-1)
+			if r.left.Clicked(gtx) {
+				r.list.ScrollTo(max(0, r.list.Position.First-page))
+			}
+			if r.right.Clicked(gtx) {
+				r.list.ScrollTo(min(len(r.items)-1, r.list.Position.First+page))
+			}
+			d := r.list.Layout(gtx, len(r.items), func(gtx layout.Context, i int) layout.Dimensions {
 				return layout.Inset{Right: gap3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return u.recentCardView(gtx, r.items[i])
 				})
 			})
+			r.fadeL = r.list.Position.First > 0 || r.list.Position.Offset > 0
+			r.fadeR = r.list.Position.BeforeEnd
+			ph := gtx.Dp(176) * 9 / 16
+			fw := gtx.Dp(28)
+			edge := func(x0, x1 int, fromBg bool) {
+				st := clip.Rect(image.Rect(x0, 0, x1, d.Size.Y)).Push(gtx.Ops)
+				c1, c2 := colBg, colorAlpha(colBg, 0)
+				if !fromBg {
+					c1, c2 = c2, c1
+				}
+				paint.LinearGradientOp{Stop1: pt32(x0, 0), Color1: c1, Stop2: pt32(x1, 0), Color2: c2}.Add(gtx.Ops)
+				paint.PaintOp{}.Add(gtx.Ops)
+				st.Pop()
+			}
+			arrow := func(b *widget.Clickable, ic *Icon, tip string, x int) {
+				layoutAt(gtx, image.Pt(x, (ph-gtx.Dp(28))/2), func(gtx layout.Context) layout.Dimensions {
+					return u.iconBtn(gtx, b, ic, tip, IconOpts{OnVideo: true, Size: 28})
+				})
+			}
+			if r.fadeL {
+				edge(0, fw, true)
+				arrow(&r.left, icChevronLeft, "Scroll left", gtx.Dp(4))
+			}
+			if r.fadeR {
+				edge(d.Size.X-fw, d.Size.X, false)
+				arrow(&r.right, icChevronRight, "Scroll right", d.Size.X-gtx.Dp(32))
+			}
+			return d
 		}),
 	)
 }
@@ -159,9 +199,9 @@ func (u *UI) recentCardView(gtx layout.Context, e tapo.Event) layout.Dimensions 
 			)
 		})
 		if b.Hovered() {
-			paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: clip.UniformRRect(image.Rect(0, 0, w, ph), gtx.Dp(rButton)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+			paint.FillShape(gtx.Ops, colorAlpha(rgb(0xFFFFFF), 40), clip.Stroke{Path: clip.UniformRRect(image.Rect(0, 0, w, ph), gtx.Dp(rGroup)).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
 		}
-		u.focusRing(gtx, b, image.Pt(w, ph), rButton)
+		u.focusRing(gtx, b, image.Pt(w, ph), rGroup)
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	})
 }
