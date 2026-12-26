@@ -12,6 +12,36 @@ app needed:
 
 A Go rewrite of the Flutter "Tapo Cam Viewer". MIT licence.
 
+<a href="docs/screenshots/live-dark.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/live-dark.png">
+  <img src="docs/screenshots/live-light.png" alt="Tapo Viewer's Live screen: the sidebar with every camera, the latest events, and a tile per camera" width="100%">
+</picture></a>
+
+<table>
+  <tr>
+    <td width="33%"><a href="docs/screenshots/grid-dark.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/grid-dark.png">
+  <img src="docs/screenshots/grid-light.png" alt="Four cameras playing at once in the grid">
+</picture></a></td>
+    <td width="33%"><a href="docs/screenshots/camera-dark.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/camera-dark.png">
+  <img src="docs/screenshots/camera-light.png" alt="One camera full size, with its controls and the inspector panel">
+</picture></a></td>
+    <td width="33%"><a href="docs/screenshots/events-dark.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/events-dark.png">
+  <img src="docs/screenshots/events-light.png" alt="The Events screen: motion and person events with a clip playing">
+</picture></a></td>
+  </tr>
+  <tr>
+    <td align="center">Up to 9 cameras at once</td>
+    <td align="center">Camera controls</td>
+    <td align="center">Events and their clips</td>
+  </tr>
+</table>
+
+<sub>The screenshots show made-up cameras and scenes; they follow your light or
+dark GitHub theme. <code>make screenshots</code> renders them again.</sub>
+
 ## Download
 
 Get the latest release from
@@ -132,7 +162,7 @@ result; `Esc` closes it.
   show their picture. Right-click an event for Play / Open live view; the
   camera inspector's Events tab has **Show all in Events**.
 - **Desktop alerts**: while the app runs it checks for new events every 30 s
-  and shows a system notification ("Person at Padest", or "3 new events");
+  and shows a system notification ("Person at Front door", or "3 new events");
   clicking it (on Linux) opens the event. Needs `notify-send` on Linux
   (libnotify); Windows and macOS use their built-in notifications.
 - **Preferences** (`Ctrl+,`, or the account menu): a panel with **General**
@@ -282,6 +312,7 @@ make dist         # CLI binaries and desktop apps into dist/
 make gui          # desktop app for Linux
 make gui-windows  # desktop app for Windows
 make release      # release archives + SHA256SUMS into dist/release/ (not macOS)
+make screenshots  # the README's screenshots into docs/screenshots/ (needs a GPU)
 ```
 
 Builds are stamped with `VERSION` (default: `git describe`), e.g.
