@@ -146,7 +146,7 @@ func (u *UI) loop(gtx layout.Context) {
 }
 
 func easeOutCubic(t float32) float32 {
-	t = min(max(t, 0), 1)
+	t = clamp01(t)
 	return 1 - (1-t)*(1-t)*(1-t)
 }
 

@@ -14,7 +14,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"tapo-go/internal/relay"
@@ -267,8 +266,7 @@ func (u *UI) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 	h := max(gtx.Dp(40), gtx.Sp(tsBody.Line)+gtx.Dp(16))
 	size := image.Pt(gtx.Constraints.Max.X, h)
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(it.label).Add(gtx.Ops)
+		semanticButton(gtx, it.label)
 		semantic.SelectedOp(sel).Add(gtx.Ops)
 		if b.Hovered() && !sel && s.moved {
 			s.sel = i // a moving pointer picks, as the arrows do (a resting one doesn't)
@@ -290,7 +288,7 @@ func (u *UI) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 						if sel {
 							c = colOnAccent
 						}
-						return u.icon(gtx, ic, unit.Dp(float32(box)/gtx.Metric.PxPerDp), c, sel)
+						return u.icon(gtx, ic, unitPx(gtx, box), c, sel)
 					}
 					a, _ := u.d.Feeds.Get(*it.cam, relay.QualitySD).Availability()
 					if a == video.Offline {
@@ -298,7 +296,7 @@ func (u *UI) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 						if sel {
 							c = colOnAccent
 						}
-						return u.icon(gtx, icOffline, unit.Dp(float32(box)/gtx.Metric.PxPerDp), c, false)
+						return u.icon(gtx, icOffline, unitPx(gtx, box), c, false)
 					}
 					c := colLive
 					if sel {

@@ -97,26 +97,6 @@ func (u *UI) device(id string) (tapo.Device, bool) {
 	return tapo.Device{}, false
 }
 
-func (u *UI) cardButton(id string) *widget.Clickable {
-	if u.cards == nil {
-		u.cards = map[string]*widget.Clickable{}
-	}
-	b, ok := u.cards[id]
-	if !ok {
-		b = new(widget.Clickable)
-		u.cards[id] = b
-	}
-	return b
-}
+func (u *UI) cardButton(id string) *widget.Clickable { return lazy(&u.cards, id) }
 
-func (u *UI) thumbCache(id string) *imgCache {
-	if u.thumbs == nil {
-		u.thumbs = map[string]*imgCache{}
-	}
-	c, ok := u.thumbs[id]
-	if !ok {
-		c = new(imgCache)
-		u.thumbs[id] = c
-	}
-	return c
-}
+func (u *UI) thumbCache(id string) *imgCache { return lazy(&u.thumbs, id) }

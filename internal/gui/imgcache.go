@@ -84,17 +84,7 @@ type tileState struct {
 // picture.
 const shimmerFor = 8 * time.Second
 
-func (u *UI) tileCache(id string) *tileState {
-	if u.tiles == nil {
-		u.tiles = map[string]*tileState{}
-	}
-	t, ok := u.tiles[id]
-	if !ok {
-		t = &tileState{}
-		u.tiles[id] = t
-	}
-	return t
-}
+func (u *UI) tileCache(id string) *tileState { return lazy(&u.tiles, id) }
 
 // picture is the tile's current picture op, starting a cross-fade when it
 // changed.
@@ -127,4 +117,15 @@ func (u *UI) grayFor(id string, img image.Image) (paint.ImageOp, bool) {
 		})
 	}
 	return paint.ImageOp{}, false
+}
+
+// grayOrColour is a camera's picture in grey, or in colour until the grey
+// copy is made.
+func (u *UI) grayOrColour(id string, img image.Image) paint.ImageOp {
+	if op, ok := u.grayFor(id, img); ok {
+		return op
+	}
+	t := u.tileCache(id)
+	t.picture(img)
+	return t.curOp
 }

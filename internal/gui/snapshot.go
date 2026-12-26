@@ -197,10 +197,7 @@ func (u *UI) layoutSnapCard(gtx layout.Context, area image.Point) {
 		)
 	})
 	call := m.Stop()
-	bottom := area.Y - mg
-	if !c.capBar.Empty() {
-		bottom = c.capBar.Min.Y - mg
-	}
+	bottom := u.aboveCapsule(area, mg)
 	slide := int((1 - v) * float32(gtx.Dp(24)))
 	at := image.Pt(area.X-c.floatW-mg-dims.Size.X+slide, bottom-dims.Size.Y)
 	s.rect = image.Rectangle{Min: at, Max: at.Add(dims.Size)}.Add(c.videoRect.Min)

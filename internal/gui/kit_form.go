@@ -12,7 +12,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -26,7 +25,7 @@ func (u *UI) checkbox(gtx layout.Context, b *widget.Clickable, label string, on 
 		target = 1
 	}
 	a.Pos.set(target) // the first set takes its value at once
-	t := min(max(a.Pos.value(gtx, springSnappy, u.reduceMotion()), 0), 1)
+	t := clamp01(a.Pos.value(gtx, springSnappy, u.reduceMotion()))
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		semantic.CheckBox.Add(gtx.Ops)
 		semantic.LabelOp(label).Add(gtx.Ops)
@@ -47,7 +46,7 @@ func (u *UI) checkbox(gtx layout.Context, b *widget.Clickable, label string, on 
 		if t < 1 {
 			fill := pick(curPalette.Dark, colControl, rgb(0xFFFFFF))
 			paint.FillShape(gtx.Ops, colorAlpha(fill, uint8(255*(1-t))), clip.UniformRRect(rect.Inset(1), r).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, colorAlpha(colControlEdge, uint8(255*(1-t))), clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+			paint.FillShape(gtx.Ops, colorAlpha(colControlEdge, uint8(255*(1-t))), clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(hairline(gtx))}.Op())
 		}
 		if t > 0 {
 			// The tick, drawn up to t of its length.
@@ -158,7 +157,7 @@ func (u *UI) textField(gtx layout.Context, ed *widget.Editor, hint string, o Fie
 	fill := pick(curPalette.Dark, colControl, rgb(0xFFFFFF))
 	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(rect, r).Op(gtx.Ops))
 	edge := lerpColor(colControlEdge, colAccent, ft)
-	paint.FillShape(gtx.Ops, edge, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+	paint.FillShape(gtx.Ops, edge, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(hairline(gtx))}.Op())
 	cl.Add(gtx.Ops)
 	return d
 }
@@ -198,7 +197,7 @@ func (u *UI) groupFill(gtx layout.Context, fill color.NRGBA, rows ...layout.Widg
 	w := gtx.Constraints.Max.X
 	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(image.Rect(0, 0, w, total), gtx.Dp(rGroup)).Op(gtx.Ops))
 	y := 0
-	line := max(1, gtx.Dp(1))
+	line := hairline(gtx)
 	for i, p := range ps {
 		off := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 		p.c.Add(gtx.Ops)
@@ -254,7 +253,7 @@ func (u *UI) toolbarGroup(gtx layout.Context, onVideo bool, b *backdrop, video i
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 	})
 	cl := m.Stop()
-	r := unit.Dp(float32(d.Size.Y) / 2 / gtx.Metric.PxPerDp)
+	r := capsuleR(gtx, d.Size.Y)
 	if onVideo {
 		u.videoGlass(gtx, b, video, image.Rectangle{Max: d.Size}, r)
 	} else {
@@ -282,7 +281,7 @@ func (u *UI) videoGroup(gtx layout.Context, b *backdrop, video image.Rectangle, 
 	c := m.Stop()
 	at := place(d.Size)
 	off := op.Offset(at).Push(gtx.Ops)
-	r := unit.Dp(float32(d.Size.Y) / 2 / gtx.Metric.PxPerDp)
+	r := capsuleR(gtx, d.Size.Y)
 	u.videoGlass(gtx, b, video.Sub(at), image.Rectangle{Max: d.Size}, r)
 	c.Add(gtx.Ops)
 	off.Pop()
@@ -291,7 +290,7 @@ func (u *UI) videoGroup(gtx layout.Context, b *backdrop, video image.Rectangle, 
 
 // groupDivider is a thin line between groups of controls in a capsule.
 func groupDivider(gtx layout.Context) layout.Dimensions {
-	w, h := max(1, gtx.Dp(1)), gtx.Dp(18)
+	w, h := hairline(gtx), gtx.Dp(18)
 	m := gtx.Dp(6)
 	paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 40}, clip.Rect(image.Rect(m, 0, m+w, h)).Op())
 	return layout.Dimensions{Size: image.Pt(2*m+w, h)}

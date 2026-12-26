@@ -35,17 +35,7 @@ type settingsView struct {
 	ffmpeg             string // where FFmpeg was found (looked up on entering)
 }
 
-func (s *settingsView) alertBtn(id string) *widget.Clickable {
-	if s.alerts == nil {
-		s.alerts = map[string]*widget.Clickable{}
-	}
-	b, ok := s.alerts[id]
-	if !ok {
-		b = new(widget.Clickable)
-		s.alerts[id] = b
-	}
-	return b
-}
+func (s *settingsView) alertBtn(id string) *widget.Clickable { return lazy(&s.alerts, id) }
 
 // lookupSystem finds out, in the background, whether the system can show
 // notifications and where FFmpeg is (shown in Preferences).
@@ -258,7 +248,7 @@ func (u *UI) layoutPrefs(gtx layout.Context) {
 	maxH := min(gtx.Dp(600), win.Y-gtx.Dp(48))
 	want := maxH
 	if n := p.list.Position.Length; n > 0 {
-		want = min(max(gtx.Dp(64)+max(1, gtx.Dp(1))+n, gtx.Dp(320)), maxH)
+		want = min(max(gtx.Dp(64)+hairline(gtx)+n, gtx.Dp(320)), maxH)
 	}
 	if p.hSnap || !p.h.init {
 		p.h.snap(float32(want))
@@ -290,8 +280,8 @@ func (u *UI) layoutPrefs(gtx layout.Context) {
 	layout.Flex{Axis: layout.Vertical}.Layout(g,
 		layout.Rigid(u.prefsTabBar),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}.Op())
-			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}
+			paint.FillShape(gtx.Ops, colSeparator, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, hairline(gtx))}.Op())
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, hairline(gtx))}
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			defer paint.PushOpacity(gtx.Ops, p.tabV).Pop()
@@ -432,7 +422,7 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 		secs = append(secs, section{title: "Live", rows: []layout.Widget{
 			row("Default live view", "What Live opens", func(gtx layout.Context) layout.Dimensions {
 				d, k := u.segmented(gtx, &p.liveView, []string{"Cameras", "Grid"}, []*Icon{icList, icGrid}, sel)
-				if k >= 0 && k != sel {
+				if k >= 0 {
 					st.LiveView = []string{"cameras", "grid"}[k]
 					u.saveSettings()
 				}
@@ -465,7 +455,7 @@ func (u *UI) prefsBody(gtx layout.Context) layout.Dimensions {
 					sel = 1
 				}
 				d, k := u.segmented(gtx, &s.quality, []string{"HD", "SD"}, nil, sel)
-				if k >= 0 && k != sel {
+				if k >= 0 {
 					u.pickDefaultQuality(k)
 				}
 				return d
@@ -611,7 +601,7 @@ func (u *UI) textSizeChoice(gtx layout.Context) layout.Dimensions {
 		return d
 	}
 	d, k := u.segmented(gtx, &u.set.textSize, labels, nil, sel)
-	if k >= 0 && k != sel {
+	if k >= 0 {
 		u.pickTextScale(k)
 	}
 	return d
@@ -687,7 +677,7 @@ func (u *UI) lookPreview(gtx layout.Context, size image.Point, which int) {
 		draw(lightPalette, 0, size.X/2)
 		draw(darkPalette, size.X/2, size.X)
 	}
-	paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, r).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+	paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, r).Path(gtx.Ops), Width: float32(hairline(gtx))}.Op())
 }
 
 // accentRow is the accent swatches: System (the computer's), then the nine.

@@ -15,7 +15,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
@@ -239,7 +238,7 @@ func (u *UI) layoutCamera(gtx layout.Context) layout.Dimensions {
 		u.togglePanel()
 	}
 	size := gtx.Constraints.Max
-	w := unit.Dp(float32(size.X) / gtx.Metric.PxPerDp)
+	w := unitPx(gtx, size.X)
 	cl := cameraLayout(w, u.cam.panelOpen)
 	if u.fullscreen { // immersive: the panel only when asked for here
 		cl = cameraLayout(w, u.cam.fullPanel)
@@ -402,7 +401,7 @@ func (u *UI) layoutHUD(gtx layout.Context, area image.Point) {
 	at := image.Pt((area.X-d.Size.X)/2, gtx.Dp(64))
 	off := op.Offset(at).Push(gtx.Ops)
 	opa := paint.PushOpacity(gtx.Ops, v)
-	u.videoGlass(gtx, &c.glass, image.Rectangle{}, image.Rectangle{Max: d.Size}, unit.Dp(float32(d.Size.Y)/2/gtx.Metric.PxPerDp))
+	u.videoGlass(gtx, &c.glass, image.Rectangle{}, image.Rectangle{Max: d.Size}, capsuleR(gtx, d.Size.Y))
 	cm.Add(gtx.Ops)
 	opa.Pop()
 	off.Pop()
@@ -422,7 +421,7 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 	}
 	p := float32(1)
 	if c.openZoom.init {
-		p = min(max(c.openZoom.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
+		p = clamp01(c.openZoom.value(gtx, springSmooth, u.reduceMotion()))
 	}
 	full := image.Rectangle{Max: size}
 	box := full
@@ -572,13 +571,7 @@ func (u *UI) videoOverlay(gtx layout.Context, vs videoState) {
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min = image.Point{}
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(440))
-		centred := func(ts TypeStyle, c color.NRGBA, s string) layout.Widget {
-			return func(gtx layout.Context) layout.Dimensions {
-				l := u.text(ts, c, s)
-				l.Alignment, l.MaxLines = text.Middle, 3
-				return l.Layout(gtx)
-			}
-		}
+		centred := u.centredText
 		icon := func(ic *Icon, c color.NRGBA) layout.Widget {
 			return func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(glyph), gtx.Dp(glyph)))
@@ -703,12 +696,7 @@ func (u *UI) grayPoster(gtx layout.Context, id string) bool {
 	if thumb == nil {
 		return false
 	}
-	src, ok := u.grayFor(id, thumb)
-	if !ok { // colour until the grey copy is made
-		t := u.tileCache(id)
-		t.picture(thumb)
-		src = t.curOp
-	}
+	src := u.grayOrColour(id, thumb)
 	widget.Image{Src: src, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
 	return true
 }

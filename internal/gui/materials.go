@@ -195,7 +195,7 @@ func (u *UI) glassA(gtx layout.Context, size image.Point, r unit.Dp, base color.
 	fill.A = uint8(float32(base.A) * alpha)
 	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(rect, rr).Op(gtx.Ops))
 	line := pick(curPalette.Dark, color.NRGBA{255, 255, 255, 14}, color.NRGBA{0, 0, 0, 15})
-	w := float32(max(1, gtx.Dp(1)))
+	w := float32(hairline(gtx))
 	paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(rect.Inset(int(w/2)), max(0, rr-int(w/2))).Path(gtx.Ops), Width: w}.Op())
 	if curPalette.Dark && size.Y > 2*rr {
 		hi := clip.UniformRRect(image.Rect(rr, 0, size.X-rr, int(w)), 0).Op(gtx.Ops)
@@ -327,7 +327,7 @@ func (u *UI) videoGlass(gtx layout.Context, b *backdrop, video, ctl image.Rectan
 	tr.Pop()
 	paint.Fill(gtx.Ops, colorAlpha(videoTint, 140))
 	paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 36},
-		clip.Stroke{Path: clip.UniformRRect(ctl, gtx.Dp(r)).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+		clip.Stroke{Path: clip.UniformRRect(ctl, gtx.Dp(r)).Path(gtx.Ops), Width: float32(hairline(gtx))}.Op())
 }
 
 // activity is the mac activity indicator: 12 spokes fading around, one

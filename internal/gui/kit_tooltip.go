@@ -106,7 +106,7 @@ func (u *UI) tooltip(gtx layout.Context, b *widget.Clickable, tip string, side T
 	rect := image.Rectangle{Max: ld.Size}
 	u.shadow(gtx, ld.Size, 6, u.shadowSm())
 	paint.FillShape(gtx.Ops, colElevated, clip.UniformRRect(rect, gtx.Dp(6)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(6)).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+	paint.FillShape(gtx.Ops, colSeparator, clip.Stroke{Path: clip.UniformRRect(rect, gtx.Dp(6)).Path(gtx.Ops), Width: float32(hairline(gtx))}.Op())
 	lc.Add(gtx.Ops)
 	opa.Pop()
 	area := clip.Rect(rect).Push(gtx.Ops)

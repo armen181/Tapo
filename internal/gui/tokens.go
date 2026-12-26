@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
+	"gioui.org/layout"
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
@@ -144,4 +145,13 @@ func (u *UI) scaled(m unit.Metric) unit.Metric {
 		m.PxPerSp *= float32(s)
 	}
 	return m
+}
+
+// centredText is text centred on its lines, up to three of them.
+func (u *UI) centredText(ts TypeStyle, c color.NRGBA, s string) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		l := u.text(ts, c, s)
+		l.Alignment, l.MaxLines = text.Middle, 3
+		return l.Layout(gtx)
+	}
 }

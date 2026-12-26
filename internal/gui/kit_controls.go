@@ -24,8 +24,7 @@ func (u *UI) chip(gtx layout.Context, b *widget.Clickable, label string, selecte
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		a.Hover.set(b.Hovered(), gtx.Now)
 		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(label).Add(gtx.Ops)
+		semanticButton(gtx, label)
 		semantic.SelectedOp(selected).Add(gtx.Ops)
 		bg, fg := lerpColor(colControl, colControlHover, hv), colText
 		if selected {
@@ -42,7 +41,7 @@ func (u *UI) chip(gtx layout.Context, b *widget.Clickable, label string, selecte
 		r := dims.Size.Y / 2
 		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, r).Op(gtx.Ops))
 		cl.Add(gtx.Ops)
-		u.focusRing(gtx, b, dims.Size, unit.Dp(float32(r)/gtx.Metric.PxPerDp))
+		u.focusRing(gtx, b, dims.Size, unitPx(gtx, r))
 		return dims
 	})
 }
@@ -144,7 +143,7 @@ func segTrack() color.NRGBA {
 }
 
 // segmented draws the choices with sel selected; it returns the index the
-// user picked (click or arrow keys), or -1.
+// user picked (click or arrow keys) when it differs from sel, else -1.
 func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons []*Icon, sel int) (layout.Dimensions, int) {
 	gtx.Constraints.Min = image.Point{} // as wide as its choices
 	s.size(len(labels))
@@ -202,7 +201,7 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 							)
 						})
 					})
-					u.focusRing(gtx, b, d.Size, unit.Dp(float32(d.Size.Y)/2/gtx.Metric.PxPerDp))
+					u.focusRing(gtx, b, d.Size, capsuleR(gtx, d.Size.Y))
 					return d
 				})
 				if s.IconOnly {
@@ -231,12 +230,15 @@ func (u *UI) segmented(gtx layout.Context, s *Segmented, labels []string, icons 
 		rect := image.Rect(inset+int(tx+0.5), inset, inset+int(tx+tw+0.5), inset+th)
 		if !curPalette.Dark && !s.OnVideo {
 			st := op.Offset(rect.Min).Push(gtx.Ops)
-			u.shadow(gtx, rect.Size(), unit.Dp(float32(th)/2/gtx.Metric.PxPerDp), u.shadowSm())
+			u.shadow(gtx, rect.Size(), capsuleR(gtx, th), u.shadowSm())
 			st.Pop()
 		}
 		paint.FillShape(gtx.Ops, thumb, clip.UniformRRect(rect, th/2).Op(gtx.Ops))
 	}
 	content.Add(gtx.Ops)
+	if picked == sel {
+		picked = -1 // already chosen: nothing to do
+	}
 	return dims, picked
 }
 
@@ -305,7 +307,7 @@ func (u *UI) drawSwitch(gtx layout.Context, a *widgetAnim, on, enabled bool) lay
 		target = 1
 	}
 	a.Pos.set(target)
-	t := min(max(a.Pos.value(gtx, springSnappy, u.reduceMotion()), 0), 1)
+	t := clamp01(a.Pos.value(gtx, springSnappy, u.reduceMotion()))
 	track := lerpColor(colControlPressed, colAccent, t)
 	knob := rgb(0xFFFFFF)
 	if !enabled { // its usual colours, faded: the state stays readable
@@ -315,14 +317,14 @@ func (u *UI) drawSwitch(gtx layout.Context, a *widgetAnim, on, enabled bool) lay
 	paint.FillShape(gtx.Ops, track, clip.UniformRRect(rect, h/2).Op(gtx.Ops))
 	if t < 0.5 {
 		edge := colorAlpha(colControlEdge, uint8(255*(1-2*t)))
-		paint.FillShape(gtx.Ops, edge, clip.Stroke{Path: clip.UniformRRect(rect, h/2).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+		paint.FillShape(gtx.Ops, edge, clip.Stroke{Path: clip.UniformRRect(rect, h/2).Path(gtx.Ops), Width: float32(hairline(gtx))}.Op())
 	}
 	in := gtx.Dp(2)
 	d := h - 2*in
 	x := in + int(t*float32(w-d-2*in)+0.5)
 	kr := image.Rectangle{Min: image.Pt(x, in), Max: image.Pt(x+d, in+d)}
 	st := op.Offset(kr.Min).Push(gtx.Ops)
-	u.shadow(gtx, kr.Size(), unit.Dp(float32(d)/2/gtx.Metric.PxPerDp), u.shadowSm())
+	u.shadow(gtx, kr.Size(), capsuleR(gtx, d), u.shadowSm())
 	st.Pop()
 	paint.FillShape(gtx.Ops, knob, clip.Ellipse(kr).Op(gtx.Ops))
 	return layout.Dimensions{Size: rect.Max}

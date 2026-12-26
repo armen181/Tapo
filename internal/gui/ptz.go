@@ -198,7 +198,7 @@ func (u *UI) layoutPTZ(gtx layout.Context, video image.Rectangle, corner image.P
 	at := corner.Sub(image.Pt(s, s))
 	ring := image.Rectangle{Max: image.Pt(s, s)}
 	off := op.Offset(at).Push(gtx.Ops)
-	u.videoGlass(gtx, &u.cam.glass, video.Sub(at), ring, unit.Dp(float32(s)/2/gtx.Metric.PxPerDp))
+	u.videoGlass(gtx, &u.cam.glass, video.Sub(at), ring, capsuleR(gtx, s))
 	dot := gtx.Dp(8)
 	paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 90}, clip.Ellipse(image.Rect((s-dot)/2, (s-dot)/2, (s+dot)/2, (s+dot)/2)).Op(gtx.Ops))
 	m := gtx.Dp(4)

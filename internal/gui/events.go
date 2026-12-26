@@ -324,17 +324,7 @@ func fmtDur(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-func (u *UI) rowButton(id string) *widget.Clickable {
-	if u.evs.rows == nil {
-		u.evs.rows = map[string]*widget.Clickable{}
-	}
-	b, ok := u.evs.rows[id]
-	if !ok {
-		b = new(widget.Clickable)
-		u.evs.rows[id] = b
-	}
-	return b
-}
+func (u *UI) rowButton(id string) *widget.Clickable { return lazy(&u.evs.rows, id) }
 
 // Event kinds for the filter chips.
 const (
@@ -551,7 +541,7 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 	// Rows that just arrived grow from nothing (their height and opacity).
 	grown := map[string]float32{}
 	for id, s := range v.arriving {
-		p := min(max(s.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
+		p := clamp01(s.value(gtx, springSmooth, u.reduceMotion()))
 		if !s.moving() {
 			delete(v.arriving, id)
 			continue
@@ -679,7 +669,7 @@ func (u *UI) eventsHeader(gtx layout.Context, pad unit.Dp) layout.Dimensions {
 	}
 	kinds := func(gtx layout.Context) layout.Dimensions {
 		d, p := u.segmented(gtx, &v.kindSeg, kindLabels[:], []*Icon{nil, icPerson, icMotion}, v.kind)
-		if p >= 0 && p != v.kind {
+		if p >= 0 {
 			u.setEventKind(p)
 		}
 		return d
@@ -734,7 +724,6 @@ func (u *UI) eventRowView(gtx layout.Context, e tapo.Event, selected bool, h int
 	dims := btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		a.Hover.set(btn.Hovered(), gtx.Now)
 		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
-		semantic.Button.Add(gtx.Ops)
 		semantic.SelectedOp(selected).Add(gtx.Ops)
 		semanticButton(gtx, k.Label+" at "+e.Camera+", "+eventWhen(e.Time, u.d.Now()))
 		size := image.Pt(w, h)

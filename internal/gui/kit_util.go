@@ -42,3 +42,27 @@ func appMark(gtx layout.Context, size unit.Dp) layout.Dimensions {
 	off.Pop()
 	return layout.Dimensions{Size: image.Pt(d, d)}
 }
+
+// lazy is m[k], made (zero, with a new map if needed) on first use.
+func lazy[K comparable, V any](m *map[K]*V, k K) *V {
+	if *m == nil {
+		*m = map[K]*V{}
+	}
+	v, ok := (*m)[k]
+	if !ok {
+		v = new(V)
+		(*m)[k] = v
+	}
+	return v
+}
+
+// unitPx converts pixels to dp.
+func unitPx(gtx layout.Context, px int) unit.Dp { return unit.Dp(float32(px) / gtx.Metric.PxPerDp) }
+
+// capsuleR is the corner radius (in dp) that makes a box h pixels tall a capsule.
+func capsuleR(gtx layout.Context, h int) unit.Dp { return unit.Dp(float32(h) / 2 / gtx.Metric.PxPerDp) }
+
+// hairline is a 1 dp line, at least one pixel.
+func hairline(gtx layout.Context) int { return max(1, gtx.Dp(1)) }
+
+func clamp01(v float32) float32 { return min(max(v, 0), 1) }

@@ -2,7 +2,6 @@ package gui
 
 import (
 	"image"
-	"image/color"
 	"math"
 	"strings"
 	"time"
@@ -116,13 +115,7 @@ func (u *UI) layoutSignIn(gtx layout.Context) {
 		return u.signinCard(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(gap8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				centred := func(ts TypeStyle, c color.NRGBA, msg string) layout.Widget {
-					return func(gtx layout.Context) layout.Dimensions {
-						l := u.text(ts, c, msg)
-						l.Alignment, l.MaxLines = text.Middle, 3
-						return l.Layout(gtx)
-					}
-				}
+				centred := u.centredText
 				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 64) }),
 					layout.Rigid(layout.Spacer{Height: gap4}.Layout),

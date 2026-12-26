@@ -4,7 +4,6 @@ import (
 	"image"
 
 	"gioui.org/f32"
-	"gioui.org/unit"
 
 	"gioui.org/layout"
 	"gioui.org/op/clip"
@@ -96,6 +95,3 @@ func (u *UI) scrollEdge(gtx layout.Context, y int, scrolled bool) {
 }
 
 func pt32(x, y int) f32.Point { return f32.Pt(float32(x), float32(y)) }
-
-// unitPx converts pixels back to dp for an inset.
-func unitPx(gtx layout.Context, px int) unit.Dp { return unit.Dp(float32(px) / gtx.Metric.PxPerDp) }

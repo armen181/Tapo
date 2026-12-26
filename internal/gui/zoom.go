@@ -263,10 +263,7 @@ func (u *UI) layoutLocator(gtx layout.Context, area image.Point, src paint.Image
 	ld := layout.Inset{Left: gap2, Right: gap2}.Layout(g, u.text(tsCaption, rgb(0xFFFFFF), fmt.Sprintf("%.1f×", z.level())).Layout)
 	lc := m.Stop()
 	size := image.Pt(in+mw+ld.Size.X+in, in+mh+in)
-	bottom := area.Y - mg
-	if !c.capBar.Empty() {
-		bottom = c.capBar.Min.Y - mg
-	}
+	bottom := u.aboveCapsule(area, mg)
 	at := image.Pt(mg, bottom-size.Y)
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	defer paint.PushOpacity(gtx.Ops, v).Pop()

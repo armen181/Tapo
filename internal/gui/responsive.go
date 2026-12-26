@@ -44,5 +44,5 @@ func tileColumns(w unit.Dp) int {
 
 // widthDp is the available width in dp.
 func widthDp(gtx layout.Context) unit.Dp {
-	return unit.Dp(float32(gtx.Constraints.Max.X) / gtx.Metric.PxPerDp)
+	return unitPx(gtx, gtx.Constraints.Max.X)
 }

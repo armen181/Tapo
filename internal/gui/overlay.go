@@ -270,7 +270,7 @@ func (u *UI) layoutControls(gtx layout.Context, video image.Rectangle, drift int
 			}
 			c.qualitySeg.OnVideo = true
 			dims, p := u.segmented(gtx, &c.qualitySeg, []string{"HD", "SD"}, nil, sel)
-			if p >= 0 && p != sel {
+			if p >= 0 {
 				u.toggleQuality()
 			}
 			return dims
@@ -398,3 +398,13 @@ func (u *UI) camLive() bool {
 
 // retrier is a feed that can cut its retry wait short (Try now).
 type retrier interface{ RetryNow() }
+
+// aboveCapsule is the lowest y (video-area coordinates) a floating element
+// may reach: mg above the bottom capsule (where it is, or was), else above
+// the area's bottom.
+func (u *UI) aboveCapsule(area image.Point, mg int) int {
+	if c := u.cam.capBar; !c.Empty() {
+		return c.Min.Y - mg
+	}
+	return area.Y - mg
+}

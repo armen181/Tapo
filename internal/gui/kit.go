@@ -90,8 +90,7 @@ func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o Btn
 		a.Hover.set(b.Hovered() && gtx.Enabled(), gtx.Now)
 		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
 		scale := u.pressScale(gtx, a, b.Pressed() && gtx.Enabled(), 0.97)
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(label).Add(gtx.Ops)
+		semanticButton(gtx, label)
 		rest, hover, pressed, fg := u.buttonColors(o, gtx.Enabled())
 		bg := lerpColor(rest, hover, hv)
 		if b.Pressed() && gtx.Enabled() {
@@ -155,7 +154,7 @@ func (u *UI) button(gtx layout.Context, b *widget.Clickable, label string, o Btn
 		}
 		content.Add(gtx.Ops)
 		scaledCall(gtx, mm.Stop(), look, scale)
-		u.focusRing(gtx, b, look, unit.Dp(float32(hp)/2/gtx.Metric.PxPerDp))
+		u.focusRing(gtx, b, look, capsuleR(gtx, hp))
 		off.Pop()
 		return layout.Dimensions{Size: image.Pt(look.X, hit), Baseline: dims.Baseline}
 	})
@@ -229,8 +228,7 @@ func (u *UI) iconBtn(gtx layout.Context, b *widget.Clickable, ic *Icon, tip stri
 		a.Hover.set(b.Hovered() && gtx.Enabled(), gtx.Now)
 		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
 		scale := u.pressScale(gtx, a, b.Pressed() && gtx.Enabled(), 0.9)
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(tip).Add(gtx.Ops)
+		semanticButton(gtx, tip)
 		semantic.SelectedOp(o.Toggled).Add(gtx.Ops)
 		s := gtx.Dp(size)
 		sz := image.Pt(s, s)
@@ -407,7 +405,7 @@ func (f *fade) set(on bool, now time.Time) {
 		return
 	}
 	// Where the old run is now, as an amount shown…
-	t := min(max(float32(now.Sub(f.at))/float32(f.d), 0), 1)
+	t := clamp01(float32(now.Sub(f.at)) / float32(f.d))
 	v := easeOutCubic(t)
 	if !f.on {
 		v = 1 - v
@@ -457,8 +455,7 @@ func (u *UI) reduceMotion() bool { return u.d.Settings.ReduceMotion }
 func (u *UI) glassButton(gtx layout.Context, b *widget.Clickable, label string) layout.Dimensions {
 	a := u.anim(b)
 	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(label).Add(gtx.Ops)
+		semanticButton(gtx, label)
 		a.Hover.set(b.Hovered(), gtx.Now)
 		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
 		gtx.Constraints.Min = image.Point{}
@@ -468,7 +465,7 @@ func (u *UI) glassButton(gtx layout.Context, b *widget.Clickable, label string) 
 		d.Size.Y = max(d.Size.Y, gtx.Dp(28))
 		paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, uint8(28 + 22*hv)}, clip.UniformRRect(image.Rectangle{Max: d.Size}, d.Size.Y/2).Op(gtx.Ops))
 		c.Add(gtx.Ops)
-		u.focusRing(gtx, b, d.Size, unit.Dp(float32(d.Size.Y)/2/gtx.Metric.PxPerDp))
+		u.focusRing(gtx, b, d.Size, capsuleR(gtx, d.Size.Y))
 		return d
 	})
 }

@@ -89,7 +89,7 @@ func (u *UI) layoutShell(gtx layout.Context, content layout.Widget) layout.Dimen
 		s.dock.snap(target)
 	}
 	s.dockWas, s.dockAnim = docked, false
-	s.dockV = min(max(s.dock.value(gtx, springSmooth, u.reduceMotion()), 0), 1)
+	s.dockV = clamp01(s.dock.value(gtx, springSmooth, u.reduceMotion()))
 	full := gtx.Dp(u.sidebarW()) + 2*gtx.Dp(sidebarInset)
 	u.contentOrigin = image.Pt(int(float32(full)*s.dockV+0.5), 0)
 	cg := gtx

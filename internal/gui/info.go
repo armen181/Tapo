@@ -7,13 +7,11 @@ import (
 	"time"
 
 	"gioui.org/io/clipboard"
-	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
-	"gioui.org/widget"
 
 	"tapo-go/internal/relay"
 	"tapo-go/internal/tapo"
@@ -121,20 +119,12 @@ func (u *UI) infoRowView(r infoRow) layout.Widget {
 	if !copyable[r.Label] || r.Value == "—" {
 		return func(gtx layout.Context) layout.Dimensions { return u.formRow(gtx, r.Label, "", value) }
 	}
-	if u.cam.copyBtns == nil {
-		u.cam.copyBtns = map[string]*widget.Clickable{}
-	}
-	b := u.cam.copyBtns[r.Label]
-	if b == nil {
-		b = new(widget.Clickable)
-		u.cam.copyBtns[r.Label] = b
-	}
+	b := lazy(&u.cam.copyBtns, r.Label)
 	return func(gtx layout.Context) layout.Dimensions {
 		a := u.anim(b)
 		var hovered bool
 		d := b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			semantic.Button.Add(gtx.Ops)
-			semantic.LabelOp("Copy " + r.Label).Add(gtx.Ops)
+			semanticButton(gtx, "Copy "+r.Label)
 			hovered = b.Hovered()
 			a.Hover.set(hovered, gtx.Now)
 			m := op.Record(gtx.Ops)

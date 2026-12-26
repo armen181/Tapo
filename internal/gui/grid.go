@@ -56,17 +56,7 @@ type gridView struct {
 // changes and swaps animate).
 type cellAnim struct{ x, y, w, h spring }
 
-func (g *gridView) anim(id string) *cellAnim {
-	if g.anims == nil {
-		g.anims = map[string]*cellAnim{}
-	}
-	a, ok := g.anims[id]
-	if !ok {
-		a = &cellAnim{}
-		g.anims[id] = a
-	}
-	return a
-}
+func (g *gridView) anim(id string) *cellAnim { return lazy(&g.anims, id) }
 
 // pillHold is how long a cell's pill stays after the pointer leaves.
 const pillHold = 3 * time.Second
@@ -377,7 +367,7 @@ func (u *UI) layoutGrid(gtx layout.Context) layout.Dimensions {
 			sel := map[int]int{1: 0, 4: 1, 9: 2}[u.gridLayout()]
 			g.layouts.IconOnly = true // grid glyphs; the labels are the tooltips
 			d, p := u.segmented(gtx, &g.layouts, []string{"1 camera", "4 cameras", "9 cameras"}, []*Icon{icGrid1, icGrid, icGrid9}, sel)
-			if p >= 0 && p != sel {
+			if p >= 0 {
 				u.setGridLayout(gridLayouts[p])
 			}
 			return d
@@ -499,7 +489,7 @@ func (u *UI) layoutGridCells(gtx layout.Context, padDp unit.Dp) layout.Dimension
 			if target < 0 {
 				rr := clip.UniformRRect(r, gtx.Dp(rGroup))
 				paint.FillShape(gtx.Ops, colControl, rr.Op(gtx.Ops))
-				paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
+				paint.FillShape(gtx.Ops, colControlEdge, clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(hairline(gtx))}.Op())
 			}
 			st := clip.Rect(r).Push(gtx.Ops)
 			g.drags[i].Add(gtx.Ops)
@@ -772,7 +762,7 @@ func (u *UI) cellName(gtx layout.Context, i int, f Feed) layout.Dimensions {
 			paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, uint8(38 * hv)}, clip.UniformRRect(image.Rectangle{Max: d.Size}, d.Size.Y/2).Op(gtx.Ops))
 		}
 		c.Add(gtx.Ops)
-		u.focusRing(gtx, b, d.Size, unit.Dp(float32(d.Size.Y)/2/gtx.Metric.PxPerDp))
+		u.focusRing(gtx, b, d.Size, capsuleR(gtx, d.Size.Y))
 		return d
 	})
 }

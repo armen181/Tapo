@@ -271,7 +271,7 @@ func (u *UI) layoutControlsTab(gtx layout.Context) layout.Dimensions {
 			return u.formRow(gtx, label, "", func(gtx layout.Context) layout.Dimensions {
 				sel := slices.Index(values, current)
 				d, p := u.segmented(gtx, seg, names, nil, sel)
-				if p >= 0 && p != sel {
+				if p >= 0 {
 					set(values[p])
 				}
 				return d

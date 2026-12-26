@@ -38,17 +38,7 @@ type scrollState struct {
 	fadeShown bool            // the bottom fade was drawn last frame (tests)
 }
 
-func (u *UI) scrollOf(l *widget.List) *scrollState {
-	if u.scrolls == nil {
-		u.scrolls = map[*widget.List]*scrollState{}
-	}
-	s, ok := u.scrolls[l]
-	if !ok {
-		s = &scrollState{}
-		u.scrolls[l] = s
-	}
-	return s
-}
+func (u *UI) scrollOf(l *widget.List) *scrollState { return lazy(&u.scrolls, l) }
 
 // scrollList lays a vertical list out at its full width, with an overlay
 // scroll thumb that takes no width.
@@ -172,8 +162,6 @@ func scrollRange(lp layout.Position, elements, major int) (start, end float32) {
 	}
 	return clamp01(vs), clamp01(ve)
 }
-
-func clamp01(v float32) float32 { return min(max(v, 0), 1) }
 
 // bottomFade draws a 16 dp fade to bg at the bottom of a list of n items
 // while more of it is below (lists cut off by their container).

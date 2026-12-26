@@ -8,7 +8,6 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
-	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -82,21 +81,11 @@ func (u *UI) reloadRecent() {
 // account has events.
 func (u *UI) recentVisible(gtx layout.Context) bool {
 	w := widthDp(gtx)
-	h := unit.Dp(float32(gtx.Constraints.Max.Y) / gtx.Metric.PxPerDp)
+	h := unitPx(gtx, gtx.Constraints.Max.Y)
 	return w >= 600 && h >= recentMinH && u.events() != nil && len(u.recent.items) > 0
 }
 
-func (u *UI) recentCard(id string) *widget.Clickable {
-	if u.recent.cards == nil {
-		u.recent.cards = map[string]*widget.Clickable{}
-	}
-	b, ok := u.recent.cards[id]
-	if !ok {
-		b = new(widget.Clickable)
-		u.recent.cards[id] = b
-	}
-	return b
-}
+func (u *UI) recentCard(id string) *widget.Clickable { return lazy(&u.recent.cards, id) }
 
 // layoutRecent is the "Recent events" title and the cards, scrolling sideways.
 func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
@@ -246,8 +235,7 @@ func (u *UI) recentCardView(gtx layout.Context, e tapo.Event) layout.Dimensions 
 	// hovered card lifts out of its box.
 	var hovered, pressed bool
 	dims := b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(eventKind(e).Label + " at " + e.Camera).Add(gtx.Ops)
+		semanticButton(gtx, eventKind(e).Label+" at "+e.Camera)
 		hovered, pressed = b.Hovered(), b.Pressed()
 		return layout.Dimensions{Size: size}
 	})
@@ -268,13 +256,13 @@ func (u *UI) recentCardView(gtx layout.Context, e tapo.Event) layout.Dimensions 
 	pm := op.Record(gtx.Ops)
 	pic := gtx
 	pic.Constraints = layout.Exact(image.Pt(w, ph))
-	u.snapBox(pic, e, unit.Dp(float32(w)/gtx.Metric.PxPerDp), unit.Dp(float32(ph)/gtx.Metric.PxPerDp))
+	u.snapBox(pic, e, unitPx(gtx, w), unitPx(gtx, ph))
 	layoutAt(gtx, image.Pt(gtx.Dp(6), gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min = image.Point{}
 		return u.statusChip(gtx, eventKind(e))
 	})
 	if lift > 0.01 { // a crisp hairline on the picture's edge pixels
-		lw := max(1, gtx.Dp(1))
+		lw := hairline(gtx)
 		h := float32(lw) / 2
 		tr := op.Affine(f32.AffineId().Offset(f32.Pt(h, h))).Push(gtx.Ops)
 		paint.FillShape(gtx.Ops, colorAlpha(colControlEdge, uint8(255*lift)), clip.Stroke{Path: clip.UniformRRect(image.Rect(0, 0, w-lw, ph-lw), r).Path(gtx.Ops), Width: float32(lw)}.Op())

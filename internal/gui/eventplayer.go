@@ -14,7 +14,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"tapo-go/internal/tapo"
@@ -538,7 +537,7 @@ func (u *UI) layoutTransport(gtx layout.Context, c Clip, state video.ClipState, 
 	}
 	off := op.Offset(at).Push(gtx.Ops)
 	defer off.Pop()
-	u.videoGlass(gtx, &u.ev.glass, pic.Sub(at), image.Rectangle{Max: image.Pt(w, h)}, unit.Dp(float32(h)/2/gtx.Metric.PxPerDp))
+	u.videoGlass(gtx, &u.ev.glass, pic.Sub(at), image.Rectangle{Max: image.Pt(w, h)}, capsuleR(gtx, h))
 	g := gtx
 	g.Constraints = layout.Exact(image.Pt(w, h))
 	white, dim := rgb(0xFFFFFF), color.NRGBA{255, 255, 255, 200}

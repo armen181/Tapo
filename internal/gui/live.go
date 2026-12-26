@@ -159,7 +159,7 @@ func (u *UI) liveHeader(gtx layout.Context, extra layout.Widget) layout.Dimensio
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						d, p := u.segmented(gtx, &u.live.view, []string{"Cameras", "Grid"}, []*Icon{icList, icGrid}, sel)
-						if p >= 0 && p != sel {
+						if p >= 0 {
 							u.pickLiveView(p)
 						}
 						return d
@@ -459,11 +459,7 @@ func (u *UI) tileContent(gtx layout.Context, d tapo.Device, feed Feed, size imag
 			})
 		}
 	case offline:
-		src, ok := u.grayFor(d.DeviceID, img)
-		if !ok { // colour until the grey copy is made
-			ts.picture(img)
-			src = ts.curOp
-		}
+		src := u.grayOrColour(d.DeviceID, img)
 		widget.Image{Src: src, Fit: widget.Cover, Position: layout.Center}.Layout(pg)
 		paint.FillShape(gtx.Ops, color.NRGBA{A: 0x50}, clip.Rect{Max: size}.Op())
 	default:

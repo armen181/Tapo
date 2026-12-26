@@ -124,18 +124,7 @@ func (u *UI) loadCamEvents(id string) {
 	})
 }
 
-func (u *UI) camEventRow(id string) *widget.Clickable {
-	v := &u.cam.ev
-	if v.rows == nil {
-		v.rows = map[string]*widget.Clickable{}
-	}
-	b, ok := v.rows[id]
-	if !ok {
-		b = new(widget.Clickable)
-		v.rows[id] = b
-	}
-	return b
-}
+func (u *UI) camEventRow(id string) *widget.Clickable { return lazy(&u.cam.ev.rows, id) }
 
 // layoutCamEventsTab lists the camera's newest events; a click plays one.
 func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {

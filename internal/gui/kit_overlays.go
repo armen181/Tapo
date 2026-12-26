@@ -10,7 +10,6 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
-	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -309,7 +308,7 @@ func (u *UI) menuRow(gtx layout.Context, m *menuState, i int) layout.Dimensions 
 	if it.Separator {
 		h := gtx.Dp(9)
 		y := h / 2
-		paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(8), y, gtx.Constraints.Max.X-gtx.Dp(8), y+max(1, gtx.Dp(1)))).Op())
+		paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(8), y, gtx.Constraints.Max.X-gtx.Dp(8), y+hairline(gtx))).Op())
 		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 	}
 	b := &m.btns[i]
@@ -318,8 +317,7 @@ func (u *UI) menuRow(gtx layout.Context, m *menuState, i int) layout.Dimensions 
 		g = gtx.Disabled()
 	}
 	return b.Layout(g, func(gtx layout.Context) layout.Dimensions {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(it.Label).Add(gtx.Ops)
+		semanticButton(gtx, it.Label)
 		gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, gtx.Dp(28))
 		hot := (b.Hovered() || u.focusable(gtx, b)) && gtx.Enabled()
 		fg, sc := colText, colTextSecondary
@@ -852,7 +850,7 @@ func (u *UI) layoutToast(gtx layout.Context) {
 	u.toastRect = image.Rectangle{Min: at, Max: at.Add(dims.Size)}
 	off := op.Offset(at).Push(gtx.Ops)
 	opa := paint.PushOpacity(gtx.Ops, v)
-	r := unit.Dp(float32(min(dims.Size.Y/2, gtx.Dp(22))) / gtx.Metric.PxPerDp)
+	r := unitPx(gtx, min(dims.Size.Y/2, gtx.Dp(22)))
 	u.shadow(gtx, dims.Size, r, u.shadowMd())
 	u.panel(gtx, dims.Size, r)
 	c.Add(gtx.Ops)

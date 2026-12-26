@@ -56,17 +56,7 @@ type sidebarState struct {
 	rows                  []image.Rectangle // Live, Events rows (sidebar coordinates), last frame
 }
 
-func (s *sidebarState) camBtn(id string) *widget.Clickable {
-	if s.cams == nil {
-		s.cams = map[string]*widget.Clickable{}
-	}
-	b, ok := s.cams[id]
-	if !ok {
-		b = new(widget.Clickable)
-		s.cams[id] = b
-	}
-	return b
-}
+func (s *sidebarState) camBtn(id string) *widget.Clickable { return lazy(&s.cams, id) }
 
 // sidebarW is the sidebar's width in dp.
 func (u *UI) sidebarW() unit.Dp {
@@ -358,7 +348,7 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 	// The account.
 	{
 		off := op.Offset(image.Pt(pad, size.Y-footH+gtx.Dp(8))).Push(gtx.Ops)
-		paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(6), -gtx.Dp(8), rowW-gtx.Dp(6), -gtx.Dp(8)+max(1, gtx.Dp(1)))).Op())
+		paint.FillShape(gtx.Ops, colSeparator, clip.Rect(image.Rect(gtx.Dp(6), -gtx.Dp(8), rowW-gtx.Dp(6), -gtx.Dp(8)+hairline(gtx))).Op())
 		g := gtx
 		g.Constraints = layout.Exact(image.Pt(rowW, footH-gtx.Dp(16)))
 		d := u.accountRow(g)
@@ -496,8 +486,7 @@ func (u *UI) accountRow(gtx layout.Context) layout.Dimensions {
 	return s.account.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		a.Hover.set(s.account.Hovered(), gtx.Now)
 		hv := a.Hover.value(gtx, hoverDur, u.reduceMotion())
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp("Account").Add(gtx.Ops)
+		semanticButton(gtx, "Account")
 		size := gtx.Constraints.Max
 		if hv > 0 {
 			paint.FillShape(gtx.Ops, colorAlpha(colControlHover, uint8(200*hv)), clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Op(gtx.Ops))
