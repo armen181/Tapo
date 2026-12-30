@@ -209,7 +209,10 @@ func NewUI(d Deps) *UI {
 	u := &UI{d: d, th: newTheme(), onEnter: map[Screen]func(){}, onLeave: map[Screen]func(){}, stopCtx: stopCtx, stop: stop}
 	u.signin.init()
 	u.live.search.SingleLine = true
-	u.onEnter[ScreenSignIn] = func() { u.signin.focused = false } // focus again each time
+	u.onEnter[ScreenSignIn] = func() {
+		u.signin.focused = false // focus again each time
+		u.forgetEvents()         // the next account mustn't see this one's
+	}
 	u.connectRefresher()
 	u.initCameras()
 	u.initCamera()
@@ -414,13 +417,10 @@ func (u *UI) layoutStarting(gtx layout.Context) {
 	})
 }
 
-// layoutMain is the sidebar shell around the current screen; a fullscreen
-// camera, or a fullscreen clip, has the window to itself.
+// layoutMain is the sidebar shell around the current screen (over a
+// fullscreen camera the sidebar only slides in when asked for); a
+// fullscreen clip has the window to itself.
 func (u *UI) layoutMain(gtx layout.Context) {
-	if u.screen == ScreenCamera && u.fullscreen {
-		u.layoutCamera(gtx)
-		return
-	}
 	if (u.screen == ScreenEvent || u.screen == ScreenEvents) && u.fullscreen && u.ev.full && u.ev.clip != nil {
 		// A fullscreen clip: the player alone.
 		u.navRects = u.navRects[:0]

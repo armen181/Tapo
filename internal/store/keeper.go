@@ -13,11 +13,17 @@ import (
 // renews it when the cloud starts rejecting its token, by logging in again
 // with the stored password, as the Tapo app does.
 type Keeper struct {
-	mu   sync.Mutex
-	sess *tapo.Session
 	c    Cloud
 	st   *Store
 	pass string // used when the keychain holds no password (sign-in for this run only)
+
+	renewing sync.Mutex // one renewal at a time; never held by Session
+
+	mu   sync.Mutex
+	sess *tapo.Session
+
+	saving sync.Mutex // held while writing to the keychain
+	closed bool       // guarded by saving: signed out, write nothing more
 }
 
 // NewKeeper starts with sess. pass may be "" to use the stored password.
@@ -25,7 +31,8 @@ func NewKeeper(c Cloud, st *Store, sess *tapo.Session, pass string) *Keeper {
 	return &Keeper{sess: sess, c: c, st: st, pass: pass}
 }
 
-// Session returns the current session.
+// Session returns the current session. It never waits for a renewal: the
+// desktop app asks from its window's goroutine.
 func (k *Keeper) Session() *tapo.Session {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -37,10 +44,10 @@ func (k *Keeper) Session() *tapo.Session {
 // token still works, it returns used (the failure had another cause).
 // Otherwise it logs in again and returns (and saves) the new session.
 func (k *Keeper) Renew(ctx context.Context, used *tapo.Session) (*tapo.Session, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.sess != used {
-		return k.sess, nil
+	k.renewing.Lock()
+	defer k.renewing.Unlock()
+	if cur := k.Session(); cur != used {
+		return cur, nil
 	}
 	vctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	_, err := k.c.Devices(vctx, used)
@@ -58,11 +65,31 @@ func (k *Keeper) Renew(ctx context.Context, used *tapo.Session) (*tapo.Session, 
 	}
 	fresh, err := k.c.Login(ctx, used.Username, pass, used.TerminalUUID)
 	if err != nil {
-		return nil, fmt.Errorf("%w (re-login failed: %v)", ErrSignedOut, err)
+		return nil, reloginErr(err)
 	}
 	if k.pass == "" {
-		_ = k.st.SaveSession(fresh, pass) // best effort; the new session works either way
+		k.save(fresh, pass)
 	}
+	k.mu.Lock()
 	k.sess = fresh
+	k.mu.Unlock()
 	return fresh, nil
+}
+
+// save stores a renewed session, unless the user signed out meanwhile (best
+// effort; the new session works either way).
+func (k *Keeper) save(s *tapo.Session, pass string) {
+	k.saving.Lock()
+	defer k.saving.Unlock()
+	if !k.closed {
+		_ = k.st.SaveSession(s, pass)
+	}
+}
+
+// Close is called when signing out, before the keychain is cleared: a
+// renewal still on its way then saves nothing.
+func (k *Keeper) Close() {
+	k.saving.Lock()
+	k.closed = true
+	k.saving.Unlock()
 }

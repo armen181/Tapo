@@ -91,6 +91,7 @@ func (u *UI) layoutPanel(gtx layout.Context) layout.Dimensions {
 type camEvents struct {
 	showAll widget.Clickable // Show all in Events (this camera's)
 	id      string
+	stale   bool // look again when the tab shows next (the view was closed)
 	items   []tapo.Event
 	gen     int
 	loading bool
@@ -105,7 +106,10 @@ func (u *UI) loadCamEvents(id string) {
 	src := u.events()
 	v := &u.cam.ev
 	v.gen++
-	v.id, v.items, v.err = id, nil, nil
+	if v.id != id { // the same camera's stay until the new ones are here
+		v.items = nil
+	}
+	v.id, v.err, v.stale = id, nil, false
 	if src == nil {
 		return
 	}
@@ -119,7 +123,10 @@ func (u *UI) loadCamEvents(id string) {
 			if gen != v.gen {
 				return
 			}
-			v.loading, v.items, v.err = false, got, err
+			v.loading, v.err = false, err
+			if err == nil {
+				v.items = got
+			}
 		}
 	})
 }
@@ -129,7 +136,7 @@ func (u *UI) camEventRow(id string) *widget.Clickable { return lazy(&u.cam.ev.ro
 // layoutCamEventsTab lists the camera's newest events; a click plays one.
 func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 	v := &u.cam.ev
-	if v.id != u.cameraID {
+	if v.id != u.cameraID || v.stale {
 		u.loadCamEvents(u.cameraID)
 	}
 	if v.retry.Clicked(gtx) {
@@ -149,7 +156,7 @@ func (u *UI) layoutCamEventsTab(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.activity(gtx, 28, colTextSecondary) })
 		})
-	case v.err != nil:
+	case v.err != nil && len(v.items) == 0:
 		return u.emptyState(gtx, icWarning, "Couldn't load events", friendly(v.err), &v.retry, "Try again")
 	case len(v.items) == 0:
 		return u.emptyState(gtx, icBell, "No events", "Nothing in the last 7 days.", nil, "")

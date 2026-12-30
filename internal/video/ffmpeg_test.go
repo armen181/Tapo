@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/armen181/Tapo/internal/hub"
 )
 
 func TestFindFFmpeg(t *testing.T) {
@@ -51,10 +53,12 @@ func TestFindFFmpeg(t *testing.T) {
 }
 
 func TestDecoderArgs(t *testing.T) {
-	want := []string{"-hide_banner", "-loglevel", "error", "-flags", "low_delay",
-		"-probesize", "1000000", "-analyzeduration", "1000000", "-f", "mpegts", "-i", "pipe:0", "-an", "-sn",
-		"-vf", "scale='min(1920,iw)':-2:out_range=full", "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "pipe:1"}
-	if got := DecoderArgs(); !slices.Equal(got, want) {
-		t.Fatalf("DecoderArgs =\n %q\nwant\n %q", got, want)
+	for f, in := range map[hub.Format]string{hub.FormatUnknown: "mpegts", hub.FormatTS: "mpegts", hub.FormatH264: "h264"} {
+		want := []string{"-hide_banner", "-loglevel", "error", "-flags", "low_delay",
+			"-probesize", "1000000", "-analyzeduration", "1000000", "-f", in, "-i", "pipe:0", "-an", "-sn",
+			"-vf", "scale='min(1920,iw)':-2:out_range=full:out_color_matrix=bt601", "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "pipe:1"}
+		if got := DecoderArgs(f); !slices.Equal(got, want) {
+			t.Fatalf("DecoderArgs(%v) =\n %q\nwant\n %q", f, got, want)
+		}
 	}
 }

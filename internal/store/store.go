@@ -27,6 +27,9 @@ var (
 	ErrNotFound = errors.New("store: not found")
 	// ErrSignedOut means there is no usable session.
 	ErrSignedOut = errors.New("not signed in: run `tapo-go login`")
+	// ErrOffline means the Tapo cloud couldn't be reached (the saved session
+	// may still be fine): retry later instead of asking to sign in again.
+	ErrOffline = errors.New("can't reach the Tapo cloud")
 	// ErrNotSaved means sign-in worked but the keychain write failed.
 	ErrNotSaved = errors.New("could not save to the system keychain")
 	// ErrKeychain means the system keychain can't be used at all (e.g. no

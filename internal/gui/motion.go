@@ -49,6 +49,10 @@ func (s *spring) set(t float32) {
 	}
 }
 
+// shift moves the value and its target by d: what it follows moved as a
+// whole (an animation toward it goes on).
+func (s *spring) shift(d float32) { s.x, s.tgt = s.x+d, s.tgt+d }
+
 // snap jumps to v and stops.
 func (s *spring) snap(v float32) {
 	s.x, s.v, s.tgt, s.active, s.init = v, 0, v, false, true
@@ -83,7 +87,7 @@ func (s *spring) value(gtx layout.Context, spec springSpec, reduce bool) float32
 		s.x += s.v * h
 		dt -= h
 	}
-	eps := 0.005 * max(1, abs32(s.tgt))
+	eps := min(0.005*max(1, abs32(s.tgt)), 0.5) // half a pixel at most: a far target doesn't end in a jump
 	if abs32(s.x-s.tgt) < eps && abs32(s.v) < eps*10 {
 		s.snap(s.tgt)
 		return s.x

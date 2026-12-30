@@ -383,7 +383,7 @@ func (u *UI) tileKeys(gtx layout.Context, cams []tapo.Device, cols int) {
 			u.kbd = true
 			u.focusTo(gtx, u.cardButton(cams[next].DeviceID))
 			if next/cols != i/cols {
-				ensureVisible(&u.camList, u.tileRows+next/cols)
+				ensureVisible(&u.camList, u.tileRows+next/cols, u.scrollOf(&u.camList).view)
 			}
 		}
 	}

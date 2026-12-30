@@ -45,7 +45,8 @@ func SignIn(ctx context.Context, c Cloud, st *Store, user, pass string, remember
 // or the session was renewed).
 // An expired session is renewed with the stored password (what the Tapo app
 // does); without one the caller must sign in again. A network failure
-// keeps the stored session, so offline starts don't sign the user out.
+// keeps the stored session, so offline starts don't sign the user out; one
+// while renewing an expired session is ErrOffline.
 func Restore(ctx context.Context, c Cloud, st *Store) (*tapo.Session, []tapo.Device, error) {
 	sess, pw, err := st.LoadSession()
 	if errors.Is(err, ErrNotFound) {
@@ -69,8 +70,18 @@ func Restore(ctx context.Context, c Cloud, st *Store) (*tapo.Session, []tapo.Dev
 	}
 	fresh, err := c.Login(ctx, sess.Username, pw, sess.TerminalUUID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w (re-login failed: %v)", ErrSignedOut, err)
+		return nil, nil, reloginErr(err)
 	}
 	_ = st.SaveSession(fresh, pw) // usable now even if this fails; next start re-logs in
 	return fresh, nil, nil
+}
+
+// reloginErr is why an expired session couldn't be renewed: the cloud
+// refused the login (sign in again), or it couldn't be reached (try later).
+func reloginErr(err error) error {
+	var apiErr *tapo.APIError
+	if errors.As(err, &apiErr) {
+		return fmt.Errorf("%w (re-login failed: %v)", ErrSignedOut, err)
+	}
+	return fmt.Errorf("%w: renewing the session: %v", ErrOffline, err)
 }

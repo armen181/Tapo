@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/armen181/Tapo/internal/hub"
 )
 
 // Frame is one decoded picture. Frames are never modified after they are
@@ -24,7 +26,7 @@ type Frame struct {
 	FPS float64
 }
 
-// Decoder runs one FFmpeg process: MPEG-TS in, frames out.
+// Decoder runs one FFmpeg process: a camera's stream in, frames out.
 type Decoder struct {
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
@@ -43,10 +45,10 @@ const frameQueue = 4
 
 var urlRE = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://\S+`)
 
-// StartDecoder starts FFmpeg reading MPEG-TS from Write. Cancelling ctx
-// kills it.
-func StartDecoder(ctx context.Context, ffmpeg string) (*Decoder, error) {
-	return start(ctx, ffmpeg, DecoderArgs(), true)
+// StartDecoder starts FFmpeg reading a stream of format f (MPEG-TS when
+// unknown) from Write. Cancelling ctx kills it.
+func StartDecoder(ctx context.Context, ffmpeg string, f hub.Format) (*Decoder, error) {
+	return start(ctx, ffmpeg, DecoderArgs(f), true)
 }
 
 // StartDecoderInput starts FFmpeg reading input itself (a URL), at the
@@ -58,7 +60,7 @@ func StartDecoderInput(ctx context.Context, ffmpeg, input string, offset time.Du
 	}
 	args = append(args, "-re", "-i", input,
 		"-an", "-sn",
-		"-vf", "scale='min(1920,iw)':-2:out_range=full",
+		"-vf", pictureFilter,
 		"-pix_fmt", "yuv420p",
 		"-f", "yuv4mpegpipe", "pipe:1")
 	return start(ctx, ffmpeg, args, false)
@@ -90,12 +92,12 @@ func start(ctx context.Context, ffmpeg string, args []string, pipeIn bool) (*Dec
 	return d, nil
 }
 
-// Write sends MPEG-TS bytes to FFmpeg.
-func (d *Decoder) Write(ts []byte) error {
+// Write sends bytes of the camera's stream to FFmpeg.
+func (d *Decoder) Write(b []byte) error {
 	if d.stdin == nil {
 		return errors.New("video: this decoder reads its input itself")
 	}
-	_, err := d.stdin.Write(ts)
+	_, err := d.stdin.Write(b)
 	return err
 }
 

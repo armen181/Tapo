@@ -54,8 +54,9 @@ func (c *Clip) Play() {
 		c.mu.Unlock()
 		return
 	}
+	c.start, c.shown = c.positionLocked(), 0 // after a failure: from where it broke off
 	if c.state == ClipEnded {
-		c.start, c.shown = 0, 0
+		c.start = 0
 	}
 	c.mu.Unlock()
 	c.run()

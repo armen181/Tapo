@@ -112,6 +112,7 @@ func (u *UI) openSwitcher() {
 	s.q.SingleLine, s.q.Submit = true, true
 	s.q.SetText("")
 	s.open, s.sel, s.focus, s.lastQ, s.ptr = true, 0, true, "", u.lastPtr
+	s.list.Position = layout.Position{}
 	s.f = fade{}
 	s.sc.snap(0.96)
 	s.sc.set(1)
@@ -156,6 +157,7 @@ func (u *UI) layoutSwitcher(gtx layout.Context) {
 	s.items = switchMatches(u.switchItems(), s.q.Text())
 	if q := s.q.Text(); q != s.lastQ {
 		s.lastQ, s.sel = q, 0 // typing: the best match again
+		s.list.Position = layout.Position{}
 	}
 	s.moved = u.lastPtr != s.ptr
 	s.ptr = u.lastPtr
@@ -178,10 +180,10 @@ func (u *UI) layoutSwitcher(gtx layout.Context) {
 		switch e.Name {
 		case key.NameUpArrow:
 			s.sel = max(s.sel-1, 0)
-			ensureVisible(&s.list, s.sel)
+			ensureVisible(&s.list, s.sel, u.scrollOf(&s.list).view)
 		case key.NameDownArrow:
 			s.sel = min(s.sel+1, max(len(s.items)-1, 0))
-			ensureVisible(&s.list, s.sel)
+			ensureVisible(&s.list, s.sel, u.scrollOf(&s.list).view)
 		default:
 			if s.sel < len(s.items) {
 				u.pickSwitch(s.items[s.sel], e.Modifiers.Contain(key.ModAlt))

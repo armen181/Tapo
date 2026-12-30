@@ -84,6 +84,7 @@ type cameraView struct {
 	listening      bool
 	listenStarting bool          // Start is on its way
 	listenTail     chan struct{} // Start/Stop run in order
+	listenGen      int           // bumped by every start and stop: an older start's result is dropped
 	volDragging    bool
 	listenBtn      widget.Clickable
 	volume         widget.Float
@@ -116,6 +117,7 @@ func (u *UI) initCamera() {
 		u.cam.panelInit, u.cam.prevOK, u.cam.hud = false, false, ""
 		u.cam.zoom.reset()
 		u.cam.ctl.id = "" // reload when the camera view opens again
+		u.cam.ev.stale = true
 		if u.fullscreen {
 			u.setFullscreen(false)
 		}
@@ -212,7 +214,7 @@ func (u *UI) togglePanel() {
 // setPanelTab picks a panel tab and remembers it.
 func (u *UI) setPanelTab(t int) {
 	u.cam.panelTab = t
-	if t == tabEvents && u.cam.ev.id != u.cameraID {
+	if t == tabEvents && (u.cam.ev.id != u.cameraID || u.cam.ev.stale) {
 		u.loadCamEvents(u.cameraID)
 	}
 	u.savePanel()
@@ -524,8 +526,10 @@ func (u *UI) layoutVideo(gtx layout.Context) layout.Dimensions {
 		pp.Pop()
 	}
 	opa.Pop()
-	if visible && u.camFeed != nil && u.camFeed.Status().State == video.Playing {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(c.lastMove.Add(overlayHide).Sub(now))})
+	// Look again when they may hide. Past that something else keeps them (the
+	// setting, the pointer on them): a time gone by would redraw without end.
+	if left := c.lastMove.Add(overlayHide).Sub(now); visible && left > 0 && u.camFeed != nil && u.camFeed.Status().State == video.Playing {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
 	}
 	return layout.Dimensions{Size: size}
 }

@@ -81,8 +81,29 @@ func (u *UI) neighbourEvent(dir int) *tapo.Event {
 			return nil
 		}
 	}
-	if u.screen == ScreenEvents && cur == "" && dir > 0 && len(shown) > 0 {
-		return &shown[0] // nothing selected: ↓ starts at the top
+	if u.screen != ScreenEvents || len(shown) == 0 {
+		return nil
+	}
+	if cur == "" || u.ev.e.ID != cur {
+		if dir > 0 {
+			return &shown[0] // nothing selected: ↓ starts at the top
+		}
+		return nil
+	}
+	// The selection isn't in the list (a filter hides it): its neighbours
+	// in time.
+	if dir > 0 {
+		for i := range shown {
+			if shown[i].Time.Before(u.ev.e.Time) {
+				return &shown[i]
+			}
+		}
+		return nil
+	}
+	for i := len(shown) - 1; i >= 0; i-- {
+		if shown[i].Time.After(u.ev.e.Time) {
+			return &shown[i]
+		}
 	}
 	return nil
 }
@@ -101,8 +122,9 @@ func (u *UI) focusEventRow(gtx layout.Context, dir int) {
 		}
 	}
 	u.kbd = true
-	ensureVisible(&u.evs.list, eventRowIndex(eventRows(shown, u.d.Now()), shown[j].ID))
+	u.evs.show = shown[j].ID
 	u.focusTo(gtx, u.rowButton(shown[j].ID))
+	u.redraw()
 }
 
 // olderEvent is the event after the shown one in the list (nil at the end).
@@ -116,7 +138,7 @@ func (u *UI) stepEvent(dir int) bool {
 	}
 	e := *n
 	if u.screen == ScreenEvents {
-		ensureVisible(&u.evs.list, eventRowIndex(eventRows(u.evs.shown, u.d.Now()), e.ID))
+		u.evs.show = e.ID
 		u.selectEvent(e)
 	} else {
 		u.leaveEvent()
@@ -169,23 +191,31 @@ func (u *UI) eventStepKeys(gtx layout.Context) {
 // OpenEvent shows one event: beside the Events list on wide windows, else
 // on its own screen.
 func (u *UI) OpenEvent(e tapo.Event) {
-	u.evs.markSeen(e.ID)
+	v := &u.evs
+	v.markSeen(e.ID)
+	if !v.matches(e) { // opened from elsewhere: the list's filters mustn't hide it
+		v.filter, v.kind = "", kindAll
+		if u.screen == ScreenEvents {
+			u.reloadEvents()
+		}
+	}
 	if u.screen != ScreenEvents {
-		u.evs.stale = true // not opened from the list: reload it on the way
+		v.stale = true // not opened from the list: reload it on the way
 	}
 	if u.screen == ScreenEvent { // another event, e.g. from a notification
 		u.leaveEvent()
-		u.ev.e = e
+		u.ev.e, v.sel = e, e.ID
 		u.enterEvent()
 		u.redraw()
 		return
 	}
 	if eventsSplit(u.winW) {
 		u.setScreen(ScreenEvents)
+		v.show = e.ID
 		u.selectEvent(e)
 		return
 	}
-	u.ev.e = e
+	u.ev.e, v.sel = e, e.ID
 	u.setScreen(ScreenEvent)
 }
 
@@ -235,9 +265,28 @@ func (u *UI) toggleClip() {
 	switch c.State() {
 	case video.ClipPlaying, video.ClipLoading:
 		c.Pause()
+	case video.ClipFailed:
+		u.reopenClip()
 	default:
 		c.Play()
 	}
+}
+
+// reopenClip plays a clip that failed again, from where it stopped, at a new
+// address: the old one carries the session of when it was opened, which may
+// have expired.
+func (u *UI) reopenClip() {
+	old := u.ev.clip
+	c := u.d.NewClip(u.ev.e)
+	if c == nil {
+		old.Play()
+		return
+	}
+	at := old.Position()
+	old.Close()
+	u.ev.clip = c
+	c.Seek(at)
+	c.Play()
 }
 
 // seekBy moves the clip by d (clamped to the clip).
@@ -511,8 +560,8 @@ func (u *UI) layoutEvent(gtx layout.Context) layout.Dimensions {
 		u.layoutTransport(tg, c, state, picRect)
 		opa.Pop()
 	}
-	if show && state == video.ClipPlaying {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(u.ev.lastMove.Add(overlayHide).Sub(now))})
+	if left := u.ev.lastMove.Add(overlayHide).Sub(now); show && left > 0 && state == video.ClipPlaying { // else something else keeps it
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
 	}
 	return layout.Dimensions{Size: size}
 }
