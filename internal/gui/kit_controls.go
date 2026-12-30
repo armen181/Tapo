@@ -423,8 +423,10 @@ func (u *UI) card(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	return dims
 }
 
-// emptyState is an icon, a title, a text and an optional action, centred.
+// emptyState is an icon, a title, a text and an optional action, in the
+// middle of the area it's given (which it fills, also when it needn't).
 func (u *UI) emptyState(gtx layout.Context, ic *Icon, title, msg string, action *widget.Clickable, actionLabel string) layout.Dimensions {
+	gtx.Constraints.Min = gtx.Constraints.Max
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		gtx.Constraints.Min.X = 0
