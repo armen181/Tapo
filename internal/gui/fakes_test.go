@@ -413,6 +413,7 @@ type fakeClip struct {
 	state         video.ClipState
 	frame         *image.RGBA
 	pos, dur      time.Duration
+	err           error // why it failed (with ClipFailed)
 }
 
 func (c *fakeClip) Play()  { c.mu.Lock(); c.plays++; c.state = video.ClipPlaying; c.mu.Unlock() }
@@ -425,6 +426,6 @@ func (c *fakeClip) Seek(t time.Duration) {
 func (c *fakeClip) Close()                  { c.mu.Lock(); c.closes++; c.mu.Unlock() }
 func (c *fakeClip) Frame() *image.RGBA      { c.mu.Lock(); defer c.mu.Unlock(); return c.frame }
 func (c *fakeClip) State() video.ClipState  { c.mu.Lock(); defer c.mu.Unlock(); return c.state }
-func (c *fakeClip) Err() error              { return nil }
+func (c *fakeClip) Err() error              { c.mu.Lock(); defer c.mu.Unlock(); return c.err }
 func (c *fakeClip) Duration() time.Duration { return c.dur }
 func (c *fakeClip) Position() time.Duration { c.mu.Lock(); defer c.mu.Unlock(); return c.pos }

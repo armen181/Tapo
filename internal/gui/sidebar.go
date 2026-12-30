@@ -45,7 +45,8 @@ type sidebarState struct {
 	dockV                 float32 // the docked sidebar's progress this frame (0 hidden, 1 docked)
 	cams                  map[string]*widget.Clickable
 	list                  widget.List
-	hlY, hlH              spring // the library highlight
+	hlY, hlH              spring // the selection highlight
+	hlOn                  string // what it is on: "live", "events" or a camera's id
 	show                  fade   // the overlay sliding in
 	overlayOpen           bool
 	scrim                 tapArea
@@ -195,14 +196,16 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 	{
 		off := op.Offset(image.Pt(pad+gtx.Dp(4), y)).Push(gtx.Ops)
 		g := gtx
-		g.Constraints = layout.Constraints{Max: image.Pt(size.X-2*pad, gtx.Dp(28))}
+		// Room for large text: a label is cut off at its maximum height.
+		h := max(gtx.Dp(28), gtx.Sp(tsHeadline.Line)+gtx.Dp(4))
+		g.Constraints = layout.Constraints{Max: image.Pt(size.X-2*pad, h)}
 		layout.Flex{Alignment: layout.Middle}.Layout(g,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return appMark(gtx, 26) }),
 			layout.Rigid(layout.Spacer{Width: gap2}.Layout),
 			layout.Flexed(1, u.text(tsHeadline, colText, "Tapo Viewer").Layout),
 		)
 		off.Pop()
-		y += gtx.Dp(28) + gtx.Dp(14)
+		y += h + gtx.Dp(14)
 	}
 
 	rowW := size.X - 2*pad
@@ -210,7 +213,8 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 	section := func(title string) {
 		off := op.Offset(image.Pt(pad+gtx.Dp(8), y)).Push(gtx.Ops)
 		g := gtx
-		g.Constraints = layout.Constraints{Max: image.Pt(rowW, gtx.Sp(tsSmall.Line))}
+		// Its letters go a little below the line height (the y of Library).
+		g.Constraints = layout.Constraints{Max: image.Pt(rowW, gtx.Sp(tsSmall.Line)+gtx.Dp(6))}
 		u.text(tsSmall, colTextSecondary, title).Layout(g)
 		off.Pop()
 		y += gtx.Sp(tsSmall.Line) + gtx.Dp(6)
@@ -297,27 +301,30 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 
 	// One selection highlight slides between all rows, Library and cameras
 	// (drawn under them, clipped to their two bands).
-	target, hasTarget := image.Rectangle{}, false
+	target, hasTarget, on := image.Rectangle{}, false, ""
 	switch {
 	case sel >= 0:
-		target, hasTarget = s.rows[sel], true
+		target, hasTarget, on = s.rows[sel], true, [...]string{"live", "events"}[sel]
 	case camSel >= 0 && listH > 0:
 		pos := s.list.Position
 		step := rowH + gtx.Dp(2)
 		if camSel >= pos.First && camSel < pos.First+max(pos.Count, 1) {
 			ty := listBand.Min.Y + (camSel-pos.First)*step - pos.Offset
-			target, hasTarget = image.Rect(pad, ty, pad+rowW, ty+rowH), true
+			target, hasTarget, on = image.Rect(pad, ty, pad+rowW, ty+rowH), true, shown[camSel].DeviceID
 		}
 	}
 	s.hlRect = image.Rectangle{}
 	if hasTarget {
 		reduce := u.reduceMotion()
-		if !s.hlY.init {
-			s.hlY.snap(float32(target.Min.Y))
-			s.hlH.snap(float32(target.Dy()))
+		ty, th := float32(target.Min.Y), float32(target.Dy())
+		if s.hlOn == on { // the same row, moved by a scroll or a resize: it moves along
+			s.hlY.shift(ty - s.hlY.target())
+			s.hlH.shift(th - s.hlH.target())
+		} else {
+			s.hlY.set(ty)
+			s.hlH.set(th)
 		}
-		s.hlY.set(float32(target.Min.Y))
-		s.hlH.set(float32(target.Dy()))
+		s.hlOn = on
 		hy, hh := s.hlY.value(gtx, springSmooth, reduce), s.hlH.value(gtx, springSmooth, reduce)
 		hl := image.Rect(pad, int(hy+0.5), pad+rowW, int(hy+hh+0.5))
 		s.hlRect = hl
@@ -331,8 +338,7 @@ func (u *UI) layoutSidebar(gtx layout.Context, size image.Point) {
 			st.Pop()
 		}
 	} else {
-		s.hlY = spring{} // nothing selected (or scrolled away): it appears in place next time
-		s.hlH = spring{}
+		s.hlY, s.hlH, s.hlOn = spring{}, spring{}, "" // nothing selected (or scrolled away): it appears in place next time
 	}
 	rows.Add(gtx.Ops)
 	if listH > 0 {

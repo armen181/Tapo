@@ -36,6 +36,7 @@ type scrollState struct {
 	thumb     image.Rectangle // last frame, in the list's coordinates (tests)
 	wheel     bool            // the track's scroll handler (the drag area blocks the list's own)
 	fadeShown bool            // the bottom fade was drawn last frame (tests)
+	view      int             // the list's height last frame
 }
 
 func (u *UI) scrollOf(l *widget.List) *scrollState { return lazy(&u.scrolls, l) }
@@ -47,6 +48,7 @@ func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.Lis
 	l.Axis = layout.Vertical
 	dims := l.Layout(gtx, n, el)
 	size := dims.Size
+	s.view = size.Y
 	// A scroll (wheel, keys, or the program moving the list) shows the thumb.
 	if s.seen && (l.Position.First != s.first || l.Position.Offset != s.offset) {
 		s.lastAct = gtx.Now
@@ -69,11 +71,13 @@ func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.Lis
 			s.hovered = e.Kind == pointer.Enter || e.Kind == pointer.Move
 		}
 	}
-	st := clip.Rect(tr).Push(gtx.Ops)
-	pp := pointer.PassOp{}.Push(gtx.Ops)
-	event.Op(gtx.Ops, s)
-	pp.Pop()
-	st.Pop()
+	// The hover area goes over everything else here: under the drag area it
+	// would lose the pointer as soon as the thumb shows.
+	defer func() {
+		defer clip.Rect(tr).Push(gtx.Ops).Pop()
+		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+		event.Op(gtx.Ops, s)
+	}()
 
 	dragging := l.Scrollbar.Dragging()
 	if scrollable && (s.hovered || dragging) {
@@ -117,7 +121,7 @@ func (u *UI) scrollList(gtx layout.Context, l *widget.List, n int, el layout.Lis
 	area := clip.Rect{Max: tg.Constraints.Max}.Push(gtx.Ops)
 	l.AddDrag(gtx.Ops)
 	event.Op(gtx.Ops, &s.wheel)
-	pp = pointer.PassOp{}.Push(gtx.Ops)
+	pp := pointer.PassOp{}.Push(gtx.Ops)
 	l.AddTrack(gtx.Ops)
 	pp.Pop()
 	area.Pop()

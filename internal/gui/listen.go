@@ -27,11 +27,16 @@ func (u *UI) toggleListen() {
 		return
 	}
 	u.cam.listening, u.cam.listenStarting = true, true
+	u.cam.listenGen++
+	gen := u.cam.listenGen
 	q, vol := u.cameraQuality(d.DeviceID), u.d.Settings.Volume()
 	u.runChained(&u.cam.listenTail, func() func() {
 		l.SetVolume(vol)
 		err := l.Start(d, q)
 		return func() {
+			if gen != u.cam.listenGen {
+				return // stopped meanwhile (another start may be on its way)
+			}
 			u.cam.listenStarting = false
 			if err != nil {
 				u.cam.listening = false
@@ -48,6 +53,7 @@ func (u *UI) stopListening() {
 		return
 	}
 	u.cam.listening, u.cam.listenStarting = false, false
+	u.cam.listenGen++
 	if l := u.d.Listen; l != nil {
 		u.runChained(&u.cam.listenTail, func() func() { l.Stop(); return nil })
 	}

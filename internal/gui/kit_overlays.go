@@ -40,6 +40,7 @@ type menuState struct {
 	side    TipSide
 	btns    []widget.Clickable
 	list    widget.List
+	view    int  // the list's height last frame
 	catcher bool // the window-wide click catcher's tag
 	focus   int  // item to focus on the next frame; -1 none
 	drawn   bool // its owner drew it this frame
@@ -186,6 +187,7 @@ func (u *UI) contextMenu(gtx layout.Context, tag event.Tag, area image.Point, it
 // input; a ghost fades out and lets clicks through.
 func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, live bool) {
 	reduce := u.reduceMotion()
+	focus := -1 // the item focused in the menu's first frame
 	if live {
 		m.drawn = true
 		for i := range m.btns {
@@ -196,7 +198,13 @@ func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, l
 		}
 		u.menuKeys(gtx)
 		if m.focus >= 0 && m.focus < len(m.btns) {
+			if m.view > 0 { // a long menu scrolls to it: only an item on screen can take the focus
+				ensureVisible(&m.list, m.focus, m.view)
+			}
 			u.focusTo(gtx, &m.btns[m.focus])
+			if m.view == 0 {
+				focus = m.focus
+			}
 			m.focus = -1
 		}
 		if !m.f.on {
@@ -234,6 +242,11 @@ func (u *UI) drawMenu(gtx layout.Context, m *menuState, ownerSize image.Point, l
 		})
 	})
 	pc := pm.Stop()
+	m.view = pd.Size.Y - 2*gtx.Dp(5)
+	if p := m.list.Position; focus >= p.First+p.Count || focus == p.First+p.Count-1 && p.OffsetLast < 0 {
+		m.focus = focus // it opened further down a long menu: again, now that the menu can scroll to it
+		u.redraw()
+	}
 	// Where it goes: under or above its owner, or at a context menu's point
 	// (flipped to stay in the window).
 	var pos image.Point
@@ -354,7 +367,9 @@ func (u *UI) menuRow(gtx layout.Context, m *menuState, i int) layout.Dimensions 
 					if it.Shortcut == "" {
 						return layout.Dimensions{}
 					}
-					return layout.Inset{Left: gap4}.Layout(gtx, u.text(tsCallout, sc, it.Shortcut).Layout)
+					return layout.Inset{Left: gap4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return vcenter(gtx, u.text(tsCallout, sc, it.Shortcut).Layout) // on the label's line
+					})
 				}),
 			)
 		})
@@ -397,12 +412,12 @@ func (u *UI) menuKeys(gtx layout.Context) {
 			case key.NameEnd:
 				next, step = len(m.btns)-1, -1
 			}
-			for next >= 0 && next < len(m.items) && m.items[next].Disabled {
+			for next >= 0 && next < len(m.items) && (m.items[next].Disabled || m.items[next].Separator) {
 				next += step
 			}
 			if next >= 0 && next < len(m.btns) {
 				u.kbd = true
-				u.focusTo(gtx, &m.btns[next])
+				m.focus = next
 			}
 		}
 	}

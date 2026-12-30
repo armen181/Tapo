@@ -133,10 +133,14 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 				go1(1)
 			}
 			if r.scroll.moving() {
-				x := int(r.scroll.value(gtx, springSmooth, reduce) + 0.5)
-				x = min(max(x, 0), maxX)
+				if r.scroll.target() > float32(maxX) { // the window got wider
+					r.scroll.set(float32(maxX))
+				}
+				r.scroll.value(gtx, springSmooth, reduce)
+				// Not rounded: a step of less than half a pixel must count.
+				r.scroll.x = min(max(r.scroll.x, 0), float32(maxX))
+				x := int(r.scroll.x + 0.5)
 				r.list.Position.First, r.list.Position.Offset = x/cardW, x%cardW
-				r.scroll.x = float32(x)
 			}
 			for {
 				ev, ok := gtx.Event(pointer.Filter{Target: &r.hoverT, Kinds: pointer.Enter | pointer.Move | pointer.Leave | pointer.Cancel})
@@ -167,11 +171,6 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 				paint.PaintOp{}.Add(gtx.Ops)
 				st.Pop()
 			}
-			hs := clip.Rect{Max: d.Size}.Push(gtx.Ops)
-			hp := pointer.PassOp{}.Push(gtx.Ops)
-			event.Op(gtx.Ops, &r.hoverT)
-			hp.Pop()
-			hs.Pop()
 			focused := gtx.Focused(&r.left) || gtx.Focused(&r.right)
 			for _, e := range r.items {
 				if gtx.Focused(u.recentCard(e.ID)) {
@@ -198,6 +197,12 @@ func (u *UI) layoutRecent(gtx layout.Context) layout.Dimensions {
 				edge(d.Size.X-fw, d.Size.X, false)
 				arrow(&r.right, icChevronRight, "Scroll right", d.Size.X-gtx.Dp(32))
 			}
+			// Over the arrows: under them it would lose the pointer to them.
+			hs := clip.Rect{Max: d.Size}.Push(gtx.Ops)
+			hp := pointer.PassOp{}.Push(gtx.Ops)
+			event.Op(gtx.Ops, &r.hoverT)
+			hp.Pop()
+			hs.Pop()
 			return d
 		}),
 	)

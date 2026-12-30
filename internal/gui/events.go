@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"math"
 	"sort"
 	"strings"
 	"time"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -62,6 +65,12 @@ type eventsView struct {
 	rows                    map[string]*widget.Clickable
 	list                    widget.List
 	hlY                     spring             // the selection highlight (list content coordinates)
+	hlSel                   string             // the event it is on (or sliding to)
+	hlRect                  image.Rectangle    // where it was drawn, in the list's coordinates, last frame (tests)
+	show                    string             // an event to scroll to when the list is next laid out
+	anchor                  string             // the first event on screen last frame ("" at the top)…
+	anchorRow               int                // …and its row: rows added above it don't move it
+	pinned                  bool               // the pinned date's pointer area
 	frameRows               []eventRow         // this frame\'s rows (day headers and events)
 	seenBefore              time.Time          // the previous visit (rows newer than it get a dot)
 	seenSel                 map[string]bool    // rows selected this visit (their dot goes)
@@ -135,12 +144,31 @@ func (u *UI) reloadEvents() {
 	v.gen++
 	v.stale = false
 	v.items, v.ids, v.before, v.more, v.err = nil, map[string]bool{}, time.Time{}, false, nil
+	v.toTop()
 	for id, st := range v.snaps { // pictures that failed get another try
 		if st.failed {
 			delete(v.snaps, id)
 		}
 	}
 	u.loadEvents()
+}
+
+// toTop starts the list at its top: other rows than before are coming.
+func (v *eventsView) toTop() {
+	v.list.Position = layout.Position{}
+	v.show, v.anchor = "", ""
+}
+
+// keepPlace keeps the rows on screen where they are when others came in
+// above them (at the top, the new ones show instead).
+func (v *eventsView) keepPlace() {
+	if v.anchor == "" || v.list.Position.First == 0 {
+		return
+	}
+	if i := eventRowIndex(v.frameRows, v.anchor); i >= 0 {
+		v.list.Position.First = max(v.list.Position.First+i-v.anchorRow, 0)
+		v.anchorRow = i
+	}
 }
 
 // addNewestEvents puts events newer than the list on top, keeping the
@@ -269,6 +297,28 @@ func (u *UI) eventSnap(e tapo.Event) image.Image {
 	return nil
 }
 
+// forgetEvents drops the account's events, their pictures and what was
+// loading (signed out).
+func (u *UI) forgetEvents() {
+	v := &u.evs
+	v.gen++
+	v.items, v.shown, v.frameRows, v.ids, v.arriving = nil, nil, nil, map[string]bool{}, nil
+	v.before, v.more, v.loading, v.err, v.stale = time.Time{}, false, false, nil, true
+	v.filter, v.kind, v.sel = "", kindAll, ""
+	v.toTop()
+	for id := range v.snaps {
+		delete(u.thumbs, "event:"+id)
+	}
+	v.snaps = map[string]*snapState{}
+	u.ev.e = tapo.Event{}
+	r := &u.recent
+	r.gen++
+	r.items, r.at = nil, time.Time{}
+	c := &u.cam.ev
+	c.gen++
+	c.id, c.items, c.err, c.loading = "", nil, nil, false
+}
+
 // trimSnaps forgets the pictures drawn longest ago.
 func (u *UI) trimSnaps() {
 	v := &u.evs
@@ -336,6 +386,16 @@ const (
 
 var kindLabels = [...]string{"All", "Person", "Motion"}
 
+// ofKind reports whether the kind filter shows an event.
+func ofKind(e tapo.Event, kind int) bool {
+	return kind == kindAll || (tapo.KindLabel(e.Kinds) == "Person") == (kind == kindPerson)
+}
+
+// matches reports whether the list's filters show an event.
+func (v *eventsView) matches(e tapo.Event) bool {
+	return (v.filter == "" || v.filter == e.DeviceID) && ofKind(e, v.kind)
+}
+
 // filterKind keeps the events of a kind (Person: a person was detected;
 // Motion: the others).
 func filterKind(items []tapo.Event, kind int) []tapo.Event {
@@ -344,7 +404,7 @@ func filterKind(items []tapo.Event, kind int) []tapo.Event {
 	}
 	var out []tapo.Event
 	for _, e := range items {
-		if (tapo.KindLabel(e.Kinds) == "Person") == (kind == kindPerson) {
+		if ofKind(e, kind) {
 			out = append(out, e)
 		}
 	}
@@ -354,7 +414,10 @@ func filterKind(items []tapo.Event, kind int) []tapo.Event {
 // setEventKind filters the list by kind (the loaded events; Load more
 // continues).
 func (u *UI) setEventKind(k int) {
-	u.evs.kind = k
+	if u.evs.kind != k {
+		u.evs.kind = k
+		u.evs.toTop()
+	}
 	u.redraw()
 }
 
@@ -368,17 +431,21 @@ func eventRowIndex(rows []eventRow, id string) int {
 	return -1 // not in the list (it was row 0: the selection drew over the first day's header)
 }
 
-// ensureVisible scrolls a list just enough for row i to be on screen.
-func ensureVisible(l *widget.List, i int) {
+// ensureVisible scrolls a list, view tall last frame, just enough for all
+// of row i to be on screen.
+func ensureVisible(l *widget.List, i, view int) {
 	if i < 0 {
 		return
 	}
-	p := l.Position
+	p := &l.Position
+	last := p.First + p.Count - 1
 	switch {
-	case i < p.First || p.Count == 0:
+	case p.Count == 0 || view <= 0 || i < p.First || i == p.First && p.Offset > 0:
 		l.ScrollTo(i)
-	case i >= p.First+p.Count-1:
-		l.ScrollTo(max(0, i-p.Count+2))
+	case i > last || i == last && i > p.First && p.OffsetLast < 0:
+		// The list fills backwards from the next row, just below its end: row i
+		// ends there, whatever the heights.
+		p.First, p.Offset, p.BeforeEnd = i+1, -view, true
 	}
 }
 
@@ -425,6 +492,7 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	}
 	v.shown = filterKind(v.items, v.kind)
 	v.frameRows = eventRows(v.shown, u.d.Now()) // once per frame: the list and the detail use it
+	v.keepPlace()
 	for i := range v.shown {
 		e := v.shown[i]
 		if u.rowButton(e.ID).Clicked(gtx) {
@@ -461,7 +529,8 @@ func (u *UI) layoutEvents(gtx layout.Context) layout.Dimensions {
 	off := op.Offset(image.Pt(listW+gtx.Dp(1), 0)).Push(gtx.Ops)
 	dg := gtx
 	dg.Constraints = layout.Exact(image.Pt(size.X-listW-gtx.Dp(1), size.Y))
-	hidden := v.sel != "" && !v.loading && eventRowIndex(v.frameRows, v.sel) < 0
+	// Hidden by a filter; an event only older than the loaded list plays on.
+	hidden := v.sel != "" && u.ev.e.ID == v.sel && !v.matches(u.ev.e)
 	if hidden && u.ev.clip != nil { // a filter hid the selection: stop its clip
 		u.leaveEvent()
 	}
@@ -500,9 +569,9 @@ func (u *UI) eventKeys(gtx layout.Context, split bool) {
 				continue
 			}
 			u.kbd = true
-			// Scroll first: the list is laid out after this in the same
-			// frame, so the row exists when the focus moves at its end.
-			ensureVisible(&v.list, eventRowIndex(eventRows(v.shown, u.d.Now()), v.shown[j].ID))
+			// The list, laid out after this in the same frame, scrolls to it,
+			// so the row exists when the focus moves at the frame's end.
+			v.show = v.shown[j].ID
 			u.focusTo(gtx, u.rowButton(v.shown[j].ID))
 			if split {
 				u.selectEvent(v.shown[j])
@@ -571,6 +640,34 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 	itemY := func(i int) int { return ys[min(max(i, 0), len(rows))] }
 	pd := gtx.Dp(pad)
 	w := gtx.Constraints.Max.X
+	pos := &v.list.Position
+	// A row to show (a step, or an event opened from elsewhere): scroll just
+	// enough for all of it, clear of the pinned date.
+	if v.show != "" {
+		if i := eventRowIndex(rows, v.show); i >= 0 {
+			to := max(itemY(pos.First)+pos.Offset, itemY(i)+rh-gtx.Constraints.Max.Y)
+			to = max(min(to, itemY(i)-hh), 0)
+			first := 0
+			for first+1 < len(rows) && ys[first+1] <= to {
+				first++
+			}
+			pos.First, pos.Offset, pos.BeforeEnd = first, to-ys[first], true
+			v.show = ""
+		} else if !v.loading { // it isn't in the list
+			v.show = ""
+		}
+	}
+	// The wheel over the pinned date, which covers the rows under it.
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &v.pinned, Kinds: pointer.Press | pointer.Scroll, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Scroll {
+			pos.Offset += int(math.Round(float64(e.Scroll.Y)))
+			pos.BeforeEnd = true
+		}
+	}
 	rec := op.Record(gtx.Ops)
 	dims := u.scrollList(gtx, &v.list, n, func(gtx layout.Context, i int) layout.Dimensions {
 		if i == len(rows) {
@@ -595,23 +692,44 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 			})
 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 		}
-		return layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return u.eventRowView(gtx, e, split && e.ID == v.sel, rh-gtx.Dp(4))
 		})
+		// The whole slot, gap included: the list stacks what is returned, and
+		// itemY (the highlight, the pinned date) counts on it.
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, rh)}
 	})
 	list := rec.Stop()
-	scroll := itemY(v.list.Position.First) + v.list.Position.Offset
+	scroll := itemY(pos.First) + pos.Offset
+	v.anchor = ""
+	if f := pos.First; f > 0 {
+		if f < len(rows) && rows[f].event == nil {
+			f++ // a day's header: its first event
+		}
+		if f < len(rows) && rows[f].event != nil {
+			v.anchor, v.anchorRow = rows[f].event.ID, f
+		}
+	}
 	// The selection: an accent highlight sliding between rows.
+	v.hlRect = image.Rectangle{}
 	if sel := eventRowIndex(rows, v.sel); split && sel >= 0 {
-		v.hlY.set(float32(itemY(sel)))
+		if y := float32(itemY(sel)); v.hlSel == v.sel {
+			v.hlY.shift(y - v.hlY.target()) // its row moved (others came in above): it moves along
+		} else {
+			v.hlY.set(y)
+		}
+		v.hlSel = v.sel
 		hy := int(v.hlY.value(gtx, springSmooth, u.reduceMotion())+0.5) - scroll
 		st := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 		fill := colAccent
 		if u.unfocused {
 			fill = curPalette.SelInactive
 		}
-		paint.FillShape(gtx.Ops, fill, clip.UniformRRect(image.Rect(pd, hy, w-pd, hy+rh-gtx.Dp(4)), gtx.Dp(10)).Op(gtx.Ops))
+		v.hlRect = image.Rect(pd, hy, w-pd, hy+rh-gtx.Dp(4))
+		paint.FillShape(gtx.Ops, fill, clip.UniformRRect(v.hlRect, gtx.Dp(10)).Op(gtx.Ops))
 		st.Pop()
+	} else {
+		v.hlY, v.hlSel = spring{}, "" // it appears in place next time
 	}
 	list.Add(gtx.Ops)
 	// The date of the rows at the top stays pinned there, pushed up by the
@@ -636,7 +754,12 @@ func (u *UI) eventList(gtx layout.Context, pad unit.Dp, split bool) layout.Dimen
 		g.Constraints = layout.Exact(image.Pt(w-gtx.Dp(12), hh))
 		st := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 		off := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
-		paint.FillShape(gtx.Ops, colorAlpha(colBg, 245), clip.Rect{Max: image.Pt(w-gtx.Dp(12), hh)}.Op())
+		// Solid, and it takes the pointer: the rows under it neither show
+		// through its text nor get its clicks.
+		area := clip.Rect{Max: g.Constraints.Max}.Push(gtx.Ops)
+		paint.Fill(gtx.Ops, colBg)
+		event.Op(gtx.Ops, &v.pinned)
+		area.Pop()
 		u.dateHeader(g, pd, rows[h].header)
 		off.Pop()
 		st.Pop()

@@ -134,7 +134,7 @@ type prefsState struct {
 	panel    bool // the panel swallows the pointer
 	f        fade
 	sc       spring
-	hlX      spring // the selected tab's capsule
+	hlX      spring // the selected tab's capsule: which tab it is on (2.5: between two)
 	list     widget.List
 	rect     image.Rectangle // the panel, in the window, last frame (tests)
 	looks    [3]widget.Clickable
@@ -167,6 +167,7 @@ func (u *UI) openPrefs(tab int) {
 			p.f = fade{}
 			p.sc.snap(0.96)
 			p.hSnap, p.lastTab = true, tab
+			p.list.Position = layout.Position{} // at its top, measured afresh
 		}
 		u.lookupSystem()
 		p.sc.set(1)
@@ -226,6 +227,7 @@ func (u *UI) layoutPrefs(gtx layout.Context) {
 	p.v = v
 	if p.tab != p.lastTab { // the new tab's content fades in
 		p.lastTab = p.tab
+		p.list.Position.First, p.list.Position.Offset = 0, 0
 		p.tabF = fade{}
 		p.tabF.set(true, gtx.Now)
 	}
@@ -248,7 +250,7 @@ func (u *UI) layoutPrefs(gtx layout.Context) {
 	maxH := min(gtx.Dp(600), win.Y-gtx.Dp(48))
 	want := maxH
 	if n := p.list.Position.Length; n > 0 {
-		want = min(max(gtx.Dp(64)+hairline(gtx)+n, gtx.Dp(320)), maxH)
+		want = min(max(prefsTabH(gtx)+hairline(gtx)+n, gtx.Dp(320)), maxH)
 	}
 	if p.hSnap || !p.h.init {
 		p.h.snap(float32(want))
@@ -294,22 +296,62 @@ func (u *UI) layoutPrefs(gtx layout.Context) {
 	off.Pop()
 }
 
+// prefsTabH is the tab bar's height: 64 dp, more for large text.
+func prefsTabH(gtx layout.Context) int {
+	return max(gtx.Dp(64), gtx.Dp(22+3+23)+gtx.Sp(tsCaption.Line))
+}
+
+// prefsTabSpans is where each tab starts, and where the last one ends, in a
+// bar w wide: equal tabs in the middle, clear of the close button, or as
+// wide as their labels when large text needs it (and it fits).
+func (u *UI) prefsTabSpans(gtx layout.Context, w int) [prefsTabs + 1]int {
+	room := w - gtx.Dp(52)
+	even := min(gtx.Dp(88), room/prefsTabs)
+	var ws [prefsTabs]int
+	sum, wide := 0, false
+	for i := range ws {
+		m := op.Record(gtx.Ops)
+		g := gtx.Disabled()
+		g.Constraints = layout.Constraints{Max: image.Pt(1<<16, 1<<16)}
+		ws[i] = u.text(tsCaption, colText, prefsTabNames[i]).Layout(g).Size.X + gtx.Dp(14)
+		m.Stop()
+		sum += ws[i]
+		wide = wide || ws[i] > even
+	}
+	if !wide || sum > room {
+		for i := range ws {
+			ws[i] = even
+		}
+		sum = even * prefsTabs
+	}
+	var xs [prefsTabs + 1]int
+	xs[0] = max(min((w-sum)/2, room-sum), 0)
+	for i, tw := range ws {
+		xs[i+1] = xs[i] + tw
+	}
+	return xs
+}
+
 // prefsTabBar is the row of icon-and-label tabs, with a sliding capsule
 // behind the selected one, and the close button.
 func (u *UI) prefsTabBar(gtx layout.Context) layout.Dimensions {
 	p := &u.prefs
 	w := gtx.Constraints.Max.X
-	tabW := min(gtx.Dp(88), (w-gtx.Dp(56))/prefsTabs)
-	h := gtx.Dp(64)
-	x0 := (w - tabW*prefsTabs) / 2
-	p.hlX.set(float32(x0 + p.tab*tabW))
-	hx := int(p.hlX.value(gtx, springSmooth, u.reduceMotion()) + 0.5)
-	paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(image.Rect(hx+gtx.Dp(4), gtx.Dp(8), hx+tabW-gtx.Dp(4), h-gtx.Dp(6)), gtx.Dp(10)).Op(gtx.Ops))
+	h := prefsTabH(gtx)
+	xs := u.prefsTabSpans(gtx, w)
+	// The capsule slides from tab to tab, and stays on its tab when the
+	// window's width moves the tabs.
+	p.hlX.set(float32(p.tab))
+	on := min(max(p.hlX.value(gtx, springSmooth, u.reduceMotion()), 0), prefsTabs-1)
+	from := min(int(on), prefsTabs-2)
+	between := func(a, b int) int { return a + int(float32(b-a)*(on-float32(from))+0.5) }
+	hl := image.Rect(between(xs[from], xs[from+1])+gtx.Dp(4), gtx.Dp(8), between(xs[from+1], xs[from+2])-gtx.Dp(4), h-gtx.Dp(6))
+	paint.FillShape(gtx.Ops, colControl, clip.UniformRRect(hl, gtx.Dp(10)).Op(gtx.Ops))
 	for i := 0; i < prefsTabs; i++ {
 		b := &p.tabs[i]
 		sel := i == p.tab
-		layoutAt(gtx, image.Pt(x0+i*tabW, 0), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(tabW, h))
+		layoutAt(gtx, image.Pt(xs[i], 0), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Exact(image.Pt(xs[i+1]-xs[i], h))
 			return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				semantic.RadioButton.Add(gtx.Ops)
 				semantic.LabelOp(prefsTabNames[i]).Add(gtx.Ops)
@@ -712,7 +754,9 @@ func (u *UI) accentRow(gtx layout.Context) layout.Dimensions {
 				}
 				off.Pop()
 				if i == cur {
-					paint.FillShape(gtx.Ops, colText, clip.Stroke{Path: clip.Ellipse{Max: image.Pt(s, s)}.Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
+					lw := gtx.Dp(2) // inside the swatch's area, which cuts off what goes past it
+					ring := clip.Ellipse{Min: image.Pt(lw/2, lw/2), Max: image.Pt(s-lw/2, s-lw/2)}
+					paint.FillShape(gtx.Ops, colText, clip.Stroke{Path: ring.Path(gtx.Ops), Width: float32(lw)}.Op())
 				}
 				u.focusRing(gtx, b, image.Pt(s, s), unit.Dp(14))
 				return layout.Dimensions{Size: image.Pt(s, s)}

@@ -45,6 +45,9 @@ func (u *UI) stopAlerts() {
 func (u *UI) handleNewEvents(evs []tapo.Event) {
 	var mine []tapo.Event
 	for _, e := range evs {
+		if u.screen == ScreenCamera && e.DeviceID == u.cam.ev.id && !u.cam.ev.loading {
+			u.loadCamEvents(e.DeviceID) // the inspector lists them
+		}
 		if u.d.Settings.AlertOn(e.DeviceID) {
 			mine = append(mine, e)
 		}

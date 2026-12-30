@@ -42,11 +42,15 @@ func saveSnapshot(dir, slug string, img image.Image, now time.Time) (string, err
 		if err != nil {
 			return "", err
 		}
-		if err := png.Encode(f, img); err != nil {
-			f.Close()
+		err = png.Encode(f, img)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(path) // half a picture (a full disk) helps nobody
 			return "", err
 		}
-		return path, f.Close()
+		return path, nil
 	}
 }
 
@@ -208,8 +212,8 @@ func (u *UI) layoutSnapCard(gtx layout.Context, area image.Point) {
 	paint.FillShape(gtx.Ops, colorAlpha(videoTint, 235), clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
 	area0 := clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Push(gtx.Ops)
 	event.Op(gtx.Ops, &s.tag) // hovers hold it; clicks don't reach the video
+	call.Add(gtx.Ops)         // inside the area: the pointer on the button still hovers the card
 	area0.Pop()
-	call.Add(gtx.Ops)
 }
 
 // snapCard is the card shown after a snapshot: the picture, its file name
