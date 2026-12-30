@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/armen181/Tapo/internal/hub"
 )
 
 // ErrNoFFmpeg means no FFmpeg executable was found.
@@ -59,16 +61,25 @@ func FindFFmpeg(goos, exeDir string, lookPath func(string) (string, error), exis
 	return "", fmt.Errorf("%w: %s", ErrNoFFmpeg, hint)
 }
 
-// DecoderArgs is the FFmpeg command line (after the program name): MPEG-TS
-// on stdin, full-range YUV 4:2:0 y4m on stdout, at most 1920 px wide.
-func DecoderArgs() []string {
+// pictureFilter makes pictures at most 1920 px wide, in the colours Go's
+// YCbCr has: full range and the BT.601 matrix (HD video often says BT.709).
+const pictureFilter = "scale='min(1920,iw)':-2:out_range=full:out_color_matrix=bt601"
+
+// DecoderArgs is the FFmpeg command line (after the program name): the
+// camera's stream on stdin (MPEG-TS, or raw H.264 from some cameras),
+// full-range YUV 4:2:0 y4m on stdout, at most 1920 px wide.
+func DecoderArgs(f hub.Format) []string {
+	in := "mpegts"
+	if f == hub.FormatH264 {
+		in = "h264"
+	}
 	return []string{
 		"-hide_banner", "-loglevel", "error",
 		"-flags", "low_delay", // not -fflags nobuffer: with piped input it loses half the frames
 		"-probesize", "1000000", "-analyzeduration", "1000000",
-		"-f", "mpegts", "-i", "pipe:0",
+		"-f", in, "-i", "pipe:0",
 		"-an", "-sn",
-		"-vf", "scale='min(1920,iw)':-2:out_range=full",
+		"-vf", pictureFilter,
 		"-pix_fmt", "yuv420p",
 		"-f", "yuv4mpegpipe", "pipe:1",
 	}

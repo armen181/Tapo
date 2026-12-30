@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/jpeg"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -460,4 +461,44 @@ func TestFeed_RetryNowIdleIsNoOp(t *testing.T) {
 	if st := f.Status(); st.State != Idle {
 		t.Fatalf("status %v after RetryNow on an idle feed", st.State)
 	}
+}
+
+// Some cameras send raw H.264 instead of MPEG-TS: the picture must show too.
+func TestFeed_RawH264(t *testing.T) {
+	ffmpeg := ffmpegOrSkip(t)
+	raw, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-i", "testdata/sample.ts", "-an", "-c:v", "copy", "-f", "h264", "pipe:1").Output()
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("extracting H.264: %v (%d bytes)", err, len(raw))
+	}
+	h := hub.New(hub.Config{
+		Name:      "raw",
+		Negotiate: func(context.Context) (*relay.StreamInfo, error) { return &relay.StreamInfo{}, nil },
+		Dial: func(_ context.Context, _ *relay.StreamInfo, onVideo func([]byte, bool)) (hub.Upstream, error) {
+			up := &testUp{done: make(chan struct{})}
+			go func() {
+				const chunk = 1000
+				interval := 4 * time.Second * chunk / time.Duration(len(raw))
+				for {
+					for i := 0; i < len(raw); i += chunk {
+						select {
+						case <-up.done:
+							return
+						case <-time.After(interval):
+						}
+						onVideo(raw[i:min(i+chunk, len(raw))], false)
+					}
+				}
+			}()
+			return up, nil
+		},
+		Grace: 50 * time.Millisecond, Backoff: []time.Duration{10 * time.Millisecond}, MaxFailures: 3,
+	})
+	t.Cleanup(h.Close)
+	f, _ := newTestFeed(t, h, nil)
+	f.Acquire()
+	eventually(t, 8*time.Second, "a picture from raw H.264", func() bool { return playing(f)() && f.Frame() != nil })
+	if c := f.Frame().RGBAAt(20, 10); c.R < 230 || c.G > 40 || c.B > 40 {
+		t.Fatalf("pixel (20,10) = %v, want red", c)
+	}
+	f.Release()
 }

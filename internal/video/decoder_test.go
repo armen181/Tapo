@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/armen181/Tapo/internal/hub"
 )
 
 func ffmpegOrSkip(t *testing.T) string {
@@ -46,7 +48,7 @@ func feedSample(ts []byte, d *Decoder, paced bool, stop <-chan struct{}) error {
 }
 
 func TestDecoder_SampleTS(t *testing.T) {
-	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t))
+	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t), hub.FormatTS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +80,7 @@ func TestDecoder_SampleTS(t *testing.T) {
 }
 
 func TestDecoder_DropsWhenNotRead(t *testing.T) {
-	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t))
+	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t), hub.FormatTS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +108,7 @@ func TestDecoder_DropsWhenNotRead(t *testing.T) {
 }
 
 func TestDecoder_BadInput(t *testing.T) {
-	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t))
+	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t), hub.FormatTS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +127,7 @@ func TestDecoder_BadInput(t *testing.T) {
 }
 
 func TestDecoder_CloseKillsProcess(t *testing.T) {
-	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t))
+	d, err := StartDecoder(context.Background(), ffmpegOrSkip(t), hub.FormatTS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +147,36 @@ func TestDecoder_CloseKillsProcess(t *testing.T) {
 	}
 	if err := d.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
+	}
+}
+
+// HD video usually says it uses the BT.709 colours; the pictures are made
+// with BT.601 ones, so FFmpeg must convert them.
+func TestDecoder_BT709Colours(t *testing.T) {
+	ffmpeg := ffmpegOrSkip(t)
+	ts, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x20C040:size=320x240:rate=15", "-t", "2",
+		"-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+		"-c:v", "mpeg2video", "-q:v", "2", "-f", "mpegts", "pipe:1").Output()
+	if err != nil {
+		t.Fatalf("making a BT.709 video: %v", err)
+	}
+	d, err := StartDecoder(context.Background(), ffmpeg, hub.FormatTS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	go func() { _ = d.Write(ts); _ = d.CloseInput() }()
+	select {
+	case f, ok := <-d.Frames():
+		if !ok {
+			t.Fatalf("no picture: %v", d.Err())
+		}
+		c := f.Img.RGBAAt(160, 120)
+		off := func(got uint8, want int) bool { return int(got) < want-8 || int(got) > want+8 }
+		if off(c.R, 0x20) || off(c.G, 0xC0) || off(c.B, 0x40) {
+			t.Fatalf("colour (%d,%d,%d), want about (32,192,64)", c.R, c.G, c.B)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("no picture in 8 s")
 	}
 }

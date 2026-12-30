@@ -325,7 +325,7 @@ func (f *Feed) session(ctx context.Context, run chan struct{}) (time.Duration, e
 		}
 		first = chunk
 	}
-	dec, err := StartDecoder(ctx, f.cfg.FFmpeg())
+	dec, err := StartDecoder(ctx, f.cfg.FFmpeg(), h.Format())
 	if err != nil {
 		return 0, err
 	}

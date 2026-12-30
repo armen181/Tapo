@@ -3,6 +3,9 @@ package video
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -97,5 +100,46 @@ func TestClip_NoDuration(t *testing.T) {
 	eventually(t, 5*time.Second, "playing again", func() bool { return c.State() == ClipPlaying })
 	if p := c.Position(); p < at {
 		t.Fatalf("resumed at %v, before %v (restarted from the beginning)", p, at)
+	}
+}
+
+// brokenFFmpeg is a stand-in for FFmpeg that sends n frames at 10 fps and
+// fails (the network broke). It writes its arguments to the file it returns.
+func brokenFFmpeg(t *testing.T, n int) (path, args string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	dir := t.TempDir()
+	path, args = filepath.Join(dir, "ffmpeg"), filepath.Join(dir, "args")
+	frame := `printf 'FRAME\nYYYYUV'; sleep 0.02` // 2x2: four Y, one U, one V
+	script := "#!/bin/sh\necho \"$*\" >> '" + args + "'\nprintf 'YUV4MPEG2 W2 H2 F10:1 C420\\n'\n" +
+		strings.Repeat(frame+"\n", n) + "echo 'connection reset' >&2\nexit 1\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path, args
+}
+
+// Playing again after a failure in the middle of a clip goes on from there,
+// and the time shown is where the picture is.
+func TestClip_PlayAfterFailure(t *testing.T) {
+	ffmpeg, args := brokenFFmpeg(t, 20) // 2 s of video each time
+	c := NewClip(ffmpeg, "https://example.com/clip.m3u8", 10*time.Second, nil)
+	defer c.Close()
+	for i, want := range []time.Duration{2 * time.Second, 4 * time.Second} {
+		c.Play()
+		eventually(t, 10*time.Second, "failed", func() bool { return c.State() == ClipFailed })
+		if p := c.Position(); p != want {
+			t.Fatalf("run %d: stopped at %v, want %v", i+1, p, want)
+		}
+	}
+	b, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(runs) != 2 || strings.Contains(runs[0], "-ss") || !strings.Contains(runs[1], "-ss 2.000") {
+		t.Fatalf("the second run must start at 2 s:\n%s", b)
 	}
 }
