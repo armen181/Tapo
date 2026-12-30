@@ -20,7 +20,7 @@ import (
 
 // ErrOffline means the Tapo cloud couldn't be reached (the saved session
 // may still be fine): retry later instead of asking to sign in again.
-var ErrOffline = errors.New("can't reach the Tapo cloud")
+var ErrOffline = store.ErrOffline
 
 // Status is what the UI shows about the account.
 type Status struct {
@@ -51,7 +51,7 @@ func New(c *tapo.Client, st *store.Store, o ManagerOptions) *Account {
 }
 
 // Restore signs in from the keychain. It returns store.ErrSignedOut when
-// nothing is saved, or an error wrapping store.ErrKeychain.
+// nothing is saved, or an error wrapping store.ErrKeychain or ErrOffline.
 func (a *Account) Restore(ctx context.Context) error {
 	sess, devices, err := store.Restore(ctx, a.c, a.st)
 	if err != nil {
@@ -109,7 +109,7 @@ func (a *Account) SignIn(ctx context.Context, email, pass string, remember bool)
 
 func (a *Account) set(k *store.Keeper, devices []tapo.Device, saved bool) {
 	a.mu.Lock()
-	old := a.ms
+	old, oldKeeper := a.ms, a.keeper
 	a.keeper, a.devices, a.saved = k, devices, saved
 	a.email = k.Session().Username
 	a.ctl = camctl.New(a.c, k)
@@ -119,6 +119,9 @@ func (a *Account) set(k *store.Keeper, devices []tapo.Device, saved bool) {
 		relay.QualitySD: NewManager(k, a.o, relay.QualitySD),
 	}
 	a.mu.Unlock()
+	if oldKeeper != nil {
+		oldKeeper.Close()
+	}
 	closeAll(old)
 }
 
@@ -168,10 +171,13 @@ func (a *Account) LastEmail() string {
 // SignOut stops every stream and forgets the saved session.
 func (a *Account) SignOut() error {
 	a.mu.Lock()
-	ms := a.ms
+	ms, k := a.ms, a.keeper
 	a.keeper, a.devices, a.ms, a.saved, a.email, a.ctl, a.ev = nil, nil, nil, false, "", nil, nil
 	a.mu.Unlock()
 	closeAll(ms)
+	if k != nil {
+		k.Close() // a renewal on its way mustn't save the session again
+	}
 	return a.st.Clear()
 }
 

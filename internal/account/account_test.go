@@ -183,6 +183,10 @@ type controlledCloud struct {
 	lists    int    // device-list calls
 	expired  string // device list rejects this token as expired
 	failCode int    // device list answers this (non-auth) cloud error
+
+	loginDown bool          // logging in fails like a network error
+	loginGate chan struct{} // logging in waits for this (nil: it doesn't)…
+	loggingIn chan struct{} // …and says here that it does
 }
 
 func newControlledCloud(t *testing.T) *controlledCloud {
@@ -193,6 +197,19 @@ func newControlledCloud(t *testing.T) *controlledCloud {
 		case "/api/v2/account/getAccountStatusAndUrl":
 			_ = json.NewEncoder(w).Encode(map[string]any{"error_code": 0, "result": map[string]any{"accountApiUrl": cc.srv.URL}})
 		case "/api/v2/account/login":
+			cc.mu.Lock()
+			down, gate, started := cc.loginDown, cc.loginGate, cc.loggingIn
+			cc.mu.Unlock()
+			if down {
+				hj, _ := w.(http.Hijacker)
+				conn, _, _ := hj.Hijack()
+				conn.Close()
+				return
+			}
+			if gate != nil {
+				close(started)
+				<-gate
+			}
 			cc.mu.Lock()
 			cc.logins++
 			tok := fmt.Sprintf("tok%d", cc.logins)
@@ -432,5 +449,85 @@ func TestAccount_Events(t *testing.T) {
 	_ = a.SignOut()
 	if a.Events() != nil {
 		t.Fatal("events after signing out")
+	}
+}
+
+// The saved session expired and the network fails while renewing it: that is
+// "offline" (try again), not "signed out".
+func TestAccount_RestoreExpiredAndOffline(t *testing.T) {
+	cc := newControlledCloud(t)
+	kr := newMem()
+	if err := cc.account(t, kr).SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	cc.expired, cc.loginDown = "tok1", true
+	cc.mu.Unlock()
+	err := cc.account(t, kr).Restore(context.Background())
+	if !errors.Is(err, ErrOffline) || errors.Is(err, store.ErrSignedOut) {
+		t.Fatalf("Restore = %v, want ErrOffline", err)
+	}
+	cc.mu.Lock()
+	cc.loginDown = false
+	cc.mu.Unlock()
+	if err := cc.account(t, kr).Restore(context.Background()); err != nil {
+		t.Fatalf("Restore with the network back = %v", err)
+	}
+}
+
+// renewingAccount is a signed-in account whose expired session is just being
+// renewed: the login waits until finish is called, which returns when the
+// renewal is over.
+func renewingAccount(t *testing.T, kr *memKeyring) (a *Account, k *store.Keeper, finish func()) {
+	t.Helper()
+	cc := newControlledCloud(t)
+	a = cc.account(t, kr)
+	if err := a.SignIn(context.Background(), "me@x", "pw", true); err != nil {
+		t.Fatal(err)
+	}
+	gate, started := make(chan struct{}), make(chan struct{})
+	cc.mu.Lock()
+	cc.expired, cc.loginGate, cc.loggingIn = "tok1", gate, started
+	cc.mu.Unlock()
+	k = a.Keeper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = k.Renew(context.Background(), k.Session())
+	}()
+	<-started
+	var once sync.Once
+	finish = func() { once.Do(func() { close(gate) }); <-done }
+	t.Cleanup(finish)
+	return a, k, finish
+}
+
+// The window asks for the session when an event's clip opens: it must not
+// wait until a renewal elsewhere is over.
+func TestAccount_SessionNeverWaits(t *testing.T) {
+	_, k, _ := renewingAccount(t, newMem())
+	got := make(chan *tapo.Session, 1)
+	go func() { got <- k.Session() }()
+	select {
+	case s := <-got:
+		if s.Token != "tok1" {
+			t.Fatalf("token %q", s.Token)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Session waits for the renewal: the window freezes")
+	}
+}
+
+// Signing out while the session is being renewed: the renewed one must not
+// go back to the keychain.
+func TestAccount_SignOutDuringRenewal(t *testing.T) {
+	kr := newMem()
+	a, _, finish := renewingAccount(t, kr)
+	if err := a.SignOut(); err != nil {
+		t.Fatal(err)
+	}
+	finish()
+	if s, pw, err := store.NewWith(kr).LoadSession(); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("after signing out the keychain holds session %+v, password %v (%v)", s, pw != "", err)
 	}
 }
